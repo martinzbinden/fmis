@@ -124,12 +124,11 @@ export function createWriter<S extends Tables>(opts: { getDb: () => Promise<PGli
 
     // Guard gegen versehentliche Rekursion (recordHistory() umgeht writeRow).
     if (table === 'data_history') return null
-    if (!withoutHistory?.has(table)) {
-      const snapshot: Record<string, unknown> = {}
-      for (const c of columns) snapshot[c] = stamped[c] ?? null
-      await recordHistory(pg, table, row.id, action, snapshot)
-    }
-    return { table, id: row.id, kind: action, before }
+    const snapshot: Record<string, unknown> = {}
+    for (const c of columns) snapshot[c] = stamped[c] ?? null
+    if (!withoutHistory?.has(table)) await recordHistory(pg, table, row.id, action, snapshot)
+    // after: neuer Stand, damit «Rückgängig» zeigen kann, was geändert wurde
+    return { table, id: row.id, kind: action, before, after: snapshot }
   }
 
   async function deleteRow(pg: Queryable, table: string, id: string): Promise<UndoChange | null> {

@@ -20,6 +20,9 @@ export interface UndoChange {
   kind: UndoKind
   /** Zeile vor der Änderung; null = war neu */
   before: Record<string, unknown> | null
+  /** Zeile nach der Änderung (für die Anzeige «was wurde geändert», undoDetails.ts);
+   * fehlt bei älteren Aufrufern und bei Ständen aus snapshotRows */
+  after?: Record<string, unknown> | null
 }
 
 /** Stellt die Stände wieder her — bekommt die Änderungen in umgekehrter

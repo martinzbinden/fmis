@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Navigate, useLocation, useParams } from 'react-router-dom'
 import type { ModuleDescriptor } from '@fmis/core/ModuleDescriptor'
 import { DbProvider } from '@fmis/core/DbContext'
+import { registerUndoDescriber } from '@fmis/core/undoDetails'
 import { getDb } from './db/pglite'
 import { createDairySyncClient } from './db/sync'
 import Milk from './pages/Milk'
@@ -45,6 +46,7 @@ import { dairyYearSummary } from './lib/yearSummary'
 import LastCapture from './components/LastCapture'
 import ViewSwitch, { type View } from './components/ViewSwitch'
 import { captureNavItem } from './lib/lastCapture'
+import { createDairyUndoDescriber } from './lib/undoDescriber'
 import type { NavItem } from '@fmis/core/ModuleDescriptor'
 import './theme.css'
 
@@ -73,6 +75,8 @@ export function createDairyModule(key: string, title: string): ModuleDescriptor 
   )
   const capture = (path: string, el: ReactNode) => <LastCapture moduleKey={key} path={path}>{el}</LastCapture>
   const sync = createDairySyncClient(key)
+  // «Rückgängig (diese Sitzung)»: was bei welchem Tier geändert wurde (lib/undoDescriber.ts)
+  registerUndoDescriber(key, createDairyUndoDescriber(key, () => getDb(key)))
   return {
     key,
     title,

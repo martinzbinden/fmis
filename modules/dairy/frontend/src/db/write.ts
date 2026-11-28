@@ -183,7 +183,7 @@ async function writeRow<T extends SyncTable>(pg: PGlite, table: T, row: RowOf<T>
     const snapshot: Record<string, unknown> = {}
     for (const c of columns) snapshot[c] = stamped[c] ?? null
     await recordHistory(pg, table, row.id, action, snapshot)
-    undoBufferOf(pg)?.push({ table, id: row.id, kind: action, before })
+    undoBufferOf(pg)?.push({ table, id: row.id, kind: action, before, after: snapshot })
   }
 }
 
