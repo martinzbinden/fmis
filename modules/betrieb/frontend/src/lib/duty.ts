@@ -141,6 +141,10 @@ export function slotsOn(type: Pick<DutyType, 'weekdays' | 'active'> & Partial<Pi
   return Number.isFinite(n) ? n : 0
 }
 
+/** Reine Unterkarte der Übergabe («Bereich», z.B. «Lämmer»): an keinem Wochentag Plätze, also kein Dienst im
+ * Plan, aber eine Karte in der Übergabe des Standorts (lib/handover.ts shiftCards). */
+export const isAreaOnly = (t: Pick<DutyType, 'weekdays'>) => ![...(t.weekdays ?? '')].some((c) => Number(c) > 0)
+
 /** Feste id eines Platzes (Typ + Datum + Platz): zwei Geräte belegen denselben Platz nicht doppelt. */
 export function shiftId(typeId: string, date: string, slot: number): string {
   const text = `duty|${typeId}|${date}|${slot}`

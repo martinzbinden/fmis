@@ -30,7 +30,7 @@ import HandoverPanel from '../components/HandoverPanel'
 type Focus = 'jungtiere' | 'uebergabe' | 'melken' | 'tierarzt' | 'milchwaegung'
 const FOCI: { key: Focus; icon: string; label: string }[] = [
   { key: 'jungtiere', icon: '🍼', label: 'Jungtiere' },
-  // Übergabe-Checkliste zwischen den Diensten (components/HandoverPanel.tsx, Daten im Modul Betrieb)
+  // Übergabe der Schicht (components/HandoverPanel.tsx → ShiftHandover im Modul Betrieb)
   { key: 'uebergabe', icon: '📋', label: 'Übergabe' },
   { key: 'melken', icon: '🥛', label: 'Melken' },
   { key: 'tierarzt', icon: '🩺', label: 'Tierarzt' },
@@ -222,7 +222,7 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
         </>
       )}
 
-      {focus === 'uebergabe' && <HandoverPanel moduleKey={moduleKey} sheep={sheep} today={today} />}
+      {focus === 'uebergabe' && <HandoverPanel moduleKey={moduleKey} sheep={sheep} />}
       {data && focus === 'melken' && <Melken data={data} milk={milk} today={today} tier={tier} onFocus={focusAnimal} />}
       {data && focus === 'tierarzt' && (
         <Tierarzt data={data} vet={vet} today={today} moduleKey={moduleKey} view={vetView} onView={(v) => setParam('ansicht', v === 'besuch' ? null : v)} onFocus={focusAnimal} tier={tier} />

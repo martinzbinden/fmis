@@ -7,7 +7,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { getCurrentUserEmail } from '@fmis/core/auth'
 import { readDate, readText, unknownFields, type CheckedRow, type PasteField, type PasteImporter } from '@fmis/core/pasteImport'
 import { writeBatch } from '../db/write'
-import { shiftId, slotsOn, timeOn, typeLabel } from './duty'
+import { isAreaOnly, shiftId, slotsOn, timeOn, typeLabel } from './duty'
 import { fmtDate, isoDate } from './format'
 import type { DutyPerson, DutyShift, DutyType } from '../types'
 
@@ -42,7 +42,8 @@ export function checkDuty(rows: Record<string, unknown>[], people: DutyPerson[],
   const taken = new Map(shifts.filter((s) => !s.deleted_at && s.person_id).map((s) => [s.id, s.person_id!]))
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? '?'
   const planned = new Map<string, number>() // Platz -> Datensatz in diesem Text
-  const live = types.filter((t) => !t.deleted_at)
+  // reine Unterkarten der Übergabe haben keine Plätze
+  const live = types.filter((t) => !t.deleted_at && !isAreaOnly(t))
   return rows.map((row, index) => {
     const problems: string[] = []
     const warnings: string[] = []

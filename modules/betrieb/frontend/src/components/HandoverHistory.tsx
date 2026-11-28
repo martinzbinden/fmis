@@ -1,7 +1,10 @@
-import { useState } from 'react'
-import { useQuery } from '../hooks/useQuery'
+import { useEffect, useState } from 'react'
+// mit Sync: auch aus Seiten anderer Module (Stall) eingebunden, darum nicht über den DbContext der Seite
+import { getSyncedDb } from '../db/access'
+import { subscribeDataChanged } from '../db/write'
 import { addDays, localToday } from '../lib/duty'
-import { loadHandoverHistory } from '../lib/handover'
+import { loadHandoverHistory, type HandoverHistoryEntry } from '../lib/handover'
+import { targetsText } from './HandoverList'
 
 const DAYS = 14
 const dmy = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`
@@ -15,8 +18,23 @@ const dayOf = (iso: string) => {
 export default function HandoverHistory({ people }: { people: Map<string, string> }) {
   const [open, setOpen] = useState(false)
   const since = addDays(localToday(), -(DAYS - 1))
+  const [data, setData] = useState<HandoverHistoryEntry[] | null>(null)
   // erst beim Aufklappen laden
-  const { data } = useQuery((pg) => (open ? loadHandoverHistory(pg, since) : Promise.resolve(null)), [open, since])
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    const load = () =>
+      getSyncedDb()
+        .then((pg) => loadHandoverHistory(pg, since))
+        .then((d) => live && setData(d))
+        .catch(() => live && setData([]))
+    void load()
+    const off = subscribeDataChanged(() => void load())
+    return () => {
+      live = false
+      off()
+    }
+  }, [open, since])
   const who = (email: string | null) => (email ? (people.get(email.toLowerCase()) ?? email.split('@')[0]) : '')
   return (
     <section className="rounded-xl border bg-white text-sm">
@@ -35,7 +53,7 @@ export default function HandoverHistory({ people }: { people: Map<string, string
               <li key={item.id} className="px-3 py-1.5">
                 <div className="font-medium text-gray-900">
                   {item.text}
-                  {item.targets.length > 0 && <span className="font-normal text-gray-700"> · {item.targets.map((t) => (t.kind === 'jungtier' ? `prov. ${t.label}` : t.label)).join(', ')}</span>}
+                  {item.targets.length > 0 && <span className="font-normal text-gray-700"> · {targetsText(item.targets)}</span>}
                 </div>
                 <ul className="text-xs text-gray-600">
                   {checks.map((c) => (

@@ -13,6 +13,7 @@ export const TABLE_LABEL: Record<string, string> = {
   tank_events: 'Fass',
   duty_people: 'Person',
   duty_types: 'Dienst',
+  duty_locations: 'Standort',
   duty_skills: 'Fähigkeit',
   duty_absences: 'Abwesenheit',
   duty_shifts: 'Einteilung',
@@ -54,8 +55,11 @@ export function describeEntry(entry: Pick<DataHistory, 'table_name' | 'row_id' |
   switch (entry.table_name) {
     case 'machines':
     case 'duty_people':
-    case 'duty_types':
+    case 'duty_locations':
       return s(snap.name) ?? entry.row_id
+    case 'duty_types':
+      // reine Unterkarte der Übergabe (keine Plätze) kenntlich machen
+      return join(s(snap.name) ?? entry.row_id, /^0*$/.test(String(snap.weekdays ?? '1')) ? 'nur Unterkarte' : null)
     case 'maintenance_tasks':
     case 'machine_todos':
     case 'maintenance_log':
@@ -84,10 +88,12 @@ export function describeEntry(entry: Pick<DataHistory, 'table_name' | 'row_id' |
       const kind = s(snap.ref_kind)
       return join(`Foto zu ${kind ? (PHOTO_REF[kind] ?? kind) : 'Eintrag'}`, day(snap.taken_at), s(snap.caption))
     }
-    case 'handover_items':
-      return join(short(s(snap.text) ?? 'Übergabe'), day(snap.from_date), snap.closed_at ? 'abgeschlossen' : null)
+    case 'handover_items': {
+      const paused = snap.paused_from ? `gestrichen ab ${day(snap.paused_from)}${snap.paused_until ? ` bis ${day(snap.paused_until)}` : ''}` : null
+      return join(short(s(snap.text) ?? 'Übergabe'), day(snap.from_date), s(snap.part) ? `nur ${s(snap.part)}s` : null, paused, snap.closed_at ? 'abgeschlossen' : null)
+    }
     case 'handover_checks':
-      return join(`Erledigt ${day(snap.date) ?? ''}`.trim(), s(snap.done_by), s(snap.note) ? short(String(snap.note)) : null)
+      return join(`Erledigt ${day(snap.date) ?? ''}${s(snap.part) ? ` ${s(snap.part)}s` : ''}`.trim(), s(snap.done_by), s(snap.note) ? short(String(snap.note)) : null)
     default:
       return entry.row_id
   }

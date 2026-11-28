@@ -45,8 +45,9 @@ SYNC_TABLES: dict[str, list[str]] = {
     "duty_types": [
         "id", "name", "start_time", "duration_min", "weekdays", "color", "description", "active",
         "sort_order", "updated_at", "deleted_at", "animal", "active_from", "active_to",
-        "summer_from", "summer_to", "times",
+        "summer_from", "summer_to", "times", "location_id",
     ],
+    "duty_locations": ["id", "name", "sort_order", "updated_at", "deleted_at"],
     "duty_skills": [
         "id", "person_id", "type_id", "updated_at", "deleted_at",
     ],
@@ -104,8 +105,11 @@ SYNC_TABLES: dict[str, list[str]] = {
     "handover_items": [
         "id", "text", "targets", "type_id", "animal", "from_date", "until_date", "recurring", "created_by",
         "created_at", "closed_at", "closed_by", "updated_at", "deleted_at",
+        "location_id", "part", "sort_order", "paused_from", "paused_until",
     ],
-    "handover_checks": ["id", "item_id", "date", "type_id", "done_by", "done_at", "note", "updated_at", "deleted_at"],
+    "handover_checks": [
+        "id", "item_id", "date", "type_id", "done_by", "done_at", "note", "updated_at", "deleted_at", "part",
+    ],
     "data_history": [
         "id", "table_name", "row_id", "action", "changed_by", "changed_at", "snapshot",
         "updated_at",
@@ -131,6 +135,8 @@ TABLE_AREA: dict[str, str] = {
     "machine_settings": "betrieb:tracking",
     "duty_people": "betrieb:dienste",
     "duty_types": "betrieb:dienste",
+    # Standorte gliedern die Übergabe; führt das Büro wie die Diensttypen
+    "duty_locations": "betrieb:dienste",
     "duty_skills": "betrieb:dienste",
     # Abwesenheiten: Mitarbeitende tragen «krank» für sich selbst ein (Prüfung: sync.py _guard)
     "duty_absences": "betrieb:wuensche",

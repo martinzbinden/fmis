@@ -5,7 +5,7 @@ import { getCurrentUserEmail, getViewedUserEmail } from '@fmis/core/auth'
 import { softDeleteRow, upsertRow, upsertRows } from '../db/write'
 import { isoDate } from './format'
 import { shiftId, slotsFor, timeOn, type Slot } from './duty'
-import type { DutyAbsence, DutyChange, DutyCompanion, DutyPerson, DutyTask, DutyRequest, DutyRequestKind, DutyShift, DutySkill, DutyTemplate, DutyTemplateSlot, DutyType, DutyWeek, WorkAssignment } from '../types'
+import type { DutyAbsence, DutyChange, DutyLocation, DutyCompanion, DutyPerson, DutyTask, DutyRequest, DutyRequestKind, DutyShift, DutySkill, DutyTemplate, DutyTemplateSlot, DutyType, DutyWeek, WorkAssignment } from '../types'
 import { mondaysBetween, planWeek, templateSlotId, weekRowId, type PlanResult } from './dutyPlan'
 
 export interface DutyData {
@@ -33,6 +33,8 @@ export interface DutyData {
   allTypes?: DutyType[]
   /** Änderungen und entschiedene Anträge ohne Zeitgrenze geladen («ältere anzeigen») */
   history?: boolean
+  /** Standorte der Übergabe (schema/0017), nach Reihenfolge */
+  locations?: DutyLocation[]
 }
 
 const iso = (v: unknown) => isoDate(v)
@@ -40,7 +42,7 @@ const iso = (v: unknown) => isoDate(v)
 /** Alles für den Zeitraum [from, to] (Dienste, Abwesenheiten, Änderungen der letzten 30 Tage).
  * `history`: Änderungen und entschiedene Anträge ohne Zeitgrenze. */
 export async function loadDuty(pg: PGlite, from: string, to: string, history = false): Promise<DutyData> {
-  const [allPeople, allTypes, skills, absences, shifts, changes, requests, templates, templateSlots, weeks, works, companions, tasks] = await Promise.all([
+  const [allPeople, allTypes, skills, absences, shifts, changes, requests, templates, templateSlots, weeks, works, companions, tasks, locations] = await Promise.all([
     pg.query<DutyPerson>('select * from duty_people order by sort_order, name'),
     pg.query<DutyType>('select * from duty_types order by sort_order, start_time, name'),
     pg.query<DutySkill>('select * from duty_skills where deleted_at is null'),
@@ -60,9 +62,11 @@ export async function loadDuty(pg: PGlite, from: string, to: string, history = f
     pg.query<WorkAssignment>('select * from work_assignments where deleted_at is null and task_date between $1 and $2', [from, to]),
     pg.query<DutyCompanion>('select * from duty_companions where deleted_at is null and date between $1 and $2', [from, to]),
     pg.query<DutyTask>('select * from duty_tasks where deleted_at is null and date between $1 and $2 order by date, start_time nulls last, title', [from, to]),
+    pg.query<DutyLocation>('select id, name, sort_order from duty_locations where deleted_at is null order by sort_order, name'),
   ])
   const types = allTypes.rows.map((t) => ({ ...t, duration_min: Number(t.duration_min) }))
   return {
+    locations: locations.rows.map((l) => ({ ...l, sort_order: Number(l.sort_order) || 0 })),
     people: allPeople.rows.filter((p) => !p.deleted_at),
     types: types.filter((t) => !t.deleted_at),
     allPeople: allPeople.rows,

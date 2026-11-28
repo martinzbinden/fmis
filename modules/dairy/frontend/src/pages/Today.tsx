@@ -96,7 +96,7 @@ export default function Today({ moduleKey }: { moduleKey: string }) {
   if (pregnancy) todo.push(<Row key="preg" to="traechtigkeit" icon="🤰" title="Trächtigkeits-Durchgang läuft" detail={[pregnancy.date && fmtDate(pregnancy.date), pregnancy.examiner].filter(Boolean).join(' · ')} />)
   if (claws) todo.push(<Row key="claw" to="klauen" icon="🐾" title="Klauen-Durchgang läuft" detail={[claws.date && fmtDate(claws.date), claws.examiner].filter(Boolean).join(' · ')} />)
   if (handoverOpen > 0) {
-    todo.push(<Row key="handover" to="stall?fokus=uebergabe" icon="📋" title={`${handoverOpen} Übergabe-${handoverOpen === 1 ? 'Punkt' : 'Punkte'} offen`} detail="vom letzten Dienst" badge={handoverOpen} />)
+    todo.push(<Row key="handover" to="stall?fokus=uebergabe" icon="📋" title={`${handoverOpen} Übergabe-${handoverOpen === 1 ? 'Punkt' : 'Punkte'} offen`} detail="in der aktuellen Schicht" badge={handoverOpen} />)
   }
   if (data && data.movementsOpen.docs > 0) {
     const m = data.movementsOpen

@@ -233,6 +233,14 @@ export interface DutyType {
   times: string | null
   /** nur im Plan berechnet (lib/duty.ts timeOn): Zeitblöcke des Tages, wenn der Dienst eine Lücke hat */
   blocks?: [number, number][] | null
+  /** Standort (schema/0017); leer = ohne Standort. Optional, weil ältere Testdaten und Platzhalter ihn nicht kennen. */
+  location_id?: string | null
+}
+/** Standort der Übergabe (schema/0017): gliedert die Diensttypen (Unterkarten) einer Schicht. */
+export interface DutyLocation {
+  id: string
+  name: string
+  sort_order: number
 }
 export interface DutySkill {
   id: string

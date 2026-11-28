@@ -12,7 +12,16 @@ describe('Verlauf: Beschreibung', () => {
     expect(describeEntry(e('handover_items', { text: 'Tränke im Stall prüfen', from_date: '2026-02-01' }))).toBe('Tränke im Stall prüfen · 01.02.2026')
     expect(describeEntry(e('handover_checks', { date: '2026-02-02', done_by: 'Test Person' }))).toBe('Erledigt 02.02.2026 · Test Person')
   })
+  it('Standorte, reine Unterkarten, gestrichene Übergabe-Punkte und Tageszeit', () => {
+    expect(describeEntry(e('duty_locations', { name: 'Oberhof 12' }))).toBe('Oberhof 12')
+    expect(describeEntry(e('duty_types', { name: 'Lämmer', weekdays: '0000000' }))).toBe('Lämmer · nur Unterkarte')
+    expect(describeEntry(e('duty_types', { name: 'Melken', weekdays: '1111111' }))).toBe('Melken')
+    expect(describeEntry(e('handover_items', { text: 'Licht aus', from_date: '2026-02-01', part: 'abend', paused_from: '2026-02-03', paused_until: null }))).toBe(
+      'Licht aus · 01.02.2026 · nur abends · gestrichen ab 03.02.2026',
+    )
+    expect(describeEntry(e('handover_checks', { date: '2026-02-02', part: 'morgen' }))).toBe('Erledigt 02.02.2026 morgens')
+  })
   it('Bereichsnamen vorhanden', () => {
-    for (const t of ['work_tasks', 'farm_journal', 'photos', 'handover_items', 'handover_checks']) expect(TABLE_LABEL[t]).toBeTruthy()
+    for (const t of ['work_tasks', 'farm_journal', 'photos', 'handover_items', 'handover_checks', 'duty_locations']) expect(TABLE_LABEL[t]).toBeTruthy()
   })
 })

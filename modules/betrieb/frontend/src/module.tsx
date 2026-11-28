@@ -5,6 +5,7 @@ import { DbProvider } from '@fmis/core/DbContext'
 import { getDb } from './db/pglite'
 import { syncClient } from './db/sync'
 import Duty from './pages/Duty'
+import Handover from './pages/Handover'
 import Tracking from './pages/Tracking'
 import Machines from './pages/Machines'
 import MachineDetail from './pages/MachineDetail'
@@ -44,10 +45,12 @@ const betriebModule: ModuleDescriptor = {
   ],
   historyPermission: 'betrieb:history:read',
   search: searchBetrieb,
-  pageTitles: { betriebsdaten: 'Betriebsdaten', 'maschinen/:id': 'Maschine' },
+  pageTitles: { betriebsdaten: 'Betriebsdaten', 'maschinen/:id': 'Maschine', uebergabe: 'Übergabe' },
   routes: [
     { path: '', element: <Navigate to="dienste" replace /> },
     { path: 'dienste', element: <Duty /> },
+    // Übergabe nach Schicht (Link oben im Dienstplan, Stall bindet components/ShiftHandover direkt ein)
+    { path: 'uebergabe', element: <Handover /> },
     { path: 'arbeitsplan', element: <WorkPlan /> },
     { path: 'tracking', element: <Tracking /> },
     { path: 'maschinen', element: <Machines /> },

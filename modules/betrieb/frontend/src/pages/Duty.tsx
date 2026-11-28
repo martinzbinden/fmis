@@ -4,7 +4,7 @@ import { API_URL, getToken } from '@fmis/core/auth'
 import { useHasPermission } from '@fmis/core/AuthContext'
 import { useQuery } from '../hooks/useQuery'
 import { useStored } from '../components/DriveAssist'
-import { absenceOn, addDays, localToday as todayIso, conflictsFor, copyFromPrevious, DEFAULT_SUMMER, endTime, groupTypes, hasConflict, hhmm, isoWeek, mondayOf, parseTimes, personLabel, slotsFor, stringifyTimes, suggest, typeLabel, typeSuffix, weekDates, type Block, type DayTime, type SeasonTimes, type Slot, timeText } from '../lib/duty'
+import { absenceOn, addDays, localToday as todayIso, conflictsFor, copyFromPrevious, DEFAULT_SUMMER, endTime, groupTypes, hasConflict, isAreaOnly, hhmm, isoWeek, mondayOf, parseTimes, personLabel, slotsFor, stringifyTimes, suggest, typeLabel, typeSuffix, weekDates, type Block, type DayTime, type SeasonTimes, type Slot, timeText } from '../lib/duty'
 import TimeStrip, { TimeAxis } from '../components/TimeStrip'
 import Planning, { OfficeBar } from '../components/DutyPlanning'
 import AbsenceCalendar from '../components/AbsenceCalendar'
@@ -14,7 +14,8 @@ import HandoverHistory from '../components/HandoverHistory'
 import NumberInput from '@fmis/core/NumberInput'
 import HandoverList from '../components/HandoverList'
 import HandoverForm from '../components/HandoverForm'
-import { itemsFor, loadHandover } from '../lib/handover'
+import { createAreaType, loadHandover, partOfTime, removeLocation, reorderLocations, saveLocation, setTypeLocations, shiftCards, typeLocation, type Shift } from '../lib/handover'
+import { cardChoices, shiftLink, wholeLabel } from '../lib/shiftView'
 import { isoDate } from '../lib/format'
 import { absencePartner, pairChanges } from '../lib/vacationPlan'
 import { GENERATE_AHEAD_WEEKS, weekStates } from '../lib/dutyPlan'
@@ -23,9 +24,10 @@ import { syncClient } from '../db/sync'
 import PlanCreateDialog from '../components/PlanCreateDialog'
 import { loadPlan, type PlanTask } from '../lib/workPlan'
 import { adjustWeek, assignWork, respondRequest, saveSkills, setWeekStatus, assignSlots, checkRequest, decideRequest, deletePerson, deleteType, loadDuty, me, saveAbsence, savePerson, saveRequest, saveType, setSkill, withdrawRequest, setCompanion, saveTask, deleteTask, type DutyData } from '../lib/dutyData'
-import type { DutyAbsence, DutyAbsenceKind, DutyPerson, DutyRequest, DutyRequestStatus, DutyTask, DutyType } from '../types'
+import type { DutyAbsence, DutyAbsenceKind, DutyLocation, DutyPerson, DutyRequest, DutyRequestStatus, DutyTask, DutyType } from '../types'
 import Modal from '../components/Modal'
 import { errorText } from '@fmis/core/toast'
+import { undoAction } from '@fmis/core/undo'
 
 type Tab = 'woche' | 'meine' | 'antraege' | 'abwesend' | 'planung' | 'einstellungen'
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
@@ -683,6 +685,11 @@ function Mine({ d, canWrite, canPropose, refresh }: { d: DutyData; canWrite: boo
   // Übergabe-Checkliste je Dienst (lib/handover.ts)
   const { data: handover } = useQuery((pg) => loadHandover(pg, addDays(today, -1)), [today])
   const [handoverFor, setHandoverFor] = useState<string | null>(null)
+  const canTrack = useHasPermission('betrieb:tracking:write')
+  const isAdmin = useHasPermission('betrieb:dienste:write')
+  const locations = d.locations ?? []
+  // Schicht des Dienstes: Standort des Diensttyps, Tag, Tageszeit nach Beginn
+  const shiftOf = (s: Slot): Shift => ({ locationId: typeLocation(s.type, locations), date: s.date, part: partOfTime(s.type.start_time) })
   const peopleByEmail = useMemo(() => new Map(d.people.filter((p) => p.email).map((p) => [p.email!.toLowerCase(), p.name])), [d.people])
   if (!self)
     return (
@@ -756,23 +763,36 @@ function Mine({ d, canWrite, canPropose, refresh }: { d: DutyData; canWrite: boo
                   </button>
                 )}
               </div>
-              {handover && s.date <= addDays(today, 1) && (
-                <HandoverList rows={itemsFor(handover.items, handover.checks, { date: s.date, type: s.type })} occasion={{ date: s.date, type: s.type }} people={peopleByEmail} />
-              )}
-              {handoverFor === s.id ? (
-                <HandoverForm
-                  types={d.types.filter((t) => !t.deleted_at && (!s.type.animal || t.animal === s.type.animal)).map((t) => ({ id: t.id, label: typeLabel(t) }))}
-                  animal={s.type.animal}
-                  onSaved={() => setHandoverFor(null)}
-                  onCancel={() => setHandoverFor(null)}
-                />
-              ) : (
-                s.date === today && (
-                  <button type="button" className="min-h-11 rounded-lg px-2 text-sm font-medium text-amber-800 active:bg-amber-50" onClick={() => setHandoverFor(s.id)}>
-                    ＋ Übergabe an nächste Dienste
-                  </button>
+              {handover && s.date <= addDays(today, 1) && (() => {
+                // aus der Schicht nur «Ganzer Standort» und die eigene Unterkarte; das Ganze über den Link
+                const sh = shiftOf(s)
+                const cards = shiftCards(d.types, handover.items, handover.checks, sh, { locations }).filter((c) => c.key === 'standort' || c.key === s.type.id)
+                return (
+                  <div className="space-y-1">
+                    {cards.map((c) =>
+                      c.rows.length || c.paused.length ? (
+                        <div key={c.key} className="space-y-0.5">
+                          {c.key === 'standort' && <div className="text-xs font-semibold text-gray-600">{wholeLabel(sh.locationId)}</div>}
+                          <HandoverList card={c} shift={sh} people={peopleByEmail} canWrite={canTrack} isAdmin={isAdmin} />
+                        </div>
+                      ) : null,
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-3">
+                      <Link to={shiftLink(sh)} className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-brand-700 underline">
+                        📋 Ganze Schicht öffnen
+                      </Link>
+                      {canTrack && handoverFor !== s.id && (
+                        <button type="button" className="min-h-11 rounded-lg px-2 text-sm font-medium text-amber-800 active:bg-amber-50" onClick={() => setHandoverFor(s.id)}>
+                          ＋ Übergabe-Punkt
+                        </button>
+                      )}
+                    </div>
+                    {handoverFor === s.id && (
+                      <HandoverForm choices={cardChoices(d.types, locations, sh.locationId, s.type.animal)} defaultKey={s.type.id} shift={sh} onSaved={() => setHandoverFor(null)} onCancel={() => setHandoverFor(null)} />
+                    )}
+                  </div>
                 )
-              )}
+              })()}
               {openId === s.id && (
                 <div className="space-y-2 rounded-lg bg-gray-50 p-2 text-sm">
                   <label className="flex flex-wrap items-center gap-2">
@@ -1146,7 +1166,7 @@ const minutesOf = (hm: string) => {
   return (h || 0) * 60 + (m || 0)
 }
 
-function TypeEditor({ t, animals, onDone }: { t: Partial<DutyType>; animals: string[]; onDone: () => void }) {
+function TypeEditor({ t, animals, locations = [], onDone }: { t: Partial<DutyType>; animals: string[]; locations?: DutyLocation[]; onDone: () => void }) {
   const initialTimes = parseTimes(t.times)
   const [f, setF] = useState({
     name: t.name ?? '',
@@ -1163,6 +1183,7 @@ function TypeEditor({ t, animals, onDone }: { t: Partial<DutyType>; animals: str
     ownTimes: !!initialTimes,
     summer_from: t.summer_from ?? DEFAULT_SUMMER.from,
     summer_to: t.summer_to ?? DEFAULT_SUMMER.to,
+    location_id: typeLocation({ location_id: t.location_id ?? null }, locations) ?? '',
   })
   const [times, setTimes] = useState<SeasonTimes>(initialTimes ?? { sommer: Array(7).fill(null), winter: Array(7).fill(null) })
   const [season, setSeason] = useState<'sommer' | 'winter'>('sommer')
@@ -1201,6 +1222,21 @@ function TypeEditor({ t, animals, onDone }: { t: Partial<DutyType>; animals: str
           <input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> aktiv
         </label>
       </div>
+      <p className={`text-xs ${isAreaOnly(f) ? 'rounded bg-amber-50 p-1 text-amber-900' : 'text-gray-500'}`}>
+        0 Plätze an allen Tagen = nur Unterkarte in der Übergabe, kein Dienst im Plan.{isAreaOnly(f) ? ' So ist es jetzt eingestellt.' : ''}
+      </p>
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="text-gray-600">Standort</span>
+        <select className={field} value={f.location_id} onChange={(e) => setF({ ...f, location_id: e.target.value })}>
+          <option value="">ohne Standort</option>
+          {locations.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+        <span className="text-xs text-gray-500">gliedert die Übergabe</span>
+      </label>
 
       <div className="space-y-1 rounded-lg border border-gray-200 bg-white p-2">
         <label className="flex items-center gap-2">
@@ -1292,6 +1328,8 @@ function TypeEditor({ t, animals, onDone }: { t: Partial<DutyType>; animals: str
               summer_from: f.ownTimes ? f.summer_from : null,
               summer_to: f.ownTimes ? f.summer_to : null,
               times: f.ownTimes ? stringifyTimes(times) : null,
+              // ein entfernter Standort bleibt stehen, solange man ihn hier nicht ändert
+              location_id: f.location_id || (t.location_id && !locations.some((l) => l.id === t.location_id) ? t.location_id : null),
             }).then(onDone)
           }
         >
@@ -1456,13 +1494,193 @@ function SchoolSync() {
   )
 }
 
+/** Standorte der Übergabe: Liste, Reihenfolge, umbenennen, entfernen und je Standort die Diensttypen ankreuzen
+ * (Unterkarten). Ändern erst nach dem Stift, abschliessen mit ✕/✓. */
+function Locations({ d }: { d: DutyData }) {
+  const locations = d.locations ?? []
+  const [edit, setEdit] = useState<{ id: string | null; name: string; types: Set<string> } | null>(null)
+  const [areaName, setAreaName] = useState('')
+  const [confirmDel, setConfirmDel] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const allTypes = groupTypes(d.types).flatMap((g) => g.types)
+  const at = (t: DutyType) => typeLocation(t, locations)
+  const without = allTypes.filter((t) => !at(t))
+  const open = (l: DutyLocation | null) => {
+    setConfirmDel(false)
+    setAreaName('')
+    setEdit({ id: l?.id ?? null, name: l?.name ?? '', types: new Set(l ? allTypes.filter((t) => at(t) === l.id).map((t) => t.id) : []) })
+  }
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true)
+    try {
+      await fn()
+    } finally {
+      setBusy(false)
+    }
+  }
+  const save = () =>
+    run(async () => {
+      if (!edit) return
+      const l = locations.find((x) => x.id === edit.id)
+      // ein Schritt für «Rückgängig», die Zuordnungen in einem Zug
+      await undoAction(`Standort «${edit.name.trim()}»`, async () => {
+        const id = !l || l.name !== edit.name.trim() ? await saveLocation({ id: edit.id ?? undefined, name: edit.name }) : l.id
+        const rows: { id: string; location_id: string | null }[] = []
+        for (const t of allTypes) {
+          const want = edit.types.has(t.id)
+          const here = at(t) === id
+          if (want && !here) rows.push({ id: t.id, location_id: id })
+          else if (!want && here) rows.push({ id: t.id, location_id: null })
+        }
+        await setTypeLocations(rows)
+      })
+      setEdit(null)
+    })
+  const toggle = (id: string, on: boolean) =>
+    setEdit((e) => {
+      if (!e) return e
+      const n = new Set(e.types)
+      if (on) n.add(id)
+      else n.delete(id)
+      return { ...e, types: n }
+    })
+
+  const editor = (l: DutyLocation | null) =>
+    edit && (
+      <div className="space-y-2 rounded-lg bg-gray-50 p-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <input className={`${field} min-w-0 flex-1`} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Standort, z.B. Hof oder Stall" aria-label="Name des Standorts" autoFocus />
+          {l && (
+            <>
+              <button type="button" className={btn} disabled={busy || locations[0]?.id === l.id} onClick={() => void run(() => reorderLocations(locations, l.id, -1))} aria-label={`${l.name} nach oben`}>
+                ↑
+              </button>
+              <button type="button" className={btn} disabled={busy || locations[locations.length - 1]?.id === l.id} onClick={() => void run(() => reorderLocations(locations, l.id, 1))} aria-label={`${l.name} nach unten`}>
+                ↓
+              </button>
+            </>
+          )}
+          <button type="button" className={`${btn} min-w-11`} onClick={() => setEdit(null)} aria-label="Abbrechen">
+            ✕
+          </button>
+          <button type="button" className="min-h-11 min-w-11 rounded-lg bg-brand-700 px-3 font-semibold text-white disabled:opacity-40" disabled={busy || !edit.name.trim()} onClick={() => void save()} aria-label="Speichern">
+            ✓
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+          Unterkarten (Diensttypen) an diesem Standort:
+          <button type="button" className={btn} onClick={() => setEdit({ ...edit, types: new Set(allTypes.map((t) => t.id)) })}>
+            Alle
+          </button>
+          <button type="button" className={btn} onClick={() => setEdit({ ...edit, types: new Set() })}>
+            Keine
+          </button>
+        </div>
+        <ul className="grid gap-x-3 sm:grid-cols-2">
+          {allTypes.map((t) => {
+            const other = at(t) && at(t) !== edit.id ? locations.find((x) => x.id === at(t))?.name : null
+            return (
+              <li key={t.id}>
+                <label className="flex min-h-11 items-center gap-2">
+                  <input type="checkbox" className="h-5 w-5" checked={edit.types.has(t.id)} onChange={(e) => toggle(t.id, e.target.checked)} />
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color ?? '#64748b' }} />
+                  <span className={t.active ? '' : 'text-gray-500 line-through'}>{typeLabel(t)}</span>
+                  {isAreaOnly(t) && <span className="text-xs text-gray-500">(nur Unterkarte)</span>}
+                  {other && <span className="text-xs text-amber-800">(jetzt: {other})</span>}
+                </label>
+              </li>
+            )
+          })}
+        </ul>
+        {l && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input className={`${field} min-w-0 flex-1`} value={areaName} onChange={(e) => setAreaName(e.target.value)} placeholder="Neue reine Unterkarte, z.B. Lämmer" aria-label="Name der neuen Unterkarte" />
+            <button
+              type="button"
+              className={btn}
+              disabled={busy || !areaName.trim()}
+              onClick={() =>
+                void run(async () => {
+                  const id = await createAreaType(areaName, l.id)
+                  setAreaName('')
+                  toggle(id, true)
+                })
+              }
+            >
+              ＋ Unterkarte
+            </button>
+          </div>
+        )}
+        <p className="text-xs text-gray-500">Reine Unterkarte = Diensttyp ohne Plätze: erscheint in der Übergabe (morgens und abends), aber nicht im Dienstplan.</p>
+        {l &&
+          (confirmDel ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="min-h-11 rounded-lg bg-red-600 px-3 text-sm text-white" disabled={busy} onClick={() => void run(() => removeLocation(l)).then(() => setEdit(null))}>
+                Wirklich entfernen?
+              </button>
+              <button type="button" className={btn} onClick={() => setConfirmDel(false)}>
+                Abbrechen
+              </button>
+              <span className="w-full text-xs text-amber-900">Die Diensttypen bleiben und gelten dann als «ohne Standort»; Übergabe-Punkte für den ganzen Standort erscheinen nicht mehr.</span>
+            </div>
+          ) : (
+            <button type="button" className="link-btn min-h-11 px-1 text-sm text-red-700 underline" onClick={() => setConfirmDel(true)}>
+              Standort entfernen
+            </button>
+          ))}
+      </div>
+    )
+
+  return (
+    <section className="space-y-2 rounded-xl border bg-white p-3 text-sm">
+      <div className="flex items-center justify-between">
+        <h3 className="font-semibold text-gray-700">Standorte</h3>
+        <button type="button" className={btn} disabled={!!edit} onClick={() => open(null)}>
+          + Standort
+        </button>
+      </div>
+      <p className="text-xs text-gray-500">Die Übergabe zwischen den Diensten ist nach Standort gegliedert; die Diensttypen eines Standorts sind darin die Unterkarten.</p>
+      {edit && !edit.id && editor(null)}
+      <ul className="divide-y">
+        {locations.map((l) => {
+          const mine = allTypes.filter((t) => at(t) === l.id)
+          return (
+            <li key={l.id} className="py-1.5">
+              {edit?.id === l.id ? (
+                editor(l)
+              ) : (
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1 py-1">
+                    <b>📍 {l.name}</b>
+                    <span className="block text-xs text-gray-500">{mine.length ? mine.map((t) => typeLabel(t)).join(', ') : 'noch keine Diensttypen'}</span>
+                  </div>
+                  <button type="button" className={`${btn} min-w-11`} disabled={!!edit} onClick={() => open(l)} aria-label={`Standort ${l.name} bearbeiten`}>
+                    ✎
+                  </button>
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {locations.length > 0 && without.length > 0 && (
+        <p className="text-xs text-gray-500">Ohne Standort: {without.map((t) => typeLabel(t)).join(', ')}</p>
+      )}
+    </section>
+  )
+}
+
 function Settings({ d, highlight }: { d: DutyData; /** aus der Suche: diese Person markieren und ins Bild holen */ highlight?: string | null }) {
   const [editType, setEditType] = useState<Partial<DutyType> | null>(null)
   const [newPerson, setNewPerson] = useState({ name: '', email: '' })
   const [editPerson, setEditPerson] = useState<DutyPerson | null>(null)
   const [confirmP, setConfirmP] = useState<string | null>(null)
   const has = (pid: string, tid: string) => d.skills.some((s) => s.person_id === pid && s.type_id === tid)
-  const orderedTypes = groupTypes(d.types).flatMap((g) => g.types)
+  // reine Unterkarten der Übergabe haben keine Plätze: nicht in «Wer kann welchen Dienst?»
+  const slotTypes = d.types.filter((t) => !isAreaOnly(t))
+  const orderedTypes = groupTypes(slotTypes).flatMap((g) => g.types)
+  const locations = d.locations ?? []
+  const locName = (t: DutyType) => locations.find((l) => l.id === typeLocation(t, locations))?.name ?? null
   // Matrix «Wer kann welchen Dienst?»: erst mit dem Stift bearbeiten, dann alles zusammen speichern oder verwerfen
   const [skillDraft, setSkillDraft] = useState<Set<string> | null>(null)
   const skillsDirty = !!skillDraft && (() => {
@@ -1610,6 +1828,8 @@ function Settings({ d, highlight }: { d: DutyData; /** aus der Suche: diese Pers
 
       {people.some((p) => p.school_class) && <SchoolSync />}
 
+      <Locations d={d} />
+
       <section className="space-y-2 rounded-xl border bg-white p-3 text-sm">
         <div className="flex items-center justify-between">
           <h3 className="font-semibold text-gray-700">Dienste</h3>
@@ -1617,7 +1837,7 @@ function Settings({ d, highlight }: { d: DutyData; /** aus der Suche: diese Pers
             + Dienst
           </button>
         </div>
-        {editType && !editType.id && <TypeEditor t={editType} animals={animals} onDone={() => setEditType(null)} />}
+        {editType && !editType.id && <TypeEditor t={editType} animals={animals} locations={locations} onDone={() => setEditType(null)} />}
         <div className="space-y-2">
           {groupTypes(d.types).map((g) => (
             <div key={g.animal ?? '–'}>
@@ -1629,15 +1849,22 @@ function Settings({ d, highlight }: { d: DutyData; /** aus der Suche: diese Pers
                 {g.types.map((t) => (
                   <li key={t.id} className="py-1.5">
                     {editType?.id === t.id ? (
-                      <TypeEditor t={t} animals={animals} onDone={() => setEditType(null)} />
+                      <TypeEditor t={t} animals={animals} locations={locations} onDone={() => setEditType(null)} />
                     ) : (
                       <button type="button" className="flex min-h-11 w-full items-center gap-2 text-left" onClick={() => setEditType(t)}>
                         <span className="h-3 w-3 rounded-full" style={{ background: t.color ?? '#64748b' }} />
                         <span className={`flex-1 ${t.active ? '' : 'text-gray-500 line-through'}`}>{t.name}</span>
                         <span className="text-right text-xs tabular-nums text-gray-500">
-                          {t.start_time}–{endTime(t)} · {DAYS.filter((_, i) => t.weekdays[i] !== '0').join(' ')}
-                          {t.active_from && t.active_to ? ` · ${t.active_from.slice(3)}.${t.active_from.slice(0, 2)}.–${t.active_to.slice(3)}.${t.active_to.slice(0, 2)}.` : ''}
-                          {t.times ? ' · Sommer/Winter' : ''}
+                          {isAreaOnly(t) ? (
+                            'nur Unterkarte (Übergabe)'
+                          ) : (
+                            <>
+                              {t.start_time}–{endTime(t)} · {DAYS.filter((_, i) => t.weekdays[i] !== '0').join(' ')}
+                              {t.active_from && t.active_to ? ` · ${t.active_from.slice(3)}.${t.active_from.slice(0, 2)}.–${t.active_to.slice(3)}.${t.active_to.slice(0, 2)}.` : ''}
+                              {t.times ? ' · Sommer/Winter' : ''}
+                            </>
+                          )}
+                          {locName(t) && <span className="block">📍 {locName(t)}</span>}
                         </span>
                       </button>
                     )}
@@ -1680,7 +1907,7 @@ function Settings({ d, highlight }: { d: DutyData; /** aus der Suche: diese Pers
               <thead>
                 <tr>
                   <th />
-                  {groupTypes(d.types).map((g) => (
+                  {groupTypes(slotTypes).map((g) => (
                     <th key={g.animal ?? '–'} colSpan={g.types.length} className="border-l px-1 pb-0.5 text-left text-[11px] font-bold uppercase tracking-wide" style={{ color: g.color ?? undefined, borderColor: g.color ?? undefined }}>
                       {g.animal ?? 'Übrige'}
                     </th>
@@ -1809,7 +2036,12 @@ export default function Duty() {
   ]
   return (
     <div className={`mx-auto space-y-3 p-4 pb-24 ${shown === 'woche' ? 'max-w-6xl' : 'max-w-3xl'}`}>
-      <h1 className="text-xl font-bold text-gray-800">Dienstplan</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold text-gray-800">Dienstplan</h1>
+        <Link to="/betrieb/uebergabe" className="inline-flex min-h-11 items-center rounded-lg border-2 border-amber-400 bg-amber-50 px-3 font-semibold text-amber-900">
+          📋 Übergabe
+        </Link>
+      </div>
       <div className="flex gap-1 overflow-x-auto">
         {tabs.map(([k, l]) => (
           <button

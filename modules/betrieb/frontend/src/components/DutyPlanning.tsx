@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getSyncedDb as getDb } from '../db/access'
-import { addDays, canDo, groupTypes, isoWeek, localToday as todayIso, mondayOf, overlaps, slotsFor, timeRange, typeLabel, weekDates } from '../lib/duty'
+import { addDays, canDo, groupTypes, isAreaOnly, isoWeek, localToday as todayIso, mondayOf, overlaps, slotsFor, timeRange, typeLabel, weekDates } from '../lib/duty'
 import { adjustWeek, copyTemplate, deleteTemplate, generateWeeks, saveTemplate, setTemplateSlot, setWeekStatus, templateFromWeek, type DutyData } from '../lib/dutyData'
 import { confirmDeadline, GENERATE_AHEAD_WEEKS, templateOn, templateSlotsFromWeek, weekStates } from '../lib/dutyPlan'
 import type { DutyTemplate, DutyType } from '../types'
@@ -323,7 +323,8 @@ function TemplateEditor({ d, t, onClose }: { d: DutyData; t: DutyTemplate; onClo
   const [who, setWho] = useState<string>(() => d.people.find((p) => p.active && !p.companion)?.id ?? '')
   const [meta, setMeta] = useState({ name: t.name, valid_from: t.valid_from, cycle_weeks: t.cycle_weeks })
   const [confirmDel, setConfirmDel] = useState(false)
-  const types = groupTypes(d.types.filter((x) => x.active)).flatMap((g) => g.types)
+  // ohne reine Unterkarten der Übergabe (keine Plätze, wären leere Zeilen)
+  const types = groupTypes(d.types.filter((x) => x.active && !isAreaOnly(x))).flatMap((g) => g.types)
   const slotsOf = (ty: DutyType) => Math.max(0, ...ty.weekdays.split('').map(Number).filter(Number.isFinite))
   const cell = (ty: DutyType, wd: number, slot: number) =>
     d.templateSlots.find((s) => s.template_id === t.id && s.week_no === weekNo && s.weekday === wd && s.type_id === ty.id && s.slot === slot)?.person_id ?? null
