@@ -6,7 +6,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { animalKey, earTagProblem } from '@fmis/core/earTag'
 import { softDeleteRow, upsertRow } from '../db/write'
 import { notSupersededSql } from './journal'
-import { fmtDate, isoDate } from './format'
+import { fmtDate, isoDate, num } from './format'
 import { addOffspringAnimal, compactEarTag, pedigreeEnsurer } from './recordBirth'
 import type { Preselection } from './lambRecommendation'
 import type { Animal } from '../types'
@@ -96,6 +96,8 @@ export interface RecentOffspring {
   untagged: boolean
   loss_cause: string | null
   preselection: Preselection | null
+  /** Geburtsgewicht kg, falls erfasst */
+  birth_weight_kg: number | null
 }
 
 export interface RecentBirth {
@@ -122,7 +124,7 @@ export async function loadRecentBirths(pg: PGlite, limit: number): Promise<Recen
        where b.id in (${recent}) order by b.birth_date desc, b.updated_at desc`,
     ),
     pg.query<Record<string, unknown>>(
-      `select id, birth_id, ear_tag, animal_key, sex, stillborn, died_24h, died_on, loss_cause from birth_offspring
+      `select id, birth_id, ear_tag, animal_key, sex, stillborn, died_24h, died_on, loss_cause, birth_weight_kg from birth_offspring
        where deleted_at is null and birth_id in (${recent}) order by import_key`,
     ),
     pg.query<{ animal_key: string | null; offspring_id: string | null; purpose: Preselection | null; leaning: Preselection | null }>(
@@ -150,7 +152,7 @@ export async function loadRecentBirths(pg: PGlite, limit: number): Promise<Recen
       .map((o) => {
         const death = o.stillborn ? 'tot geboren' : o.died_24h ? 'verendet < 24 h' : o.died_on ? `verendet ${fmtDate(isoDate(o.died_on))}` : null
         const preselection = chosen.get(String(o.id)) ?? chosen.get(String(o.animal_key ?? '')) ?? null
-        return { id: String(o.id), ear_tag: (o.ear_tag as string | null) ?? null, sex: (o.sex as 'w' | 'm' | null) ?? null, death, untagged: !o.ear_tag && !death, loss_cause: (o.loss_cause as string | null) ?? null, preselection }
+        return { id: String(o.id), ear_tag: (o.ear_tag as string | null) ?? null, sex: (o.sex as 'w' | 'm' | null) ?? null, death, untagged: !o.ear_tag && !death, loss_cause: (o.loss_cause as string | null) ?? null, preselection, birth_weight_kg: num(o.birth_weight_kg) }
       }),
   }))
 }

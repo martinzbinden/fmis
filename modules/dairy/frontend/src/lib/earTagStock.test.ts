@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { utils } from 'xlsx'
-import { isStockList, loadTagStock, orderFreeTags, readStockList, stockDateOf } from './earTagStock'
+import { isStockList, loadTagStock, orderFreeTags, readStockList, stockDateOf, suggestTags } from './earTagStock'
 
 const s = (animal_key: string) => ({ animal_key })
 const keys = (stock: { animal_key: string }[], used: string[] = []) => orderFreeTags(stock, new Set(used)).map((x) => x.animal_key)
@@ -93,5 +93,41 @@ describe('loadTagStock', () => {
       insert into pedigree values ('CH99990103', null);
     `)
     expect(await loadTagStock(pg)).toEqual({ free: ['CH99990104', 'CH99990105'], date: '2026-11-06' })
+  })
+})
+
+describe('Ohrmarken-Vorschläge im Formular', () => {
+  const free = ['CH99990201', 'CH99990202', 'CH99990203', 'CH99990204', 'CH99990205', 'CH99990206', 'CH99990207', 'CH99990208']
+
+  it('zeigt die nächsten Marken der Reihe nach, die erste ist die Empfehlung', () => {
+    expect(suggestTags(free, [''], 0)).toEqual({ tags: free.slice(0, 6), recommended: free[0], more: free.slice(6) })
+  })
+
+  it('Nachkomme 2 sieht die Marke nach der von Nachkomme 1 gewählten, nicht dieselbe', () => {
+    expect(suggestTags(free, ['CH 9999 0203', ''], 1).recommended).toBe('CH99990204')
+    // Knöpfe bleiben in der Reihenfolge des Vorrats, die übersprungenen davor
+    expect(suggestTags(free, ['CH 9999 0203', ''], 1).tags.slice(0, 4)).toEqual(['CH99990201', 'CH99990202', 'CH99990204', 'CH99990205'])
+    expect(suggestTags(free, ['CH99990203', ''], 1).tags).not.toContain('CH99990203')
+  })
+
+  it('ein offener früherer Nachkomme hält die nächste Marke frei, ein toter nicht', () => {
+    expect(suggestTags(free, ['', ''], 1).recommended).toBe('CH99990202')
+    expect(suggestTags(free, [null, ''], 1).recommended).toBe('CH99990201')
+  })
+
+  it('andere Reihenfolge im Stall: Nachkomme 1 nimmt eine spätere Marke, Nachkomme 2 bekommt die übersprungene nicht als Empfehlung', () => {
+    // 1 nimmt 202: Empfehlung für 2 ist 203, 201 bleibt als Knopf davor sichtbar
+    const s = suggestTags(free, ['CH99990202', ''], 1)
+    expect(s.recommended).toBe('CH99990203')
+    expect(s.tags.slice(0, 2)).toEqual(['CH99990201', 'CH99990203'])
+  })
+
+  it('eine Marke ausserhalb des Vorrats verschiebt nichts', () => {
+    expect(suggestTags(free, ['CH99998888', ''], 1).recommended).toBe('CH99990201')
+  })
+
+  it('am Ende des Vorrats beginnt es von vorne, leerer Vorrat ergibt nichts', () => {
+    expect(suggestTags(free, ['CH99990208', ''], 1).recommended).toBe('CH99990201')
+    expect(suggestTags([], [''], 0)).toEqual({ tags: [], recommended: null, more: [] })
   })
 })

@@ -118,3 +118,44 @@ export async function loadTagStock(pg: PGlite): Promise<TagStock> {
   }
   return { free: orderFreeTags(stock.rows.filter((s) => isoDate(s.stock_date) === date), used).map((s) => s.ear_tag), date }
 }
+
+export interface TagSuggestions {
+  /** Knöpfe, immer in der Reihenfolge des Vorrats (auch übersprungene Marken vor der Empfehlung) */
+  tags: string[]
+  /** die empfohlene nächste Marke (eine aus `tags`), null bei leerem Vorrat */
+  recommended: string | null
+  /** weitere freie Marken (Auswahlliste), ohne die Knöpfe */
+  more: string[]
+}
+
+/** Vorschläge für eine Ohrmarke in einem Formular mit mehreren Nachkommen. `slots` = Eingaben aller Nachkommen
+ * in Formularreihenfolge: Text (auch leer = braucht noch eine Marke) oder null (braucht keine, z.B. tot oder
+ * «später»). Marken, die ein anderer Nachkomme schon hat, fallen weg. Ein früherer Nachkomme mit einer Marke aus
+ * dem Vorrat setzt die Empfehlung direkt dahinter; ein früherer ohne Marke hält die nächste für sich frei.
+ * Die Knöpfe bleiben in der Reihenfolge des Vorrats: Übersprungene Marken stehen vor der Empfehlung, damit im
+ * Stall auch eine andere Reihenfolge mit einem Tipp geht. */
+export function suggestTags(free: string[], slots: (string | null)[], index: number, count = 6): TagSuggestions {
+  const keyOf = (t: string | null) => (t && t.trim() ? (animalKey(t) ?? t.replace(/[\s.]/g, '').toUpperCase()) : null)
+  const taken = new Set(slots.flatMap((s, j) => (j === index ? [] : [keyOf(s)]).filter((k): k is string => !!k)))
+  const rest = free.filter((t) => !taken.has(keyOf(t)!))
+  const pos = new Map(free.map((t, i) => [keyOf(t)!, i]))
+  let at = 0
+  for (const s of slots.slice(0, index)) {
+    if (s == null) continue
+    const k = keyOf(s)
+    if (k == null) at++ // offen: hält die nächste frei
+    else if (pos.has(k)) {
+      const p = pos.get(k)!
+      const next = rest.findIndex((t) => pos.get(keyOf(t)!)! > p)
+      at = next < 0 ? rest.length : next
+    }
+  }
+  // hinter der letzten Marke ist der Vorrat zu Ende: dann von vorne
+  if (at >= rest.length) at = 0
+  const recommended = rest[at] ?? null
+  // Fenster in Vorratsreihenfolge: bis zu zwei übersprungene Marken davor bleiben als Knopf sichtbar
+  const start = Math.max(0, Math.min(at - 2, rest.length - count))
+  const tags = rest.slice(start, start + count)
+  const shown = new Set(tags)
+  return { tags, recommended, more: rest.filter((t) => !shown.has(t)) }
+}

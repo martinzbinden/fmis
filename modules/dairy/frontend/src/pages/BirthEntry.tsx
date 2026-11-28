@@ -11,7 +11,8 @@ import { useQuery } from '../hooks/useQuery'
 import { inTransaction } from '../db/transaction'
 import AnimalPicker from '../components/AnimalPicker'
 import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
-import BirthEdit from '../components/BirthEdit'
+import BirthCard from '../components/BirthCard'
+import EarTagSuggestions from '../components/EarTagSuggestions'
 import AnimalWarnings from '../components/AnimalWarnings'
 import { animalWarnings, eventsOf, loadAnimalEvents } from '../lib/animalWarnings'
 import { sireForBirth, loadSireDoubts, type MatingLite } from '../lib/sireCheck'
@@ -21,8 +22,7 @@ import SireSelect, { EMPTY_SIRE, type SireValue } from '../components/SireSelect
 import { loadSireOptions } from '../lib/sires'
 import { recordBirth, validateBirth, type OffspringFate, type OffspringInput } from '../lib/recordBirth'
 import { loadPendingOffspring, loadRecentBirths } from '../lib/earTagPending'
-import { lossLabel } from '../lib/lambLoss'
-import { preselectionLabel } from '../lib/lambRecommendation'
+import { loadTagStock } from '../lib/earTagStock'
 import { fmtDate, isoDate, localTodayIso, num } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import type { Animal } from '../types'
@@ -31,7 +31,7 @@ import { errorText } from '@fmis/core/toast'
 const RECENT_LIST = 15
 
 async function loadData(pg: PGlite, species: Species, chosenCounts: boolean) {
-  const [animals, sires, allMatings, births, pending, events, recent, doubts] = await Promise.all([
+  const [animals, sires, allMatings, births, pending, events, recent, doubts, stock] = await Promise.all([
     pg.query<Animal>('select * from animals where deleted_at is null order by lauf_nr nulls last, ear_tag'),
     loadSireOptions(pg),
     pg.query<{ animal_id: string; service_date: unknown; service_to: unknown; sire_key: string | null; sire_ear_tag: string | null; sire_name: string | null }>(
@@ -45,6 +45,7 @@ async function loadData(pg: PGlite, species: Species, chosenCounts: boolean) {
     loadAnimalEvents(pg),
     loadRecentBirths(pg, RECENT_LIST),
     loadSireDoubts(pg, species, chosenCounts),
+    loadTagStock(pg),
   ])
   return {
     events,
@@ -60,6 +61,7 @@ async function loadData(pg: PGlite, species: Species, chosenCounts: boolean) {
     }, new Map<string, (MatingLite & { sire_ear_tag: string | null; sire_name: string | null })[]>()),
     births: births.rows.map((b) => ({ dam_id: b.dam_id, birth_date: isoDate(b.birth_date)!, parity: num(b.parity) })),
     pendingCount: pending.length,
+    freeTags: stock.free,
   }
 }
 
@@ -155,6 +157,8 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
       return `${word.young} ${offspring.length + 1}: ${shortEarTag(read.earTag)}`
     },
   })
+  // für die Ohrmarken-Vorschläge: lebende ohne «später» brauchen eine Marke, die anderen nur, falls eingetragen
+  const tagSlots = offspring.map((o) => (o.fate === 'lebend' && !o.tag_later ? o.ear_tag : o.ear_tag.trim() ? o.ear_tag : null))
   const damWarnings = dam && data ? animalWarnings(dam.id, eventsOf(data.events, dam.id), { kind: 'birth', date }, species) : []
 
   async function save() {
@@ -352,6 +356,9 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
                 className={input}
               />
             </div>
+            {o.fate === 'lebend' && !o.tag_later && (
+              <EarTagSuggestions free={data?.freeTags ?? []} slots={tagSlots} index={i} value={o.ear_tag} onPick={(t) => patch(i, { ear_tag: t })} label={`${word.young} ${i + 1}`} />
+            )}
           </div>
         ))}
         <label className="block text-sm text-gray-600">
@@ -371,71 +378,26 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
       </button>
 
       {data && data.recent.length > 0 && (
-        <section className="rounded-lg bg-white p-4 shadow-sm" aria-labelledby="letzte-geburten">
+        <section className="rounded-lg bg-white p-3 shadow-sm" aria-labelledby="letzte-geburten">
           <h2 id="letzte-geburten" className="mb-1 text-sm font-semibold text-gray-700">
             Letzte {word.event}en
           </h2>
-          <ul className="divide-y text-sm">
+          <p className="mb-2 text-xs text-gray-500">✎ bearbeiten: Datum, Vater, {word.youngPl} ändern, ergänzen oder entfernen.</p>
+          <div className="space-y-2">
             {data.recent.map((b) => (
-              <li key={b.id} className="flex flex-wrap items-baseline gap-2 py-1.5">
-                <span className="w-[4.6rem] shrink-0 text-xs tabular-nums text-gray-500">{fmtDate(b.birth_date)}</span>
-                <div className="min-w-0 flex-1">
-                  <Link to={`../tiere/${b.dam_id}`} relative="path" className="block min-h-11 content-center truncate font-medium text-gray-900">
-                    {b.dam_lauf_nr ? `${b.dam_lauf_nr} · ` : ''}
-                    {animalLabel({ ear_tag: b.dam_ear_tag ?? '', name: b.dam_name })}
-                  </Link>
-                  {(b.sire_name || b.sire_ear_tag) && (
-                    <span className="block truncate text-xs text-gray-600">
-                      Vater {b.sire_name || shortEarTag(b.sire_ear_tag)}
-                      {data.doubts.has(b.id) && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900" title="Keine passende Belegung zur Tragzeit erfasst">⚠ Vater unklar</span>}
-                    </span>
-                  )}
-                  <ul>
-                    {b.offspring.map((o) => {
-                      const sex = o.sex === 'w' ? '♀ ' : o.sex === 'm' ? '♂ ' : ''
-                      const animalId = data.animalIdByKey.get(animalKey(o.ear_tag))
-                      return (
-                        <li key={o.id} className="text-gray-700">
-                          {sex}
-                          {o.ear_tag && animalId ? (
-                            <Link to={`../tiere/${animalId}`} relative="path" className="link-btn font-medium text-brand-700">
-                              {shortEarTag(o.ear_tag)}
-                            </Link>
-                          ) : (
-                            o.ear_tag && shortEarTag(o.ear_tag)
-                          )}
-                          {o.death && <span className="text-gray-600">{o.ear_tag ? ' · ' : ''}† {o.death}</span>}
-                          {o.loss_cause && <span className="text-gray-600"> · {lossLabel(o.loss_cause)}</span>}
-                          {o.untagged && (
-                            <>
-                              <span className={b.source === 'manual' ? 'text-amber-800' : 'text-gray-600'}>{b.source === 'manual' ? 'Ohrmarke offen' : 'ohne Ohrmarke (Import)'}</span>{' '}
-                              <Link to={`../ohrmarken?lamm=${o.id}`} relative="path" className="link-btn font-semibold text-brand-700">
-                                nachtragen ›
-                              </Link>
-                            </>
-                          )}
-                          {o.preselection && <span className="text-gray-600"> · {preselectionLabel(o.preselection)}</span>}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                  <div className="flex flex-wrap gap-x-4">
-                    <button type="button" onClick={() => setOpenBirth(b.id)} className="link-btn text-sm font-medium text-brand-700">
-                      Eltern und Entscheid ›
-                    </button>
-                    <button type="button" aria-expanded={editBirth === b.id} onClick={() => setEditBirth(editBirth === b.id ? null : b.id)} className="link-btn text-sm font-medium text-brand-700">
-                      ✎ bearbeiten
-                    </button>
-                  </div>
-                </div>
-                {editBirth === b.id && (
-                  <div className="w-full">
-                    <BirthEdit birthId={b.id} moduleKey={moduleKey} onClose={() => setEditBirth(null)} />
-                  </div>
-                )}
-              </li>
+              <BirthCard
+                key={b.id}
+                b={b}
+                word={word}
+                moduleKey={moduleKey}
+                doubt={data.doubts.has(b.id)}
+                animalIdByKey={data.animalIdByKey}
+                editing={editBirth === b.id}
+                onToggleEdit={() => setEditBirth(editBirth === b.id ? null : b.id)}
+                onFollowUp={() => setOpenBirth(b.id)}
+              />
             ))}
-          </ul>
+          </div>
         </section>
       )}
     </div>

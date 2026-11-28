@@ -30,7 +30,7 @@ beforeAll(async () => {
     create table births (id uuid primary key, dam_id uuid, birth_date date, sire_key text, sire_ear_tag text, sire_name text,
       source text, import_key text, updated_at timestamptz not null default now(), deleted_at timestamptz);
     create table birth_offspring (id uuid primary key, birth_id uuid, ear_tag text, animal_key text, sex text, stillborn boolean, died_24h boolean,
-      died_on date, import_key text, loss_cause text, deleted_at timestamptz);
+      died_on date, import_key text, loss_cause text, birth_weight_kg numeric(5,1), deleted_at timestamptz);
     create table lamb_selection (animal_key text, offspring_id uuid, purpose text, leaning text, updated_at timestamptz default now(), deleted_at timestamptz);
     insert into animals (id, ear_tag, lauf_nr) values ('${DAM}', 'CH1', '2106');
   `)
@@ -88,5 +88,12 @@ describe('loadRecentBirths', () => {
     const [b] = await loadRecentBirths(pg, 1)
     expect(b.offspring.map((o) => [o.preselection, o.loss_cause])).toEqual([['eher_ja', null], [null, 'fehllage']])
     await pg.exec('delete from lamb_selection')
+  })
+
+  it('liefert das Geburtsgewicht, falls erfasst', async () => {
+    const [heavy] = await birth('2026-11-07', 'manual', [{ sex: 'm' }, { sex: 'w' }])
+    await pg.query('update birth_offspring set birth_weight_kg = 4.6 where id = $1', [heavy])
+    const [b] = await loadRecentBirths(pg, 1)
+    expect(b.offspring.map((o) => o.birth_weight_kg)).toEqual([4.6, null])
   })
 })

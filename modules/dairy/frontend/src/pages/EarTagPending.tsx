@@ -13,6 +13,7 @@ import { useQuery } from '../hooks/useQuery'
 import { inTransaction } from '../db/transaction'
 import { addSibling, assignEarTag, checkEarTag, daysSince, loadPendingOffspring, markDied, MARKING_DAYS, setOffspringSex, type LitterMember, type PendingOffspring } from '../lib/earTagPending'
 import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
+import EarTagSuggestions from '../components/EarTagSuggestions'
 import { undoAction } from '@fmis/core/undo'
 import { loadTagStock } from '../lib/earTagStock'
 import { fmtDate, localTodayIso } from '../lib/format'
@@ -42,6 +43,8 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
     return m
   }, [data])
   const [saved, setSaved] = useState<{ earTag: string; animalId: string; created: boolean }[]>([])
+  // Eingaben aller Karten: eine Marke, die eine Karte schon hat, schlägt keine andere mehr vor
+  const [typed, setTyped] = useState<Record<string, string>>({})
   const today = localTodayIso()
   const pending = data?.pending ?? []
   // Lesegerät: die Lesung geht an das gewählte (sonst das oberste) Lamm
@@ -118,8 +121,9 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
           deadline={MARKING_DAYS[species]}
           young={word.young}
           youngPl={word.youngPl}
-          suggestion={data?.stock.free[i] ?? null}
           free={data?.stock.free ?? []}
+          slots={pending.map((x) => typed[x.id] ?? '')}
+          onTagChange={(t) => setTyped((prev) => (prev[p.id] === t ? prev : { ...prev, [p.id]: t }))}
           active={reader.on && active?.id === p.id}
           onActivate={() => setActiveId(p.id)}
           scanned={scanned?.id === p.id ? scanned : null}
@@ -141,8 +145,9 @@ function PendingCard({
   deadline,
   young,
   youngPl,
-  suggestion,
   free,
+  slots,
+  onTagChange,
   active,
   onActivate,
   scanned,
@@ -159,10 +164,11 @@ function PendingCard({
   deadline: number
   young: string
   youngPl: string
-  /** nächste freie Marke aus dem Vorrat */
-  suggestion: string | null
-  /** alle freien Marken aus dem Vorrat (Auswahl einer anderen) */
+  /** freie Marken aus dem Vorrat in Vorschlagsreihenfolge */
   free: string[]
+  /** Eingaben aller Karten (Reihenfolge wie angezeigt), für die Vorschläge */
+  slots: string[]
+  onTagChange: (earTag: string) => void
   active: boolean
   onActivate: () => void
   scanned: { earTag: string; n: number } | null
@@ -186,6 +192,7 @@ function PendingCard({
   useEffect(() => {
     if (scanned) setEarTag(scanned.earTag)
   }, [scanned])
+  useEffect(() => onTagChange(earTag), [earTag]) // eslint-disable-line react-hooks/exhaustive-deps
   const age = daysSince(p.birth_date, today)
   const tone = age > deadline ? 'border-red-500' : age > deadline - 7 ? 'border-amber-400' : 'border-transparent'
   const check = earTag.trim() ? checkEarTag(p, earTag, animals) : null
@@ -289,23 +296,7 @@ function PendingCard({
         <span className="shrink-0">Gewicht kg (optional)</span>
         <input value={weight} onChange={(e) => setWeight(e.target.value.replace(',', '.'))} inputMode="decimal" placeholder="z.B. 4.8" aria-label={`Gewicht ${young} ${nr}`} className="w-24 rounded-lg border border-gray-300 px-2 py-2 text-right" />
       </label>
-      {suggestion && !earTag.trim() && (
-        <div className="flex gap-2">
-          <button type="button" onClick={() => setEarTag(suggestion)} className="link-btn min-w-0 flex-1 rounded-lg border border-brand-700 px-3 text-sm text-brand-700">
-            Nächste Marke: <b className="ml-1">{shortEarTag(suggestion)}</b>&nbsp;übernehmen
-          </button>
-          {free.length > 1 && (
-            <select value="" onChange={(e) => e.target.value && setEarTag(e.target.value)} className="min-h-11 w-28 shrink-0 rounded-lg border border-gray-300 bg-white px-1 text-sm text-gray-700" aria-label="andere Marke aus dem Vorrat">
-              <option value="">andere …</option>
-              {free.map((t) => (
-                <option key={t} value={t}>
-                  {shortEarTag(t)}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      )}
+      <EarTagSuggestions free={free} slots={slots} index={nr - 1} value={earTag} onPick={setEarTag} label={`${young} ${nr}`} />
       {check && 'error' in check && <p className="text-sm text-red-600">{check.error}</p>}
       {check && 'existing' in check && check.existing && (
         <p className="text-sm text-gray-700">Schon im Bestand (z.B. aus dem TVD-Import) – wird mit dieser {young === 'Lamm' ? 'Ablammung' : 'Abkalbung'} verknüpft.</p>
