@@ -46,6 +46,14 @@ export interface DutyOccasion {
 /** Vorlagen für die Schnellwahl. */
 export const HANDOVER_TEMPLATES = ['Kontrolle ob saugt', 'Milch mit Flasche geben', 'Fieber messen', 'Nachkontrolle Behandlung', 'Kolostrum geben', 'Einstreu/Box kontrollieren', 'Klauen kontrollieren']
 
+/** Vorlagen für Frosttage: Jungtiere und alles, was einfrieren kann. */
+export const HANDOVER_TEMPLATES_FROST = [
+  'Kältekontrolle Jungtiere',
+  'Wasserschlauch entleeren',
+  'Melkzeuge im Verarbeitungsraum lagern',
+  'Tränken kontrollieren, bei Eis auftauen',
+]
+
 const parse = (v: unknown): HandoverTarget[] => {
   try {
     const t = JSON.parse(String(v ?? '[]')) as HandoverTarget[]

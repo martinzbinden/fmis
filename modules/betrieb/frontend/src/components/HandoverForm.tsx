@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { addDaysIso, todayIso } from '../lib/format'
-import { HANDOVER_TEMPLATES, saveHandoverItem, type HandoverTarget } from '../lib/handover'
+import { HANDOVER_TEMPLATES, HANDOVER_TEMPLATES_FROST, saveHandoverItem, type HandoverTarget } from '../lib/handover'
 
 const field = 'min-h-11 rounded-lg border border-gray-300 px-2 py-1.5 text-base'
 
@@ -44,6 +44,14 @@ export default function HandoverForm({
     <div className="space-y-2 rounded-xl border-2 border-amber-300 bg-white p-3 text-sm">
       <div className="flex flex-wrap gap-1.5">
         {HANDOVER_TEMPLATES.map((t) => (
+          <button key={t} type="button" className={chip(text === t)} onClick={() => setText(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-gray-600">❄ Bei Frost</span>
+        {HANDOVER_TEMPLATES_FROST.map((t) => (
           <button key={t} type="button" className={chip(text === t)} onClick={() => setText(t)}>
             {t}
           </button>
