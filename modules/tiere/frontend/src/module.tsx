@@ -35,6 +35,8 @@ const tiereModule: ModuleDescriptor = {
   pageTitles: { auslauf: 'Auslaufjournal', weide: 'Weidenutzung', merkblaetter: 'Merkblätter' },
   historyPermission: 'tiere:history:read',
   search: searchHerds,
+  // Suche über alles: Auslauf ist eine Erfassung (Gruppe «Erfassen»), der Rest kommt aus der Fussleiste
+  functions: [{ to: 'auslauf', label: 'Auslaufjournal', icon: 'auslauf', kind: 'erfassen', keywords: 'auslauf laufhof raus' }],
   importActions: [{ to: '/tiere?lesegeraet=gruppen', label: '📡 Gruppen vom Lesegerät', hint: 'Gruppen im APR600 ansehen, wählen und als Tiergruppen anlegen', permission: 'tiere:herden:write' }],
   routes: [
     { path: '', element: <Herds /> },

@@ -59,6 +59,8 @@ const wiesenjournalModule: ModuleDescriptor = {
   ],
   historyPermission: 'wiesenjournal:history:read',
   search: searchParcels,
+  // Suche über alles: «Heute» ist die Erfassung (Weide, Schnitt, Düngen, Pflege), der Rest kommt aus Fussleiste und Seitentiteln
+  functions: [{ to: 'heute', label: 'Heute: Weide, Schnitt, Düngen, Pflege', icon: 'sonne', kind: 'erfassen', keywords: 'journal eintragen erfassen weide schnitt mähen düngen dünger pflege' }],
   pageTitles: {
     duengerarten: 'Düngerarten',
     heute: 'Heute',

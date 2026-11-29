@@ -1,5 +1,5 @@
 // Treffer dieses Moduls für die Suche über alles (core/frontend/src/search.ts): Merklisten. Tiere kommen über den
-// AnimalProvider (lib/animalProvider.ts, searchLinks), Funktionen über ModuleDescriptor.functions.
+// AnimalProvider (lib/animalProvider.ts, searchLinks und captureLinks), Funktionen über ModuleDescriptor.functions.
 
 import { textRank, type SearchHit } from '@fmis/core/search'
 import { getDb } from '../db/pglite'
@@ -20,16 +20,7 @@ export async function searchWatchlists(moduleKey: string, title: string, q: stri
   })
 }
 
-/** Ziel und Direktknöpfe eines Tier-Treffers. */
+/** Ziel eines Tier-Treffers (Tier-Info). Die Erfassungen fürs Tier liefert captureLinks (lib/captureEntries.ts). */
 export function animalSearchLinks(moduleKey: string, id: string) {
-  const at = (path: string) => `/${moduleKey}/${path}?tier=${encodeURIComponent(id)}`
-  return {
-    to: at('tierinfo'),
-    actions: [
-      { label: 'Behandlung', icon: 'behandlung', to: at('journal') },
-      { label: 'Belegung', icon: 'belegung', to: at('belegung') },
-      { label: 'Geburt', icon: 'geburt', to: at('geburt') },
-      { label: 'Leistung', icon: 'milch', to: at('leistung') },
-    ],
-  }
+  return { to: `/${moduleKey}/tierinfo?tier=${encodeURIComponent(id)}` }
 }

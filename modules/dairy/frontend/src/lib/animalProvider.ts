@@ -12,12 +12,19 @@ import { inTransaction } from '../db/transaction'
 import { isDrySql } from './dryOff'
 import { isoDate, localTodayIso, num } from './format'
 import { loadHerdContext } from './herdContext'
-import { loadNursingDams } from './lambs'
+import { loadLambs, loadNursingDams, type Lamb } from './lambs'
+import { captureActions } from './captureEntries'
 import { speciesOf } from './species'
 import { animalSearchLinks } from './search'
 
 export function createDairyAnimalProvider(moduleKey: string, title: string): AnimalProvider {
   const species = speciesOf(moduleKey) === 'sheep' ? 'schafe' : 'rinder'
+  // Jungtierliste für die Erfassungen je Tier (Suche): kurz zwischenspeichern, die Suche fragt bei jedem Tastendruck
+  let lambCache: { at: number; list: Promise<Lamb[]> } | null = null
+  const lambs = () => {
+    if (!lambCache || Date.now() - lambCache.at > 30_000) lambCache = { at: Date.now(), list: getDb(moduleKey).then((pg) => loadLambs(pg, localTodayIso())) }
+    return lambCache.list.catch(() => [] as Lamb[])
+  }
   return {
     title,
     species,
@@ -52,6 +59,7 @@ export function createDairyAnimalProvider(moduleKey: string, title: string): Ani
       })
     },
     searchLinks: (a) => animalSearchLinks(moduleKey, a.id),
+    captureLinks: async (a) => captureActions(moduleKey, a, species === 'schafe', await lambs()),
     async listWatchlists() {
       const pg = await getDb(moduleKey)
       const { rows } = await pg.query<{ id: string; name: string; animal_ids: string[] | null }>(

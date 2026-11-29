@@ -10,6 +10,7 @@ import { nameAndBirthMatch, parseAnimalQuery } from './animalQuery'
 /** Reihenfolge der Gruppen in der Trefferliste */
 export const SEARCH_GROUPS = {
   tiere: 'Tiere',
+  erfassen: 'Erfassen',
   funktionen: 'Funktionen',
   gruppen: 'Tiergruppen und Merklisten',
   flaechen: 'Parzellen',
@@ -19,10 +20,36 @@ export const SEARCH_GROUPS = {
 } as const
 export type SearchGroup = keyof typeof SEARCH_GROUPS
 
+/** kurze Beschriftung der Bereichs-Chips unter dem Suchfeld */
+export const SEARCH_GROUP_SHORT: Record<SearchGroup, string> = {
+  tiere: 'Tiere',
+  erfassen: 'Erfassen',
+  funktionen: 'Funktionen',
+  gruppen: 'Gruppen',
+  flaechen: 'Parzellen',
+  maschinen: 'Maschinen',
+  personen: 'Personen',
+  bau: 'Bau',
+}
+
+/** gewählter Bereich der Suche: alles oder eine Gruppe */
+export type SearchScope = 'alles' | SearchGroup
+export const SEARCH_SCOPES: { key: SearchScope; label: string }[] = [
+  { key: 'alles', label: 'Alles' },
+  ...(Object.keys(SEARCH_GROUPS) as SearchGroup[]).map((key) => ({ key, label: SEARCH_GROUP_SHORT[key] })),
+]
+
+/** Treffer auf den gewählten Bereich beschränken. */
+export function filterScope<T extends { group: SearchGroup }>(groups: T[], scope: SearchScope): T[] {
+  return scope === 'alles' ? groups : groups.filter((g) => g.group === scope)
+}
+
 export interface SearchAction {
   label: string
   icon: string
   to: string
+  /** weitere Suchwörter, z.B. «medikament spritze» (Tier + Erfassung in einem Begriff) */
+  keywords?: string
 }
 
 export interface SearchHit {
@@ -36,6 +63,8 @@ export interface SearchHit {
   to: string
   /** Direktknöpfe unter dem Treffer, z.B. Behandlung für ein Tier */
   actions?: SearchAction[]
+  /** Tier-Treffer: alle Erfassungen für dieses Tier (erst beim Aufklappen geladen) */
+  captures?: () => SearchAction[] | Promise<SearchAction[]>
   /** kleiner = weiter oben (0 = genau, 1 = Anfang, 2 = enthalten) */
   rank: number
 }
@@ -48,6 +77,10 @@ export interface FunctionEntry {
   icon?: string
   /** weitere Suchwörter, z.B. «ablammen, abkalben» für Geburt */
   keywords?: string
+  /** Seite, auf der man etwas erfasst (Gruppe «Erfassen» statt «Funktionen») */
+  kind?: 'erfassen'
+  /** nur Spielart einer Erfassung (Art oder Methode vorgewählt): keine Kachel in der Startansicht */
+  variant?: boolean
 }
 
 /** Kleinbuchstaben, Umlaute und Akzente vereinfacht, Satzzeichen zu Leerzeichen. */
@@ -95,7 +128,19 @@ export function functionPath(moduleKey: string, to: string): string {
   return `/${moduleKey}${to ? `/${to}` : ''}`
 }
 
-export function functionHits(modules: Pick<ModuleDescriptor, 'key' | 'title' | 'icon' | 'navItems' | 'pageTitles' | 'functions'>[], q: string): SearchHit[] {
+type FnModule = Pick<ModuleDescriptor, 'key' | 'title' | 'icon' | 'navItems' | 'pageTitles' | 'functions'>
+
+const fnHit = (m: FnModule, f: FunctionEntry, rank = 0): SearchHit => ({
+  key: `f:${m.key}:${f.to}`,
+  group: f.kind === 'erfassen' ? 'erfassen' : 'funktionen',
+  title: f.label,
+  subtitle: m.title,
+  icon: f.icon ?? m.icon,
+  to: functionPath(m.key, f.to),
+  rank,
+})
+
+export function functionHits(modules: FnModule[], q: string): SearchHit[] {
   const hits: SearchHit[] = []
   for (const m of modules) {
     for (const f of moduleFunctions(m)) {
@@ -103,15 +148,7 @@ export function functionHits(modules: Pick<ModuleDescriptor, 'key' | 'title' | '
       // nur der Modulname passt: schwächer
       const own = textRank(q, f.label, f.keywords)
       if (r == null) continue
-      hits.push({
-        key: `f:${m.key}:${f.to}`,
-        group: 'funktionen',
-        title: f.label,
-        subtitle: m.title,
-        icon: f.icon ?? m.icon,
-        to: functionPath(m.key, f.to),
-        rank: own == null ? 3 : r,
-      })
+      hits.push(fnHit(m, f, own == null ? 3 : r))
     }
   }
   return hits
@@ -183,6 +220,7 @@ export async function animalHits(q: string): Promise<SearchHit[]> {
         icon: a.species === 'schafe' ? 'schaf' : 'kuh',
         to: link?.to ?? `/${moduleKey}`,
         actions: link?.actions,
+        captures: p?.captureLinks ? () => p.captureLinks!(a) : undefined,
         rank,
       })
     }
@@ -190,19 +228,151 @@ export async function animalHits(q: string): Promise<SearchHit[]> {
   return hits
 }
 
+/** Teile eines Begriffs: eine zusammenhängende Wortfolge als Tier, der Rest als Erfassung («101 behandlung»,
+ * «behandlung 101», «berta klauen»). Höchstens 6 Wörter. */
+export function animalTermSplits(q: string): { animal: string; rest: string }[] {
+  const words = q.trim().split(/\s+/).filter(Boolean)
+  if (words.length < 2 || words.length > 6) return []
+  const out: { animal: string; rest: string }[] = []
+  for (let i = 0; i < words.length; i++)
+    for (let j = i + 1; j <= words.length; j++) {
+      if (j - i === words.length) continue
+      out.push({ animal: words.slice(i, j).join(' '), rest: [...words.slice(0, i), ...words.slice(j)].join(' ') })
+    }
+  return out
+}
+
+export interface AnimalCaptureSource {
+  moduleKey: string
+  /** Modulname (bei mehreren Tiermodulen im Untertitel) */
+  title: string
+  animals: AnimalRef[]
+  captureLinks?: (a: AnimalRef) => SearchAction[] | Promise<SearchAction[]>
+}
+
+const animalTitle = (a: Pick<AnimalRef, 'lauf_nr' | 'name' | 'label'>) => [a.lauf_nr, a.name].filter(Boolean).join(' ') || a.label
+
+/** Tier + Erfassung in einem Begriff: Treffer «Behandlung / Medikament · 101 Berta», die direkt in die Erfassung mit
+ * vorgewähltem Tier führen. Nur die besten `maxAnimals` Tiere (von höchstens `maxTried` geprüften). */
+export async function animalCaptureHits(q: string, sources: AnimalCaptureSource[], maxAnimals = 3, maxTried = 10): Promise<SearchHit[]> {
+  const splits = animalTermSplits(q)
+  if (splits.length === 0) return []
+  const several = sources.filter((s) => s.animals.length > 0).length > 1
+  // je Tier die Teilungen mit dem besten Rang
+  const cands: { src: AnimalCaptureSource; a: AnimalRef; rank: number; rests: string[] }[] = []
+  for (const src of sources) {
+    if (!src.captureLinks) continue
+    for (const a of src.animals) {
+      let best: { rank: number; rests: string[] } | null = null
+      for (const sp of splits) {
+        const r = animalRank(sp.animal, a)
+        if (r == null) continue
+        if (!best || r < best.rank) best = { rank: r, rests: [sp.rest] }
+        else if (r === best.rank) best.rests.push(sp.rest)
+      }
+      if (best) cands.push({ src, a, ...best })
+    }
+  }
+  cands.sort((x, y) => x.rank - y.rank || animalTitle(x.a).localeCompare(animalTitle(y.a), 'de', { numeric: true }))
+  const hits: SearchHit[] = []
+  let found = 0
+  for (const c of cands.slice(0, maxTried)) {
+    if (found >= maxAnimals) break
+    const links = await Promise.resolve(c.src.captureLinks!(c.a)).catch(() => [] as SearchAction[])
+    const match = links.filter((l) => c.rests.some((rest) => textRank(rest, l.label, l.keywords) != null))
+    if (match.length === 0) continue
+    found++
+    const t = animalTitle(c.a)
+    for (const l of match)
+      hits.push({
+        key: `c:${c.src.moduleKey}:${c.a.id}:${l.to}:${l.label}`,
+        group: 'erfassen',
+        title: `${l.label} · ${t}`,
+        subtitle: ['Erfassen für dieses Tier', c.a.label, several ? c.src.title : null].filter(Boolean).join(' · '),
+        icon: l.icon,
+        to: l.to,
+        // zuoberst in «Erfassen», Reihenfolge der Tiere beibehalten
+        rank: -1 + hits.length / 1000,
+      })
+  }
+  return hits
+}
+
+/** Modul aus dem Pfad (erster Teil), z.B. «dairy_schafe» aus /dairy_schafe/geburt. */
+export const moduleOfPath = (pathname: string) => pathname.split('/')[1] ?? ''
+
+/** Zum Stöbern ohne Suchbegriff: alle Erfassungen bzw. Funktionen, je Modul, das Modul der aktuellen Seite zuerst. */
+export function browseFunctions(modules: FnModule[], group: 'erfassen' | 'funktionen', currentKey = ''): { moduleKey: string; title: string; hits: SearchHit[] }[] {
+  const out = modules
+    .map((m) => ({ moduleKey: m.key, title: m.title, hits: moduleFunctions(m).map((f) => fnHit(m, f)).filter((h) => h.group === group) }))
+    .filter((g) => g.hits.length > 0)
+  const here = out.findIndex((g) => g.moduleKey === currentKey)
+  if (here > 0) out.unshift(...out.splice(here, 1))
+  return out
+}
+
+/** Kacheln «Erfassen» der Startansicht: die Haupt-Erfassungen (ohne Spielarten) des Moduls der aktuellen Seite, kürzlich
+ * benutzte zuerst. Ausserhalb solcher Module: zuletzt benutzte Erfassungen, aufgefüllt mit denen des ersten Tiermoduls. */
+export function startCaptures(modules: (FnModule & { group?: ModuleDescriptor['group'] })[], pathname: string, recent: Pick<RecentPage, 'path'>[], max = 8): SearchHit[] {
+  const main = (m: FnModule) => moduleFunctions(m).filter((f) => f.kind === 'erfassen' && !f.variant).map((f) => fnHit(m, f))
+  const base = (p: string) => p.split('?')[0]
+  const recentIndex = (h: SearchHit) => {
+    const i = recent.findIndex((r) => base(r.path) === base(h.to))
+    return i < 0 ? Infinity : i
+  }
+  const here = modules.find((m) => m.key === moduleOfPath(pathname))
+  const own = here ? main(here) : []
+  if (own.length > 0) {
+    // stabil sortieren: zuletzt benutzte zuerst, sonst Reihenfolge des Moduls
+    return own
+      .map((h, i) => ({ h, i, r: recentIndex(h) }))
+      .sort((x, y) => x.r - y.r || x.i - y.i)
+      .slice(0, max)
+      .map((x) => x.h)
+  }
+  const all = modules.flatMap(main)
+  const used = all.filter((h) => recentIndex(h) < Infinity).sort((x, y) => recentIndex(x) - recentIndex(y))
+  const animalModule = modules.find((m) => m.group === 'tiere' && main(m).length > 0) ?? modules.find((m) => main(m).length > 0)
+  const fill = animalModule ? main(animalModule) : []
+  const seen = new Set<string>()
+  return [...used, ...fill].filter((h) => !seen.has(h.key) && !!seen.add(h.key)).slice(0, max)
+}
+
+/** Tier + Erfassung über alle Tiermodule (animalCaptureHits mit den Tierlisten der Suche). */
+async function captureComboHits(q: string): Promise<SearchHit[]> {
+  if (animalTermSplits(q).length === 0) return []
+  const lists = await allAnimals()
+  const providers = new Map(animalProviders())
+  return animalCaptureHits(
+    q,
+    lists.map((l) => {
+      const p = providers.get(l.moduleKey)
+      return { ...l, captureLinks: p?.captureLinks ? (a: AnimalRef) => p.captureLinks!(a) : undefined }
+    }),
+  )
+}
+
 const byRank = (a: SearchHit, b: SearchHit) => a.rank - b.rank || a.title.localeCompare(b.title, 'de', { numeric: true })
 
-/** Alle Treffer, nach Gruppe in fester Reihenfolge, innerhalb nach Rang. */
-export async function searchAll(modules: ModuleDescriptor[], q: string): Promise<{ group: SearchGroup; hits: SearchHit[] }[]> {
+/** Wie byRank; bei gleichem Rang zuerst die Treffer des Moduls, in dem man gerade ist (z.B. «Behandlung» bei den
+ * Milchschafen vor derselben Erfassung der Milchkühe). */
+export function byRankHere(here: string | null | undefined): (a: SearchHit, b: SearchHit) => number {
+  const own = (h: SearchHit) => (here && (h.to === `/${here}` || h.to.startsWith(`/${here}/`) || h.to.startsWith(`/${here}?`)) ? 0 : 1)
+  return (a, b) => a.rank - b.rank || own(a) - own(b) || a.title.localeCompare(b.title, 'de', { numeric: true })
+}
+
+/** Alle Treffer, nach Gruppe in fester Reihenfolge, innerhalb nach Rang; `here` = Modul der aktuellen Seite. */
+export async function searchAll(modules: ModuleDescriptor[], q: string, here?: string | null): Promise<{ group: SearchGroup; hits: SearchHit[] }[]> {
   if (!q.trim()) return []
   const parts = await Promise.all([
     animalHits(q).catch(() => []),
+    captureComboHits(q).catch(() => []),
     Promise.resolve(functionHits(modules, q)),
     ...modules.filter((m) => m.search).map((m) => m.search!(q).catch(() => [] as SearchHit[])),
   ])
   const all = parts.flat()
   return (Object.keys(SEARCH_GROUPS) as SearchGroup[])
-    .map((group) => ({ group, hits: all.filter((h) => h.group === group).sort(byRank) }))
+    .map((group) => ({ group, hits: all.filter((h) => h.group === group).sort(here ? byRankHere(here) : byRank) }))
     .filter((g) => g.hits.length > 0)
 }
 

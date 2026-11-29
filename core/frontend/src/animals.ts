@@ -72,6 +72,8 @@ export interface AnimalProvider {
   addJournal?(animalIds: string[], entry: StableJournalEntry): Promise<void>
   /** Suche über alles: wohin ein Tier-Treffer führt und welche Direktknöpfe er hat (z.B. Behandlung, Belegung). */
   searchLinks?(a: AnimalRef): { to: string; actions?: SearchAction[] }
+  /** Suche über alles: alle Erfassungen für dieses Tier (Knopf «＋ Erfassen» am Treffer, «101 behandlung»), Ziele absolut. */
+  captureLinks?(a: AnimalRef): SearchAction[] | Promise<SearchAction[]>
 }
 
 /** Merklisten aller Tiermodule einer Tierart (Name mit Modul, falls mehrere). */

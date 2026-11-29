@@ -26,6 +26,7 @@ import History from './pages/History'
 import IntakePanel from './components/IntakePanel'
 import { createLivestockImporter, intakeOf } from './lib/importDetect'
 import { livestockAnimalProvider } from './lib/animalProvider'
+import { livestockFunctions } from './lib/erfassenItems'
 import './theme.css'
 
 function LivestockDbProvider({ children }: { children: ReactNode }) {
@@ -46,6 +47,8 @@ const livestockModule: ModuleDescriptor = {
     { to: 'wirtschaftlichkeit', label: 'Erlös', icon: 'geld' },
   ],
   historyPermission: 'livestock:history:read',
+  // Suche über alles: Erfassungen (Gruppe «Erfassen») und Auswertungen der Seite «Erfassen»
+  functions: livestockFunctions(),
   pageTitles: {
     'tiere/:id': 'Tier',
     'gruppen/:id': 'Gruppe',

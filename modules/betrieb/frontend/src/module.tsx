@@ -45,6 +45,12 @@ const betriebModule: ModuleDescriptor = {
   ],
   historyPermission: 'betrieb:history:read',
   search: searchBetrieb,
+  // Suche über alles: Erfassungsseiten (Gruppe «Erfassen»); die übrigen Seiten kommen aus Fussleiste und Seitentiteln
+  functions: [
+    { to: 'uebergabe', label: 'Übergabe', icon: 'dienste', kind: 'erfassen', keywords: 'schicht dienst übergeben notiz morgen abend' },
+    { to: 'arbeitsplan', label: 'Arbeitsplan', icon: 'plan', kind: 'erfassen', keywords: 'arbeit planen erledigen auftrag plan' },
+    { to: 'tracking', label: 'Tracking', icon: 'tracking', kind: 'erfassen', keywords: 'gps spur aufzeichnen fahren' },
+  ],
   pageTitles: { betriebsdaten: 'Betriebsdaten', 'maschinen/:id': 'Maschine', uebergabe: 'Übergabe' },
   routes: [
     { path: '', element: <Navigate to="dienste" replace /> },
