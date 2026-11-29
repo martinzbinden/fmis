@@ -21,6 +21,7 @@ import { maintenancePasteImporter } from './lib/pasteMaintenance'
 import { dutyPasteImporter } from './lib/pasteDuty'
 import { absencePasteImporter } from './lib/pasteAbsences'
 import { templatePasteImporter } from './lib/pasteTemplate'
+import { locationPasteImporter } from './lib/pasteLocations'
 import './theme.css'
 import { betriebYearSummary } from './lib/yearSummary'
 import { searchBetrieb } from './lib/search'
@@ -78,7 +79,7 @@ const betriebModule: ModuleDescriptor = {
   // Tracking & Fahrhilfe: Symbol oben neben dem Import statt grosser Kachel
   quickLinks: [{ to: '/betrieb/tracking', icon: 'tracking', title: 'Tracking & Fahrhilfe', permission: 'betrieb:tracking:write' }],
   globalOverlay: TrackingBadge,
-  pasteImporters: [maintenancePasteImporter, dutyPasteImporter, templatePasteImporter, absencePasteImporter],
+  pasteImporters: [maintenancePasteImporter, dutyPasteImporter, templatePasteImporter, locationPasteImporter, absencePasteImporter],
 }
 
 export default betriebModule

@@ -1494,20 +1494,27 @@ function SchoolSync() {
   )
 }
 
-/** Standorte der Übergabe: Liste, Reihenfolge, umbenennen, entfernen und je Standort die Diensttypen ankreuzen
- * (Unterkarten). Ändern erst nach dem Stift, abschliessen mit ✕/✓. */
-function Locations({ d }: { d: DutyData }) {
+/** Standorte und Dienste in einer Liste: je Standort ausklappbar seine Dienste und Unterkarten (in der Übergabe die
+ * Unterkarten des Standorts), am Ende «Ohne Standort». Standort mit ✎ umbenennen, verschieben, Dienste ankreuzen oder
+ * entfernen; Dienst antippen = bearbeiten (auch Standort wechseln). Ändern erst nach dem Stift, abschliessen mit ✕/✓. */
+function PlacesAndTypes({ d }: { d: DutyData }) {
   const locations = d.locations ?? []
   const [edit, setEdit] = useState<{ id: string | null; name: string; types: Set<string> } | null>(null)
-  const [areaName, setAreaName] = useState('')
+  const [editType, setEditType] = useState<Partial<DutyType> | null>(null)
+  const [areaName, setAreaName] = useState<{ at: string; name: string }>({ at: '', name: '' })
   const [confirmDel, setConfirmDel] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [openIds, setOpenIds] = useStored<string[]>('fmis.betrieb.standorte.offen', [])
   const allTypes = groupTypes(d.types).flatMap((g) => g.types)
+  const animals = [...new Set(d.types.map((t) => t.animal?.trim()).filter((a): a is string => !!a))]
   const at = (t: DutyType) => typeLocation(t, locations)
   const without = allTypes.filter((t) => !at(t))
+  const NONE = '–'
+  const isOpen = (key: string) => openIds.includes(key)
+  const setOpen = (key: string, on: boolean) => setOpenIds(on ? [...new Set([...openIds, key])] : openIds.filter((k) => k !== key))
   const open = (l: DutyLocation | null) => {
     setConfirmDel(false)
-    setAreaName('')
+    setEditType(null)
     setEdit({ id: l?.id ?? null, name: l?.name ?? '', types: new Set(l ? allTypes.filter((t) => at(t) === l.id).map((t) => t.id) : []) })
   }
   const run = async (fn: () => Promise<unknown>) => {
@@ -1533,6 +1540,7 @@ function Locations({ d }: { d: DutyData }) {
           else if (!want && here) rows.push({ id: t.id, location_id: null })
         }
         await setTypeLocations(rows)
+        if (!l) setOpen(id, true)
       })
       setEdit(null)
     })
@@ -1568,7 +1576,7 @@ function Locations({ d }: { d: DutyData }) {
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
-          Unterkarten (Diensttypen) an diesem Standort:
+          Dienste an diesem Standort:
           <button type="button" className={btn} onClick={() => setEdit({ ...edit, types: new Set(allTypes.map((t) => t.id)) })}>
             Alle
           </button>
@@ -1585,33 +1593,13 @@ function Locations({ d }: { d: DutyData }) {
                   <input type="checkbox" className="h-5 w-5" checked={edit.types.has(t.id)} onChange={(e) => toggle(t.id, e.target.checked)} />
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color ?? '#64748b' }} />
                   <span className={t.active ? '' : 'text-gray-500 line-through'}>{typeLabel(t)}</span>
-                  {isAreaOnly(t) && <span className="text-xs text-gray-500">(nur Unterkarte)</span>}
+                  {isAreaOnly(t) && <span className="text-xs text-gray-500">(Unterkarte)</span>}
                   {other && <span className="text-xs text-amber-800">(jetzt: {other})</span>}
                 </label>
               </li>
             )
           })}
         </ul>
-        {l && (
-          <div className="flex flex-wrap items-center gap-2">
-            <input className={`${field} min-w-0 flex-1`} value={areaName} onChange={(e) => setAreaName(e.target.value)} placeholder="Neue reine Unterkarte, z.B. Lämmer" aria-label="Name der neuen Unterkarte" />
-            <button
-              type="button"
-              className={btn}
-              disabled={busy || !areaName.trim()}
-              onClick={() =>
-                void run(async () => {
-                  const id = await createAreaType(areaName, l.id)
-                  setAreaName('')
-                  toggle(id, true)
-                })
-              }
-            >
-              ＋ Unterkarte
-            </button>
-          </div>
-        )}
-        <p className="text-xs text-gray-500">Reine Unterkarte = Diensttyp ohne Plätze: erscheint in der Übergabe (morgens und abends), aber nicht im Dienstplan.</p>
         {l &&
           (confirmDel ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -1621,7 +1609,7 @@ function Locations({ d }: { d: DutyData }) {
               <button type="button" className={btn} onClick={() => setConfirmDel(false)}>
                 Abbrechen
               </button>
-              <span className="w-full text-xs text-amber-900">Die Diensttypen bleiben und gelten dann als «ohne Standort»; Übergabe-Punkte für den ganzen Standort erscheinen nicht mehr.</span>
+              <span className="w-full text-xs text-amber-900">Die Dienste bleiben und stehen dann unter «Ohne Standort»; Übergabe-Punkte für den ganzen Standort erscheinen nicht mehr.</span>
             </div>
           ) : (
             <button type="button" className="link-btn min-h-11 px-1 text-sm text-red-700 underline" onClick={() => setConfirmDel(true)}>
@@ -1631,47 +1619,119 @@ function Locations({ d }: { d: DutyData }) {
       </div>
     )
 
+  const typeRow = (t: DutyType) => (
+    <li key={t.id} className="py-1">
+      {editType?.id === t.id ? (
+        <TypeEditor t={t} animals={animals} locations={locations} onDone={() => setEditType(null)} />
+      ) : (
+        <button type="button" className="flex min-h-11 w-full items-center gap-2 text-left" disabled={!!edit} onClick={() => setEditType(t)}>
+          <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color ?? '#64748b' }} />
+          <span className={`min-w-0 flex-1 ${t.active ? '' : 'text-gray-500 line-through'}`}>
+            {t.name}
+            {t.animal && <span className="ml-1 text-xs text-gray-500">{t.animal}</span>}
+          </span>
+          <span className="text-right text-xs tabular-nums text-gray-500">
+            {isAreaOnly(t) ? (
+              'Unterkarte, ohne Dienst'
+            ) : (
+              <>
+                {t.start_time}–{endTime(t)} · {DAYS.filter((_, i) => t.weekdays[i] !== '0').join(' ')}
+                {t.active_from && t.active_to ? ` · ${t.active_from.slice(3)}.${t.active_from.slice(0, 2)}.–${t.active_to.slice(3)}.${t.active_to.slice(0, 2)}.` : ''}
+                {t.times ? ' · Sommer/Winter' : ''}
+              </>
+            )}
+          </span>
+        </button>
+      )}
+    </li>
+  )
+
+  // ein Standort (oder «Ohne Standort» mit l = null): Kopf zum Auf- und Zuklappen, darunter Dienste und Unterkarten
+  const group = (l: DutyLocation | null, types: DutyType[]) => {
+    const key = l?.id ?? NONE
+    const shown = isOpen(key) || (!!editType && types.some((t) => t.id === editType.id)) || (!!editType && !editType.id && (editType.location_id ?? NONE) === key)
+    const newHere = !!editType && !editType.id && (editType.location_id ?? NONE) === key
+    return (
+      <li key={key} className="rounded-lg border">
+        {l && edit?.id === l.id ? (
+          <div className="p-1.5">{editor(l)}</div>
+        ) : (
+          <div className="flex items-stretch">
+            <button type="button" className="flex min-h-11 min-w-0 flex-1 items-start gap-2 px-2 py-1.5 text-left" onClick={() => setOpen(key, !shown)} aria-expanded={shown}>
+              <span className="w-4 shrink-0 text-gray-500">{shown ? '▾' : '▸'}</span>
+              <span className="min-w-0 flex-1">
+                <b>{l ? `📍 ${l.name}` : 'Ohne Standort'}</b>
+                <span className="ml-1 text-xs text-gray-500">({types.length})</span>
+                {!shown && <span className="block truncate text-xs text-gray-500">{types.length ? types.map((t) => typeLabel(t)).join(', ') : 'noch keine Dienste'}</span>}
+              </span>
+            </button>
+            {l && (
+              <button type="button" className="min-h-11 min-w-11 border-l px-3 text-sm active:bg-gray-100 disabled:opacity-40" disabled={!!edit} onClick={() => open(l)} aria-label={`Standort ${l.name} bearbeiten`}>
+                ✎
+              </button>
+            )}
+          </div>
+        )}
+        {shown && !(l && edit?.id === l.id) && (
+          <div className="border-t px-2 pb-2">
+            {types.length > 0 && <ul className="divide-y">{types.map(typeRow)}</ul>}
+            {newHere && <TypeEditor t={editType!} animals={animals} locations={locations} onDone={() => setEditType(null)} />}
+            {!newHere && (
+              <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                <button type="button" className={btn} disabled={!!edit} onClick={() => setEditType({ location_id: l?.id ?? null })}>
+                  ＋ Dienst
+                </button>
+                <span className="basis-full" />
+                <input
+                  className={`${field} min-w-0 flex-1`}
+                  value={areaName.at === key ? areaName.name : ''}
+                  onChange={(e) => setAreaName({ at: key, name: e.target.value })}
+                  placeholder="Unterkarte, z.B. Lämmer"
+                  aria-label={`Neue Unterkarte ${l ? `bei ${l.name}` : 'ohne Standort'}`}
+                />
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={busy || !!edit || areaName.at !== key || !areaName.name.trim()}
+                  onClick={() =>
+                    void run(async () => {
+                      await createAreaType(areaName.name, l?.id ?? null)
+                      setAreaName({ at: '', name: '' })
+                    })
+                  }
+                >
+                  ＋ Unterkarte
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </li>
+    )
+  }
+
   return (
     <section className="space-y-2 rounded-xl border bg-white p-3 text-sm">
-      <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-gray-700">Standorte</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold text-gray-700">Standorte und Dienste</h3>
         <button type="button" className={btn} disabled={!!edit} onClick={() => open(null)}>
           + Standort
         </button>
       </div>
-      <p className="text-xs text-gray-500">Die Übergabe zwischen den Diensten ist nach Standort gegliedert; die Diensttypen eines Standorts sind darin die Unterkarten.</p>
+      <p className="text-xs text-gray-500">
+        Die Übergabe ist nach Standort gegliedert, die Dienste eines Standorts sind darin die Unterkarten. Eine <b>Unterkarte ohne Dienst</b> (z.B. Lämmer, Rinder) dient nur der
+        Übergabe: Man hält darauf Punkte fest, die morgens und abends gelesen und abgehakt werden, teilt aber niemanden dafür ein — sie erscheint darum nicht im Dienstplan.
+      </p>
       {edit && !edit.id && editor(null)}
-      <ul className="divide-y">
-        {locations.map((l) => {
-          const mine = allTypes.filter((t) => at(t) === l.id)
-          return (
-            <li key={l.id} className="py-1.5">
-              {edit?.id === l.id ? (
-                editor(l)
-              ) : (
-                <div className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1 py-1">
-                    <b>📍 {l.name}</b>
-                    <span className="block text-xs text-gray-500">{mine.length ? mine.map((t) => typeLabel(t)).join(', ') : 'noch keine Diensttypen'}</span>
-                  </div>
-                  <button type="button" className={`${btn} min-w-11`} disabled={!!edit} onClick={() => open(l)} aria-label={`Standort ${l.name} bearbeiten`}>
-                    ✎
-                  </button>
-                </div>
-              )}
-            </li>
-          )
-        })}
+      <ul className="space-y-2">
+        {locations.map((l) => group(l, allTypes.filter((t) => at(t) === l.id)))}
+        {(without.length > 0 || locations.length === 0 || (!!editType && !editType.id && !editType.location_id)) && group(null, without)}
       </ul>
-      {locations.length > 0 && without.length > 0 && (
-        <p className="text-xs text-gray-500">Ohne Standort: {without.map((t) => typeLabel(t)).join(', ')}</p>
-      )}
     </section>
   )
 }
 
 function Settings({ d, highlight }: { d: DutyData; /** aus der Suche: diese Person markieren und ins Bild holen */ highlight?: string | null }) {
-  const [editType, setEditType] = useState<Partial<DutyType> | null>(null)
   const [newPerson, setNewPerson] = useState({ name: '', email: '' })
   const [editPerson, setEditPerson] = useState<DutyPerson | null>(null)
   const [confirmP, setConfirmP] = useState<string | null>(null)
@@ -1679,15 +1739,12 @@ function Settings({ d, highlight }: { d: DutyData; /** aus der Suche: diese Pers
   // reine Unterkarten der Übergabe haben keine Plätze: nicht in «Wer kann welchen Dienst?»
   const slotTypes = d.types.filter((t) => !isAreaOnly(t))
   const orderedTypes = groupTypes(slotTypes).flatMap((g) => g.types)
-  const locations = d.locations ?? []
-  const locName = (t: DutyType) => locations.find((l) => l.id === typeLocation(t, locations))?.name ?? null
   // Matrix «Wer kann welchen Dienst?»: erst mit dem Stift bearbeiten, dann alles zusammen speichern oder verwerfen
   const [skillDraft, setSkillDraft] = useState<Set<string> | null>(null)
   const skillsDirty = !!skillDraft && (() => {
     const now = new Set(d.skills.filter((k) => !k.deleted_at).map((k) => `${k.person_id}|${k.type_id}`))
     return now.size !== skillDraft.size || [...skillDraft].some((x) => !now.has(x))
   })()
-  const animals = [...new Set(d.types.map((t) => t.animal?.trim()).filter((a): a is string => !!a))]
   const people = d.people
   const scrolled = useRef<string | null>(null)
   useEffect(() => {
@@ -1828,53 +1885,7 @@ function Settings({ d, highlight }: { d: DutyData; /** aus der Suche: diese Pers
 
       {people.some((p) => p.school_class) && <SchoolSync />}
 
-      <Locations d={d} />
-
-      <section className="space-y-2 rounded-xl border bg-white p-3 text-sm">
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-gray-700">Dienste</h3>
-          <button type="button" className={btn} onClick={() => setEditType({})}>
-            + Dienst
-          </button>
-        </div>
-        {editType && !editType.id && <TypeEditor t={editType} animals={animals} locations={locations} onDone={() => setEditType(null)} />}
-        <div className="space-y-2">
-          {groupTypes(d.types).map((g) => (
-            <div key={g.animal ?? '–'}>
-              <div className="mb-0.5 flex items-center gap-2 border-b pb-0.5 text-xs font-semibold uppercase tracking-wide text-gray-500" style={{ borderColor: g.color ?? undefined }}>
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: g.color ?? '#64748b' }} />
-                {g.animal ?? 'Übrige'}
-              </div>
-              <ul className="divide-y">
-                {g.types.map((t) => (
-                  <li key={t.id} className="py-1.5">
-                    {editType?.id === t.id ? (
-                      <TypeEditor t={t} animals={animals} locations={locations} onDone={() => setEditType(null)} />
-                    ) : (
-                      <button type="button" className="flex min-h-11 w-full items-center gap-2 text-left" onClick={() => setEditType(t)}>
-                        <span className="h-3 w-3 rounded-full" style={{ background: t.color ?? '#64748b' }} />
-                        <span className={`flex-1 ${t.active ? '' : 'text-gray-500 line-through'}`}>{t.name}</span>
-                        <span className="text-right text-xs tabular-nums text-gray-500">
-                          {isAreaOnly(t) ? (
-                            'nur Unterkarte (Übergabe)'
-                          ) : (
-                            <>
-                              {t.start_time}–{endTime(t)} · {DAYS.filter((_, i) => t.weekdays[i] !== '0').join(' ')}
-                              {t.active_from && t.active_to ? ` · ${t.active_from.slice(3)}.${t.active_from.slice(0, 2)}.–${t.active_to.slice(3)}.${t.active_to.slice(0, 2)}.` : ''}
-                              {t.times ? ' · Sommer/Winter' : ''}
-                            </>
-                          )}
-                          {locName(t) && <span className="block">📍 {locName(t)}</span>}
-                        </span>
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </section>
+      <PlacesAndTypes d={d} />
 
       <section className="space-y-2 rounded-xl border bg-white p-3 text-sm">
         <div className="flex items-center justify-between gap-2">
