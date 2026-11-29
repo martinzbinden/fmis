@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { API_URL, getToken } from '@fmis/core/auth'
 import { useHasPermission } from '@fmis/core/AuthContext'
@@ -1166,7 +1166,23 @@ const minutesOf = (hm: string) => {
   return (h || 0) * 60 + (m || 0)
 }
 
-function TypeEditor({ t, animals, locations = [], onDone }: { t: Partial<DutyType>; animals: string[]; locations?: DutyLocation[]; onDone: () => void }) {
+/** Bearbeitungs-Kachel eines Dienstes: Kopf mit ✕/✓, darunter das Formular mit Speichern/Abbrechen/Löschen.
+ * `boxRef` und `flash` braucht die Liste, um die offene Bearbeitung ins Bild zu holen und kurz hervorzuheben. */
+function TypeEditor({
+  t,
+  animals,
+  locations = [],
+  onDone,
+  boxRef,
+  flash = false,
+}: {
+  t: Partial<DutyType>
+  animals: string[]
+  locations?: DutyLocation[]
+  onDone: () => void
+  boxRef?: Ref<HTMLDivElement>
+  flash?: boolean
+}) {
   const initialTimes = parseTimes(t.times)
   const [f, setF] = useState({
     name: t.name ?? '',
@@ -1192,8 +1208,62 @@ function TypeEditor({ t, animals, locations = [], onDone }: { t: Partial<DutyTyp
   const ghost: Block[] = [[minutesOf(f.start_time), Number(f.duration_min) || 60]]
   const setDay = (sn: 'sommer' | 'winter', i: number, v: DayTime) => setTimes((all) => ({ ...all, [sn]: all[sn].map((x, j) => (j === i ? v : x)) }))
   const setAll = (sn: 'sommer' | 'winter', v: DayTime[]) => setTimes((all) => ({ ...all, [sn]: v }))
+  const [busy, setBusy] = useState(false)
+  const canSave = !!f.name.trim() && !busy
+  // Speichern oben (✓) und unten: dieselbe Speicherung, busy verhindert doppeltes Auslösen
+  const save = async () => {
+    if (!canSave) return
+    setBusy(true)
+    try {
+      await saveType({
+        id: t.id ?? crypto.randomUUID(),
+        name: f.name.trim(),
+        animal: f.animal.trim() || null,
+        start_time: f.start_time,
+        duration_min: Number(f.duration_min) || 60,
+        weekdays: f.weekdays,
+        color: f.color,
+        description: f.description.trim() || null,
+        active: f.active,
+        sort_order: t.sort_order ?? 100,
+        active_from: f.windowOn ? f.active_from : null,
+        active_to: f.windowOn ? f.active_to : null,
+        summer_from: f.ownTimes ? f.summer_from : null,
+        summer_to: f.ownTimes ? f.summer_to : null,
+        times: f.ownTimes ? stringifyTimes(times) : null,
+        // ein entfernter Standort bleibt stehen, solange man ihn hier nicht ändert
+        location_id: f.location_id || (t.location_id && !locations.some((l) => l.id === t.location_id) ? t.location_id : null),
+      })
+      onDone()
+    } finally {
+      setBusy(false)
+    }
+  }
+  const remove = async () => {
+    if (busy || !t.id) return
+    setBusy(true)
+    try {
+      await deleteType(t.id)
+      onDone()
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
-    <div className="space-y-2 rounded-lg bg-gray-50 p-2 text-sm">
+    <div ref={boxRef} className={`space-y-2 rounded-lg border-2 border-brand-700 bg-white p-2 text-sm transition-shadow ${flash ? 'ring-2 ring-amber-400' : ''}`}>
+      <div className="flex items-center gap-2">
+        <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: f.color }} />
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 break-words font-medium">{f.name.trim() || (t.id ? 'Dienst ohne Namen' : 'Neuer Dienst')}</span>
+          <span className="rounded bg-brand-50 px-1.5 text-xs text-brand-800">in Bearbeitung</span>
+        </span>
+        <button type="button" className={`${btn} min-w-11 shrink-0`} onClick={onDone} aria-label="Abbrechen">
+          ✕
+        </button>
+        <button type="button" className="min-h-11 min-w-11 shrink-0 rounded-lg bg-brand-700 px-3 font-semibold text-white disabled:opacity-40" disabled={!canSave} onClick={() => void save()} aria-label="Speichern">
+          ✓
+        </button>
+      </div>
       <div className="flex flex-wrap gap-2">
         <input className={`${field} w-28`} list="duty-animals" value={f.animal} onChange={(e) => setF({ ...f, animal: e.target.value })} placeholder="Tierart" aria-label="Tierart" />
         <datalist id="duty-animals">
@@ -1309,29 +1379,9 @@ function TypeEditor({ t, animals, locations = [], onDone }: { t: Partial<DutyTyp
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="rounded-lg bg-brand-700 px-3 py-1.5 font-semibold text-white disabled:opacity-40"
-          disabled={!f.name.trim()}
-          onClick={() =>
-            void saveType({
-              id: t.id ?? crypto.randomUUID(),
-              name: f.name.trim(),
-              animal: f.animal.trim() || null,
-              start_time: f.start_time,
-              duration_min: Number(f.duration_min) || 60,
-              weekdays: f.weekdays,
-              color: f.color,
-              description: f.description.trim() || null,
-              active: f.active,
-              sort_order: t.sort_order ?? 100,
-              active_from: f.windowOn ? f.active_from : null,
-              active_to: f.windowOn ? f.active_to : null,
-              summer_from: f.ownTimes ? f.summer_from : null,
-              summer_to: f.ownTimes ? f.summer_to : null,
-              times: f.ownTimes ? stringifyTimes(times) : null,
-              // ein entfernter Standort bleibt stehen, solange man ihn hier nicht ändert
-              location_id: f.location_id || (t.location_id && !locations.some((l) => l.id === t.location_id) ? t.location_id : null),
-            }).then(onDone)
-          }
+          className="min-h-11 rounded-lg bg-brand-700 px-3 py-1.5 font-semibold text-white disabled:opacity-40"
+          disabled={!canSave}
+          onClick={() => void save()}
         >
           Speichern
         </button>
@@ -1340,11 +1390,11 @@ function TypeEditor({ t, animals, locations = [], onDone }: { t: Partial<DutyTyp
         </button>
         {t.id &&
           (confirmDel ? (
-            <button type="button" className="rounded-lg bg-red-600 px-3 py-1.5 text-white" onClick={() => void deleteType(t.id!).then(onDone)}>
+            <button type="button" className="min-h-11 rounded-lg bg-red-600 px-3 py-1.5 text-white disabled:opacity-40" disabled={busy} onClick={() => void remove()}>
               Wirklich löschen? Eingeteilte Dienste verschwinden aus dem Plan.
             </button>
           ) : (
-            <button type="button" className="rounded-lg border border-red-200 px-3 py-1.5 text-red-700" onClick={() => setConfirmDel(true)}>
+            <button type="button" className="min-h-11 rounded-lg border border-red-200 px-3 py-1.5 text-red-700" onClick={() => setConfirmDel(true)}>
               Löschen
             </button>
           ))}
@@ -1494,9 +1544,11 @@ function SchoolSync() {
   )
 }
 
-/** Standorte und Dienste in einer Liste: je Standort ausklappbar seine Dienste und Unterkarten (in der Übergabe die
- * Unterkarten des Standorts), am Ende «Ohne Standort». Standort mit ✎ umbenennen, verschieben, Dienste ankreuzen oder
- * entfernen; Dienst antippen = bearbeiten (auch Standort wechseln). Ändern erst nach dem Stift, abschliessen mit ✕/✓. */
+/** Standorte und Dienste in einer Liste: je Standort ausklappbar, darin zwei Gruppen von Kacheln: «Dienste im Plan» und
+ * «Nur Unterkarte in der Übergabe» (in der Übergabe die Unterkarten des Standorts), am Ende «Ohne Standort». Standort mit ✎
+ * umbenennen, verschieben, Dienste ankreuzen oder entfernen; Dienst mit seinem ✎ bearbeiten (auch Standort wechseln).
+ * Ändern erst nach dem Stift, abschliessen mit ✕/✓. Solange eine Bearbeitung offen ist, sind alle anderen Stifte und
+ * Hinzufügen-Knöpfe gesperrt; ein gesperrter Dienst-Stift (🔒) holt die offene Bearbeitung ins Bild. */
 function PlacesAndTypes({ d }: { d: DutyData }) {
   const locations = d.locations ?? []
   const [edit, setEdit] = useState<{ id: string | null; name: string; types: Set<string> } | null>(null)
@@ -1505,6 +1557,20 @@ function PlacesAndTypes({ d }: { d: DutyData }) {
   const [confirmDel, setConfirmDel] = useState(false)
   const [busy, setBusy] = useState(false)
   const [openIds, setOpenIds] = useStored<string[]>('fmis.betrieb.standorte.offen', [])
+  // eine offene Bearbeitung (Standort oder Dienst) bleibt fixiert, bis sie mit ✕ oder ✓ abgeschlossen ist
+  const locked = !!edit || !!editType
+  const activeRef = useRef<HTMLDivElement>(null)
+  const [flash, setFlash] = useState(false)
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (flashTimer.current) clearTimeout(flashTimer.current)
+  }, [])
+  const reveal = () => {
+    activeRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    setFlash(true)
+    if (flashTimer.current) clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setFlash(false), 1500)
+  }
   const allTypes = groupTypes(d.types).flatMap((g) => g.types)
   const animals = [...new Set(d.types.map((t) => t.animal?.trim()).filter((a): a is string => !!a))]
   const at = (t: DutyType) => typeLocation(t, locations)
@@ -1513,8 +1579,8 @@ function PlacesAndTypes({ d }: { d: DutyData }) {
   const isOpen = (key: string) => openIds.includes(key)
   const setOpen = (key: string, on: boolean) => setOpenIds(on ? [...new Set([...openIds, key])] : openIds.filter((k) => k !== key))
   const open = (l: DutyLocation | null) => {
+    if (locked) return
     setConfirmDel(false)
-    setEditType(null)
     setEdit({ id: l?.id ?? null, name: l?.name ?? '', types: new Set(l ? allTypes.filter((t) => at(t) === l.id).map((t) => t.id) : []) })
   }
   const run = async (fn: () => Promise<unknown>) => {
@@ -1555,7 +1621,7 @@ function PlacesAndTypes({ d }: { d: DutyData }) {
 
   const editor = (l: DutyLocation | null) =>
     edit && (
-      <div className="space-y-2 rounded-lg bg-gray-50 p-2">
+      <div ref={activeRef} className={`space-y-2 rounded-lg bg-gray-50 p-2 transition-shadow ${flash ? 'ring-2 ring-amber-400' : ''}`}>
         <div className="flex flex-wrap items-center gap-2">
           <input className={`${field} min-w-0 flex-1`} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Standort, z.B. Hof oder Stall" aria-label="Name des Standorts" autoFocus />
           {l && (
@@ -1619,46 +1685,77 @@ function PlacesAndTypes({ d }: { d: DutyData }) {
       </div>
     )
 
-  const typeRow = (t: DutyType) => (
-    <li key={t.id} className="py-1">
-      {editType?.id === t.id ? (
-        <TypeEditor t={t} animals={animals} locations={locations} onDone={() => setEditType(null)} />
-      ) : (
-        <button type="button" className="flex min-h-11 w-full items-center gap-2 text-left" disabled={!!edit} onClick={() => setEditType(t)}>
-          <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color ?? '#64748b' }} />
-          <span className={`min-w-0 flex-1 ${t.active ? '' : 'text-gray-500 line-through'}`}>
-            {t.name}
-            {t.animal && <span className="ml-1 text-xs text-gray-500">{t.animal}</span>}
-          </span>
-          <span className="text-right text-xs tabular-nums text-gray-500">
-            {isAreaOnly(t) ? (
-              'Unterkarte, ohne Dienst'
-            ) : (
-              <>
-                {t.start_time}–{endTime(t)} · {DAYS.filter((_, i) => t.weekdays[i] !== '0').join(' ')}
+  const editTile = (t: Partial<DutyType>) => <TypeEditor t={t} animals={animals} locations={locations} onDone={() => setEditType(null)} boxRef={activeRef} flash={flash} />
+
+  // ein Dienst als Kachel; nur der Stift öffnet die Bearbeitung, gesperrt (🔒) holt er die offene Bearbeitung ins Bild
+  const typeTile = (t: DutyType) => {
+    if (editType?.id === t.id) return <li key={t.id}>{editTile(t)}</li>
+    const areaOnly = isAreaOnly(t)
+    return (
+      <li key={t.id} className="rounded-lg border bg-white p-2">
+        <div className={`flex gap-2 ${areaOnly ? 'items-center' : 'items-start'}`}>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: t.color ?? '#64748b' }} />
+                <span className={`min-w-0 break-words font-medium ${t.active ? '' : 'text-gray-500 line-through'}`}>{t.name}</span>
+                {t.animal && <span className="rounded bg-gray-100 px-1.5 text-xs text-gray-600">{t.animal}</span>}
+                {!t.active && <span className="rounded bg-gray-100 px-1.5 text-xs text-gray-600">inaktiv</span>}
+              </span>
+              {!areaOnly && (
+                <span className="flex basis-full gap-0.5 sm:ml-auto sm:basis-auto" aria-label={`Wochentage: ${DAYS.filter((_, i) => t.weekdays[i] !== '0').join(' ') || 'keine'}`}>
+                  {DAYS.map((dd, i) => (
+                    <span
+                      key={dd}
+                      aria-hidden
+                      className={`flex h-6 w-7 items-center justify-center rounded text-[11px] font-semibold ${t.weekdays[i] !== '0' ? 'bg-gray-200 text-gray-800' : 'border border-gray-200 text-gray-400'}`}
+                    >
+                      {dd}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </div>
+            {!areaOnly && (
+              <div className="mt-1 text-xs tabular-nums text-gray-500">
+                {t.start_time}–{endTime(t)} · {t.duration_min} min
                 {t.active_from && t.active_to ? ` · ${t.active_from.slice(3)}.${t.active_from.slice(0, 2)}.–${t.active_to.slice(3)}.${t.active_to.slice(0, 2)}.` : ''}
                 {t.times ? ' · Sommer/Winter' : ''}
-              </>
+              </div>
             )}
-          </span>
-        </button>
-      )}
-    </li>
-  )
+          </div>
+          {locked ? (
+            <button type="button" className="min-h-11 min-w-11 shrink-0 rounded-lg border border-gray-200 text-sm active:bg-gray-100" onClick={reveal} aria-label="Gesperrt: zuerst die offene Bearbeitung abschliessen">
+              🔒
+            </button>
+          ) : (
+            <button type="button" className="min-h-11 min-w-11 shrink-0 rounded-lg border border-gray-300 text-sm active:bg-gray-100" onClick={() => setEditType(t)} aria-label={`Dienst ${typeLabel(t)} bearbeiten`}>
+              ✎
+            </button>
+          )}
+        </div>
+      </li>
+    )
+  }
 
-  // ein Standort (oder «Ohne Standort» mit l = null): Kopf zum Auf- und Zuklappen, darunter Dienste und Unterkarten
+  // ein Standort (oder «Ohne Standort» mit l = null): Kopf zum Auf- und Zuklappen, darunter zwei Gruppen
+  // «Dienste im Plan» und «Nur Unterkarte in der Übergabe»
   const group = (l: DutyLocation | null, types: DutyType[]) => {
     const key = l?.id ?? NONE
-    const shown = isOpen(key) || (!!editType && types.some((t) => t.id === editType.id)) || (!!editType && !editType.id && (editType.location_id ?? NONE) === key)
     const newHere = !!editType && !editType.id && (editType.location_id ?? NONE) === key
+    // während hier ein Dienst bearbeitet wird, bleibt der Standort offen (Zuklappen gesperrt)
+    const editingHere = newHere || (!!editType && types.some((t) => t.id === editType.id))
+    const shown = isOpen(key) || editingHere
+    const plan = types.filter((t) => !isAreaOnly(t))
+    const areas = types.filter((t) => isAreaOnly(t))
     return (
       <li key={key} className="rounded-lg border">
         {l && edit?.id === l.id ? (
           <div className="p-1.5">{editor(l)}</div>
         ) : (
           <div className="flex items-stretch">
-            <button type="button" className="flex min-h-11 min-w-0 flex-1 items-start gap-2 px-2 py-1.5 text-left" onClick={() => setOpen(key, !shown)} aria-expanded={shown}>
-              <span className="w-4 shrink-0 text-gray-500">{shown ? '▾' : '▸'}</span>
+            <button type="button" className="flex min-h-11 min-w-0 flex-1 items-start gap-2 px-2 py-1.5 text-left disabled:cursor-default" disabled={editingHere} onClick={() => setOpen(key, !shown)} aria-expanded={shown}>
+              <span className={`w-4 shrink-0 ${editingHere ? 'text-gray-300' : 'text-gray-500'}`}>{shown ? '▾' : '▸'}</span>
               <span className="min-w-0 flex-1">
                 <b>{l ? `📍 ${l.name}` : 'Ohne Standort'}</b>
                 <span className="ml-1 text-xs text-gray-500">({types.length})</span>
@@ -1666,22 +1763,32 @@ function PlacesAndTypes({ d }: { d: DutyData }) {
               </span>
             </button>
             {l && (
-              <button type="button" className="min-h-11 min-w-11 border-l px-3 text-sm active:bg-gray-100 disabled:opacity-40" disabled={!!edit} onClick={() => open(l)} aria-label={`Standort ${l.name} bearbeiten`}>
+              <button type="button" className="min-h-11 min-w-11 border-l px-3 text-sm active:bg-gray-100 disabled:opacity-40" disabled={locked} onClick={() => open(l)} aria-label={`Standort ${l.name} bearbeiten`}>
                 ✎
               </button>
             )}
           </div>
         )}
         {shown && !(l && edit?.id === l.id) && (
-          <div className="border-t px-2 pb-2">
-            {types.length > 0 && <ul className="divide-y">{types.map(typeRow)}</ul>}
-            {newHere && <TypeEditor t={editType!} animals={animals} locations={locations} onDone={() => setEditType(null)} />}
-            {!newHere && (
-              <div className="flex flex-wrap items-center gap-2 pt-1.5">
-                <button type="button" className={btn} disabled={!!edit} onClick={() => setEditType({ location_id: l?.id ?? null })}>
-                  ＋ Dienst
-                </button>
-                <span className="basis-full" />
+          <div className="space-y-3 border-t px-2 py-2">
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold text-gray-600">Dienste im Plan</h4>
+              {plan.length > 0 || newHere ? (
+                <ul className="space-y-2">
+                  {plan.map(typeTile)}
+                  {newHere && <li>{editTile(editType!)}</li>}
+                </ul>
+              ) : (
+                <p className="text-xs text-gray-500">noch keine Dienste</p>
+              )}
+              <button type="button" className={btn} disabled={locked} onClick={() => setEditType({ location_id: l?.id ?? null })}>
+                ＋ Dienst
+              </button>
+            </div>
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold text-gray-600">Nur Unterkarte in der Übergabe</h4>
+              {areas.length > 0 && <ul className="space-y-2">{areas.map(typeTile)}</ul>}
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   className={`${field} min-w-0 flex-1`}
                   value={areaName.at === key ? areaName.name : ''}
@@ -1692,7 +1799,7 @@ function PlacesAndTypes({ d }: { d: DutyData }) {
                 <button
                   type="button"
                   className={btn}
-                  disabled={busy || !!edit || areaName.at !== key || !areaName.name.trim()}
+                  disabled={busy || locked || areaName.at !== key || !areaName.name.trim()}
                   onClick={() =>
                     void run(async () => {
                       await createAreaType(areaName.name, l?.id ?? null)
@@ -1703,7 +1810,7 @@ function PlacesAndTypes({ d }: { d: DutyData }) {
                   ＋ Unterkarte
                 </button>
               </div>
-            )}
+            </div>
           </div>
         )}
       </li>
@@ -1714,7 +1821,7 @@ function PlacesAndTypes({ d }: { d: DutyData }) {
     <section className="space-y-2 rounded-xl border bg-white p-3 text-sm">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-semibold text-gray-700">Standorte und Dienste</h3>
-        <button type="button" className={btn} disabled={!!edit} onClick={() => open(null)}>
+        <button type="button" className={btn} disabled={locked} onClick={() => open(null)}>
           + Standort
         </button>
       </div>
