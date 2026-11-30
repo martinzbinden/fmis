@@ -1,4 +1,4 @@
-// Einstellungen der Milchwägung (Zahnrad-Menü, pages/Milchwaegung.tsx): Schrittweite der Knöpfe + und −, Sprung beim
+// Einstellungen der Milchwägung (Profil-Menü → Einstellungen, pages/Milchwaegung.tsx): Schrittweite der Knöpfe + und −, Sprung beim
 // Gedrückthalten, Plätze je Bank. Je Gerät gemerkt (localStorage).
 
 import { useSyncExternalStore } from 'react'

@@ -187,7 +187,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const species = speciesOf(moduleKey)
   const milking = useMilkingSettings(moduleKey, species)
   const capacity = milking.capacity
-  // Einstellungen im Zahnrad-Menü (Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank)
+  // Einstellungen im Profil-Menü (Eintrag «Einstellungen») (Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank)
   usePageSettings({ title: 'Milchwägung', render: () => <MilkingSettingsPanel moduleKey={moduleKey} species={species} /> }, [moduleKey, species])
   const [editDate, setEditDate] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
@@ -970,7 +970,7 @@ function BankPager({ banks, selectedId, onSelect, onNew, busy }: { banks: { id: 
   )
 }
 
-/** Einstellungen im Zahnrad-Menü (core/pageSettings.ts): Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank. */
+/** Einstellungen im Profil-Menü, Eintrag «Einstellungen» (core/pageSettings.ts): Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank. */
 function MilkingSettingsPanel({ moduleKey, species }: { moduleKey: string; species: 'sheep' | 'cattle' }) {
   const s = useMilkingSettings(moduleKey, species)
   const field = (k: keyof MilkingSettings, label: string, step: number) => (
@@ -1006,7 +1006,7 @@ function MilkingGuide({ plural, onClose }: { plural: string; onClose: () => void
     ['✍️', 'Fehlt ein Tier?', 'Unter der Bank Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach.'],
     ['➕', 'Nächste Bank', 'Ganz unten «+»: schliesst die Bank und öffnet eine neue, leere. Mit den Zahlen davor springst du zu früheren Bänken des Tages.'],
     ['✎', 'Korrigieren', '«Bearbeiten» über der Bank: Reihenfolge ändern, Notiz, Zeile löschen.'],
-    ['⚙️', 'Einstellungen', 'Zahnrad oben rechts: Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank.'],
+    ['⚙️', 'Einstellungen', 'Profil-Menü (👤) → «Einstellungen Milchwägung»: Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank.'],
     ['📅', 'Datum', 'Gilt für alle Bänke dieser Wägung. Ändern nur mit dem Stift (z.B. Nachtrag).'],
   ]
   return (
