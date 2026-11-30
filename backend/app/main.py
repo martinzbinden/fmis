@@ -87,6 +87,10 @@ async def lifespan(app: FastAPI):
             ewes = await dairy_dev_seed.seed_if_empty(get_pool("dairy_schafe"))
             if ewes:
                 logging.getLogger("uvicorn.error").info("DEV_SEED: %s Test-Auen und -Lämmer bei den Milchschafen angelegt", ewes)
+        if any(spec.key == "dairy" for spec in MODULE_SPECS):
+            cows = await dairy_dev_seed.seed_cattle_if_empty(get_pool("dairy"))
+            if cows:
+                logging.getLogger("uvicorn.error").info("DEV_SEED: %s Testkühe (Fleischwert) bei den Milchkühen angelegt", cows)
     # Schultage aus dem Stundenplan, jede Nacht (modules/betrieb/backend/app/school_timetable.py)
     school = asyncio.create_task(betrieb_school.nightly())
     # Proviande-Wochenpreise, alle paar Stunden (modules/livestock/backend/app/proviande.py)
