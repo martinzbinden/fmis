@@ -4,7 +4,7 @@ import { useAuthUser } from '@fmis/core/AuthContext'
 import type { ModuleDescriptor } from '@fmis/core/ModuleDescriptor'
 import { expandUploads, type ImportClaim, type ImportStatus, type UploadFile } from '@fmis/core/upload'
 import PasteImport from './PasteImport'
-import { closeImport, setImportBusy } from '@fmis/core/importModal'
+import { closeImport, setImportBusy, setImportDraft } from '@fmis/core/importModal'
 import AppIcon from '@fmis/core/AppIcon'
 
 interface Run {
@@ -61,6 +61,10 @@ async function analyze(
   }
   const unknown = [...ignored, ...rest.filter((f) => !sharedTaken.has(f.path)).map((f) => ({ path: f.path, reason: reasons.get(f.path) ?? 'Format nicht bekannt' }))]
   return { assigned, unknown }
+}
+
+function runsByBatchCount(runs: Record<string, { batchId: string }>, batchId: string): number {
+  return Object.values(runs).filter((r) => r.batchId === batchId).length
 }
 
 function fmtDuration(ms: number): string {
@@ -182,6 +186,9 @@ export default function Upload({ modules, inModal = false }: { modules: ModuleDe
     batches.some((b) => b.analyzing) || queue.some((id) => runs[id] && (!runs[id].startedAt || runs[id].status.phase === 'running'))
   // am 📥-Knopf zeigen, dass im Hintergrund etwas läuft (core/importModal.ts)
   useEffect(() => setImportBusy(anyActive), [anyActive])
+  // erkannte Dateien, noch nicht gestartet: Punkt am 📥-Knopf (bis «Importieren» oder ✕)
+  const filesPending = batches.some((b) => !b.analyzing && !b.started && !b.error && runsByBatchCount(runs, b.id) > 0)
+  useEffect(() => setImportDraft('dateien', filesPending), [filesPending])
 
   // Uhr für Laufzeiten; Warnung beim Verlassen, solange etwas läuft.
   useEffect(() => {

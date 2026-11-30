@@ -4,6 +4,7 @@ import { useDb } from '@fmis/core/DbContext'
 import type { ModuleDescriptor } from '@fmis/core/ModuleDescriptor'
 import { formatSpec, parsePaste, resolveArea, type CheckedRow, type CheckStatus, type PasteBlock, type PasteImporter } from '@fmis/core/pasteImport'
 import AppIcon from '@fmis/core/AppIcon'
+import { setImportDraft } from '@fmis/core/importModal'
 
 const STATUS: Record<CheckStatus, { label: string; chip: string; row: string }> = {
   neu: { label: 'neu', chip: 'bg-green-100 text-green-800', row: '' },
@@ -177,6 +178,9 @@ export default function PasteImport({ modules }: { modules: ModuleDescriptor[] }
   const [error, setError] = useState<string | null>(null)
   const [checks, setChecks] = useState<{ id: number; mod: ModuleDescriptor; importer: PasteImporter; block: PasteBlock }[]>([])
   const [copied, setCopied] = useState<string | null>(null)
+  // eingefügter Text oder Prüfung offen: Punkt am 📥-Knopf, bis «Leeren»
+  const hasDraft = !!text.trim() || checks.length > 0
+  useEffect(() => setImportDraft('einfuegen', hasDraft), [hasDraft])
 
   function check() {
     setError(null)

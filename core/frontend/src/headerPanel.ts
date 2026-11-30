@@ -1,9 +1,21 @@
-// Welches Seitenfenster der Kopfzeile offen ist (SidePanel.tsx). Immer höchstens eines: ein anderes Symbol wechselt
-// direkt, dasselbe nochmals schliesst. Gemeinsam für alle Kopfzeilen (Module, Übersicht, Verwaltung).
+// Welches Seitenfenster oder Aufklappmenü der Kopfzeile offen ist (SidePanel.tsx, HeaderMenu.tsx). Immer höchstens
+// eines: ein anderes Symbol wechselt direkt, dasselbe nochmals schliesst, Esc schliesst. Gemeinsam für alle Kopfzeilen
+// (Module, Übersicht, Verwaltung). Was im Fenster angefangen ist, lebt ausserhalb weiter (searchState.ts,
+// importModal.ts) und steht beim Zurückwechseln wieder da.
 
 import { useSyncExternalStore } from 'react'
 
-export type PanelKey = 'status' | 'import' | 'verlauf' | 'benachrichtigungen' | 'profil' | 'suche'
+export type PanelKey =
+  | 'status'
+  | 'import'
+  | 'verlauf'
+  | 'benachrichtigungen'
+  | 'profil'
+  | 'suche'
+  /** Einstellungen der offenen Seite (pageSettings.ts), aus dem Profil-Menü */
+  | 'einstellungen'
+  /** Aufklappmenü 👤 (ProfileMenu.tsx) */
+  | 'profilmenue'
 
 let open: PanelKey | null = null
 /** nächster Seitenwechsel schliesst nicht (z.B. /import öffnet und springt zurück) */
@@ -22,6 +34,16 @@ export function closePanel(key?: PanelKey): void {
   if (open == null || (key && open !== key)) return
   open = null
   emit()
+}
+
+/** Was gerade offen ist (ausserhalb von React, z.B. beim Aufräumen eines Fensters). */
+export const currentPanel = (): PanelKey | null => open
+
+/** Esc: schliesst das offene Fenster oder Menü. Gibt zurück, ob etwas geschlossen wurde. */
+export function escapePanel(): boolean {
+  if (open == null) return false
+  closePanel()
+  return true
 }
 
 export function togglePanel(key: PanelKey): void {

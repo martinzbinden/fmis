@@ -3,7 +3,6 @@ import ImportButton from '@fmis/core/ImportButton'
 import { openImport } from '@fmis/core/importModal'
 import { Link } from 'react-router-dom'
 import { useHasPermission } from '@fmis/core/AuthContext'
-import AdminMenu from '@fmis/core/AdminMenu'
 import NotificationBell from '@fmis/core/NotificationBell'
 import { SearchButton, SearchField } from '@fmis/core/GlobalSearch'
 import { useStallMode } from '@fmis/core/stallMode'
@@ -58,7 +57,6 @@ export default function Dashboard({
             <ImportButton className="grid min-h-12 min-w-12 place-items-center rounded-full text-xl active:bg-gray-100" />
           )}
           <NotificationBell />
-          {!stall && <AdminMenu />}
           <ProfileMenu onLoggedOut={onLoggedOut} />
         </div>
       </header>

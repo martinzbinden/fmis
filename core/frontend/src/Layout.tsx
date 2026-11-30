@@ -5,7 +5,6 @@ import SyncStatusDot from './SyncStatusDot'
 import ProfileMenu from './ProfileMenu'
 import SidePanel, { PanelButton } from './SidePanel'
 import { useHasPermission } from './AuthContext'
-import AdminMenu from './AdminMenu'
 import NotificationBell from './NotificationBell'
 import { useSyncStatus } from './useSyncStatus'
 import type { ModuleDescriptor, NavItem } from './ModuleDescriptor'
@@ -159,7 +158,6 @@ export default function Layout({
             </PanelButton>
           )}
           {!stall && <NotificationBell />}
-          {!stall && <AdminMenu />}
           <ProfileMenu onLoggedOut={onLoggedOut} onHistory={canViewHistory && history ? () => openPanel('verlauf') : undefined} />
         </div>
       </header>

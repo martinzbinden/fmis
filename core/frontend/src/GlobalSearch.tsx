@@ -23,23 +23,40 @@ import {
   type SearchScope,
 } from './search'
 import AppIcon from './AppIcon'
+import {
+  expandSearchGroup,
+  hasResultsFor,
+  resetSearch,
+  searchHasDraft,
+  setSearchQuery,
+  setSearchResults,
+  setSearchScope,
+  updateSearchCaptures,
+  useSearchState,
+} from './searchState'
+import { DraftDot, panelDomId } from './SidePanel'
 
 export const openSearch = () => openPanel('suche')
 
-/** Lupe in der Kopfzeile (öffnet die Suche über alles). */
+/** Lupe in der Kopfzeile (öffnet die Suche über alles). Ein Punkt zeigt eine verlassene Suche mit Begriff. */
 export function SearchButton({ className = '' }: { className?: string }) {
   const open = useOpenPanel() === 'suche'
+  const draft = searchHasDraft(useSearchState())
+  const label = draft && !open ? 'Suchen – angefangene Suche' : 'Suchen: Tiere, Erfassungen, Funktionen, Gruppen …'
   return (
     <button
       type="button"
       onClick={() => (open ? closePanel('suche') : openSearch())}
       aria-haspopup="dialog"
       aria-expanded={open}
-      aria-label="Suchen: Tiere, Erfassungen, Funktionen, Gruppen …"
-      title="Suchen"
-      className={`grid min-h-12 min-w-10 place-items-center rounded-full text-xl active:bg-gray-100 sm:min-w-12 ${open ? 'bg-gray-200' : ''} ${className}`}
+      aria-controls={open ? panelDomId('suche') : undefined}
+      data-panel-button="suche"
+      aria-label={label}
+      title={draft && !open ? 'Suchen (angefangen)' : 'Suchen'}
+      className={`relative grid min-h-12 min-w-10 place-items-center rounded-full text-xl active:bg-gray-100 sm:min-w-12 ${open ? 'bg-gray-200' : ''} ${className}`}
     >
       <AppIcon icon="suche" size={30} />
+      {draft && !open && <DraftDot />}
     </button>
   )
 }
@@ -70,24 +87,23 @@ const EMPTY_HINT: Partial<Record<SearchScope, string>> = {
   bau: 'Namen eines Bauprojekts tippen.',
 }
 
-/** Suche über den ganzen Betrieb als Seitenfenster (einmal in der App, frontend/src/App.tsx). */
+/** Suche über den ganzen Betrieb als Seitenfenster (einmal in der App, frontend/src/App.tsx). Geschlossen ist der
+ * Inhalt abgebaut; Begriff, Bereich und Treffer bleiben in searchState.ts und stehen beim Öffnen wieder da. */
 export default function GlobalSearch({ modules }: { modules: ModuleDescriptor[] }) {
   const open = useOpenPanel() === 'suche'
   return (
-    <SidePanel panel="suche" title="Suchen" wide>
+    <SidePanel panel="suche" title="Suchen" wide rememberScroll>
       {open && <SearchBody modules={modules} />}
     </SidePanel>
   )
 }
 
 function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
-  const [q, setQ] = useState('')
-  const [scope, setScope] = useState<SearchScope>('alles')
-  const [groups, setGroups] = useState<{ group: SearchGroup; hits: SearchHit[] }[]>([])
+  // Zustand ausserhalb des Fensters (searchState.ts): bleibt beim Schliessen und Wechseln erhalten
+  const { q, scope, groups, expanded, captures } = useSearchState()
+  const setQ = setSearchQuery
+  const setCaptures = updateSearchCaptures
   const [busy, setBusy] = useState(false)
-  const [expanded, setExpanded] = useState<Set<SearchGroup>>(new Set())
-  // aufgeklappte Erfassungen je Tier-Treffer (key → Liste, null = lädt)
-  const [captures, setCaptures] = useState<Map<string, SearchAction[] | null>>(new Map())
   const input = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -101,23 +117,26 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
 
   useEffect(() => {
     const term = q
+    // Treffer für diesen Begriff liegen schon vor (Fenster wieder geöffnet): stehen lassen, wie verlassen
+    if (hasResultsFor(term)) return
     if (!term.trim()) {
-      setGroups([])
+      setSearchResults(term, [])
       return
     }
     let stale = false
     setBusy(true)
     const t = setTimeout(() => {
       void searchAll(modules, term, here)
-        .then((g) => !stale && setGroups(g))
+        .then((g) => !stale && setSearchResults(term, g))
         .finally(() => !stale && setBusy(false))
     }, 120)
     return () => {
       stale = true
       clearTimeout(t)
     }
-  }, [q, modules, here])
-  useEffect(() => setExpanded(new Set()), [q, scope])
+    // `here` nur beim Suchen lesen: ein Seitenwechsel bei geschlossenem Fenster sucht nicht neu
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, modules])
 
   const shownGroups = useMemo(() => filterScope(groups, scope), [groups, scope])
 
@@ -140,8 +159,12 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
   // genau ein Tier gefunden: seine Erfassungen gleich aufklappen (neue Treffer klappen alles zu)
   const tierHits = shownGroups.find((g) => g.group === 'tiere')?.hits
   const singleHit = tierHits?.length === 1 && tierHits[0].captures ? tierHits[0] : null
+  // beim Wiederöffnen (gleiche Treffer wie beim Verlassen) nichts zurücksetzen
+  const capturesFor = useRef({ key: singleHit?.key, groups })
   useEffect(() => {
-    setCaptures(new Map())
+    if (capturesFor.current.key === singleHit?.key && capturesFor.current.groups === groups) return
+    capturesFor.current = { key: singleHit?.key, groups }
+    setCaptures(() => new Map())
     if (singleHit) loadCaptures(singleHit)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [singleHit?.key, groups])
@@ -159,9 +182,11 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
     },
   })
 
+  // Treffer gewählt = Suche abgeschlossen: beim nächsten Öffnen leer
   const go = (hit: Pick<SearchHit, 'to' | 'title' | 'icon'>, to = hit.to) => {
     recordRecent({ path: to, title: hit.title, icon: hit.icon })
     closePanel('suche')
+    resetSearch()
     navigate(to)
   }
   const recent = useMemo(() => readRecent(), [])
@@ -170,7 +195,7 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
   const first = shownGroups[0]?.hits[0]
   const term = q.trim()
   const pickScope = (s: SearchScope) => {
-    setScope(s)
+    setSearchScope(s)
     input.current?.focus({ preventScroll: true })
   }
 
@@ -258,6 +283,7 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
                         onClick={(e) => {
                           e.preventDefault()
                           closePanel('suche')
+                          resetSearch()
                           navigate(r.path)
                         }}
                         className="flex min-h-14 items-center gap-2 rounded-xl bg-white px-3 py-1 shadow-sm active:bg-gray-50"
@@ -308,7 +334,7 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
               {hits.length > SHOWN && (
                 <button
                   type="button"
-                  onClick={() => setExpanded((s) => new Set(s).add(group))}
+                  onClick={() => expandSearchGroup(group)}
                   className={`mt-1 min-h-12 w-full rounded-lg text-sm font-semibold text-brand-700 active:bg-gray-100 ${all ? 'hidden' : ''}`}
                 >
                   alle {hits.length} zeigen
@@ -332,7 +358,7 @@ function HitList({
 }: {
   hits: SearchHit[]
   go: (hit: Pick<SearchHit, 'to' | 'title' | 'icon'>) => void
-  captures: Map<string, SearchAction[] | null>
+  captures: ReadonlyMap<string, SearchAction[] | null>
   onCaptures: (h: SearchHit) => void
   hideSubtitle?: boolean
 }) {

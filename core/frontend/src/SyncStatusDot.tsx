@@ -1,5 +1,6 @@
 import type { SyncStatus } from './sync'
 import { togglePanel, useOpenPanel } from './headerPanel'
+import { panelDomId } from './SidePanel'
 
 const COLORS: Record<SyncStatus, string> = {
   synced: 'bg-green-500',
@@ -52,6 +53,8 @@ export default function SyncStatusDot({
       aria-label={`${label}. Abgleichen und Status anzeigen.`}
       aria-haspopup="dialog"
       aria-expanded={panelOpen}
+      aria-controls={panelOpen ? panelDomId('status') : undefined}
+      data-panel-button="status"
       className={`flex min-h-12 min-w-10 items-center justify-center gap-2 rounded-full px-2 sm:min-w-12 sm:px-3 text-xs font-medium text-gray-700 active:bg-gray-100 ${panelOpen ? 'bg-gray-200' : ''}`}
     >
       <span className={`h-3 w-3 shrink-0 rounded-full ${COLORS[status]}`} />

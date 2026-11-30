@@ -1,5 +1,6 @@
 import { useAuthUser, useRealUser } from './AuthContext'
 import HeaderMenu, { MenuItem } from './HeaderMenu'
+import AdminMenuEntries from './AdminMenu'
 import SidePanel from './SidePanel'
 import Switch from './Switch'
 import { logout } from './auth'
@@ -17,13 +18,15 @@ function initial(email: string | undefined): string {
   return (email ?? '?').trim().charAt(0).toUpperCase() || '?'
 }
 
-/** 👤 in der Kopfzeile: nur ein Menü (öffnet selbst nichts) mit Profil und Abmelden; Platz für weitere Einträge. */
+/** 👤 in der Kopfzeile: nur ein Menü (öffnet selbst nichts) mit Profil und Abmelden, dazu die Einstellungen der offenen
+ * Seite und die Verwaltung (früher Zahnrad der Kopfzeile, AdminMenu.tsx). */
 export default function ProfileMenu({ onLoggedOut, onHistory }: { onLoggedOut: () => void; /** Verlauf des Moduls öffnen (am Handy und im Stallmodus steht 📜 hier statt in der Kopfzeile) */ onHistory?: () => void }) {
   const user = useAuthUser()
   const stall = useStallMode()
   const unread = useNotifications()?.unread ?? 0
   return (
     <HeaderMenu
+      panel="profilmenue"
       label={user ? `Benutzer ${user.email}${stall && unread ? `, ${unread} ungelesene Benachrichtigungen` : ''}` : 'Benutzer'}
       icon={
         <span aria-hidden className="relative grid h-8 w-8 place-items-center rounded-full bg-brand-700 text-sm font-bold text-white">
@@ -64,6 +67,7 @@ export default function ProfileMenu({ onLoggedOut, onHistory }: { onLoggedOut: (
           <MenuItem onSelect={() => (close(), openPanel('status'))}>
             <span aria-hidden>🩺</span> Status und Version
           </MenuItem>
+          <AdminMenuEntries close={close} stall={stall} />
           <div className="my-1 border-t" />
           <MenuItem
             danger

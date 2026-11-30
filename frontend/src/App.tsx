@@ -26,6 +26,7 @@ import { PanelRouteWatcher } from '@fmis/core/SidePanel'
 import SyncStatusPanel from '@fmis/core/SyncStatusPanel'
 import NotificationBell, { NotificationsPanel } from '@fmis/core/NotificationBell'
 import ProfileMenu, { ProfilePanel } from '@fmis/core/ProfileMenu'
+import { PageSettingsPanel } from '@fmis/core/AdminMenu'
 import YearOverview from './pages/YearOverview'
 import { registerAnimalProviders, registerHerdLocator } from '@fmis/core/animals'
 import { syncPendingModules } from '@fmis/core/sync'
@@ -182,6 +183,7 @@ function AppShell({ onLoggedOut }: { onLoggedOut: () => void }) {
     <SyncStatusPanel />
     <NotificationsPanel />
     <ProfilePanel />
+    <PageSettingsPanel />
     <Routes>
       <Route path="/dashboard" element={<Dashboard modules={enabledModules} onLoggedOut={onLoggedOut} />} />
       <Route
