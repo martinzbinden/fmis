@@ -112,7 +112,7 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
       { replace: true },
     )
   const [picking, setPicking] = useState(false)
-  // ?erfassen=1 (Suche/Menü «Gewicht / CH-TAX schätzen»): mit Tier gleich das Erfassen-Menü öffnen,
+  // ?erfassen=1 (Suche/Menü «Gewicht / Klassieren CH-TAX»): mit Tier gleich das Erfassen-Menü öffnen,
   // ohne Tier zuerst das Suchfeld (das Menü öffnet dann beim gewählten Tier)
   const [wantCapture, setWantCapture] = useState(() => params.get('erfassen') === '1')
   const [capturing, setCapturing] = useState(() => wantCapture && !!id)

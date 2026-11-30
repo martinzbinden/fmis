@@ -45,7 +45,7 @@ export function captureEntries(a: { id: string; sex: string | null }, sheep: boo
   }
   if (!sheep) {
     if (!lamb) out.push({ key: 'gewicht', icon: 'waage', label: 'Gewicht', keywords: 'wägen waage messband', dialog: 'gewicht' })
-    out.push({ key: 'chtax', icon: 'beleg', label: 'CH-TAX schätzen', keywords: 'chtax schlachtwert taxierung fleischigkeit', dialog: 'chtax' })
+    out.push({ key: 'chtax', icon: 'beleg', label: 'Klassieren (CH-TAX)', keywords: 'chtax klassieren klassierung schlachtwert taxierung fleischigkeit fettgewebe', dialog: 'chtax' })
   }
   out.push({ key: 'notiz', icon: 'journal', label: 'Notiz', keywords: 'bemerkung', to: `journal?${t}&art=notiz` })
   out.push({ key: 'begleitdokument', icon: 'beleg', label: 'Begleitdokument', keywords: 'tvd transport verkauf formular', to: `begleitdokument?${t}` })

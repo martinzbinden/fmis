@@ -67,7 +67,7 @@ export function captureFunctions(sheep: boolean): FunctionEntry[] {
       { to: 'traechtigkeit?fertalys=1', icon: 'traechtig', label: 'FERTALYS-Resultate (Trächtigkeit aus der Milchprobe)', keywords: 'fertalys milchprobe pag trächtigkeitstest cownect qualitas mail' },
       { to: 'traechtigkeit?methode=rektal', icon: 'traechtig', label: 'Trächtigkeit: Touchieren (rektal)', keywords: 'touchieren rektal tierarzt' },
       { to: 'klauen?einzeltier=1', icon: 'klauen', label: 'Klauen: Einzeltier', keywords: 'klauenstand lahm einzeltier schneiden' },
-      { to: 'tierinfo?erfassen=1', icon: 'tierinfo', label: 'Gewicht / CH-TAX schätzen (Tier-Info → Erfassen)', keywords: 'schlachtwert messband waage gewicht chtax taxierung fleischigkeit' },
+      { to: 'tierinfo?erfassen=1', icon: 'tierinfo', label: 'Gewicht / Klassieren CH-TAX (Tier-Info → Erfassen)', keywords: 'schlachtwert fleischwert messband waage gewicht chtax klassieren klassierung taxierung fleischigkeit' },
     )
   // alle in der Gruppe «Erfassen», aber nur als Spielart (keine Kachel in der Startansicht der Suche)
   return out.map((f) => ({ ...f, kind: 'erfassen' as const, variant: true }))

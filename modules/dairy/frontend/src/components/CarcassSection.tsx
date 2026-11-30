@@ -10,8 +10,9 @@ import { loadAnimalWeights, type WeightRecord } from '../lib/animalRecords'
 import { DeleteButton } from './AnimalRecords'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { loadCattleData, loadEstimates, useCattlePrices, type EstimateRow } from '../lib/carcassData'
-import { CATEGORY_LABEL, cattleBoundary, cattleValue, chtaxLabel, FAT_CLASSES, FLESHINESS, girthToLiveKg, loadCattleSettings, METHOD_LABEL, type FatClass, type Fleshiness, type WeightMethod } from '../lib/carcassValue'
+import { asMeatValue, CATEGORY_LABEL, cattleBasis, cattleBoundary, cattleValue, chtaxLabel, FAT_CLASSES, FLESHINESS, girthToLiveKg, loadCattleSettings, METHOD_LABEL, type FatClass, type Fleshiness, type WeightMethod } from '../lib/carcassValue'
 import { FAT_TEXT, FatPicture, FLESH_TEXT, FleshPicture } from './ChTaxPictures'
+import { meatCalcLines } from '../lib/meatValue'
 
 const field = 'min-h-11 rounded-lg border border-gray-300 px-2 py-1.5 text-base'
 const chip = (on: boolean) => `min-h-11 rounded-lg border px-3 text-sm ${on ? 'border-brand-700 bg-brand-50 font-semibold text-brand-900' : 'border-gray-300 bg-white text-gray-800'}`
@@ -68,6 +69,15 @@ export default function CarcassSection({ moduleKey, animalId }: { moduleKey: str
               {settings.slaughterDate ? ' (Schlachttermin im Dashboard)' : ' (heute)'} · {v.ageDays} Tage alt
               {settings.feePerAnimal + settings.transportPerAnimal > 0 ? ` · nach Abzügen ${fr(settings.feePerAnimal + settings.transportPerAnimal)} Fr.` : ''}
             </dd>
+            <dt className="text-gray-500">Rechnung</dt>
+            <dd>
+              {/* dieselbe Herleitung wie auf der aufgeklappten Karte im Dashboard (Klasse und Gewicht stehen oben) */}
+              {meatCalcLines(asMeatValue(v, null, cattleBasis(v, week, settings))).map((l) => (
+                <div key={l} className="tabular-nums">
+                  {l}
+                </div>
+              ))}
+            </dd>
           </dl>
         </>
       )}
@@ -76,7 +86,7 @@ export default function CarcassSection({ moduleKey, animalId }: { moduleKey: str
           ⚖️ Gewicht schätzen
         </button>
         <button type="button" className="min-h-11 rounded-lg border border-gray-300 bg-white px-3 font-medium text-gray-800 active:bg-gray-50" onClick={() => setDialog('chtax')}>
-          🏷️ CH-TAX schätzen
+          🏷️ Klassieren (CH-TAX)
         </button>
       </div>
       {history.length + weights.length > 0 && <History rows={history} weights={weights} />}
@@ -242,7 +252,7 @@ export function ChTaxDialog({ animalId, current, onClose }: { animalId: string; 
   }
   const pick = 'flex min-h-11 min-w-0 flex-col items-center rounded-lg border p-1.5 text-center'
   return (
-    <Modal title="CH-TAX schätzen" onClose={onClose} onSubmit={() => void save()}>
+    <Modal title="Klassieren (CH-TAX)" onClose={onClose} onSubmit={() => void save()}>
       <div className="space-y-3 text-sm">
         {step === 0 && (
           <>

@@ -68,7 +68,17 @@ const SAMPLE: BoardCard = {
 }
 
 const SAMPLE_MEAT: MeatValue = { band: 'schaf', kind: 'Schaf', ageDays: 2087, kg: 27, pricePerKg: 6.3, gross: 170.1, net: 158.9 }
-const SAMPLE_CATTLE_MEAT: MeatValue = { band: 'kuh', kind: 'Kuh', ageDays: 2087, kg: 300, pricePerKg: 10, gross: 3000, net: 3000 }
+// Beispiel für die Legende (Zahlen nur zur Darstellung): nicht klassiert, daher «VK T3?»
+const SAMPLE_CATTLE_MEAT: MeatValue = {
+  band: 'kuh',
+  kind: 'Kuh',
+  ageDays: 2087,
+  kg: 300,
+  pricePerKg: 10,
+  gross: 3000,
+  net: 3000,
+  basis: { classLabel: 'VK T3', classAssumed: true, classNote: 'nicht klassiert, Annahme T3', liveKg: 625, yieldPct: 0.48, weightMeasured: false, weightNote: 'Messband', priceNote: 'VK T3 10.00', priceWeek: 'Proviande', fees: 0 },
+}
 const ALL_FIELDS: CardFieldKey[] = ['weaned', 'lambMilk', 'milk', 'scc', 'spark', 'ltl', 'zw', 'litter', 'interval', 'meat']
 
 function Item({ sample, title, children }: { sample: ReactNode; title: string; children: ReactNode }) {
@@ -129,7 +139,12 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
         </Item>
         {sheep && (
           <Item title="Fleischwert" sample={chip('bg-stone-200 text-stone-900', '≈ 159 Fr.')}>
-            Geschätzter Schlachterlös am Schlachttermin und Proviande-Preis, nach Abzügen. Lämmer nach Alter (bis 120 Tage 15.8 kg, bis 210 Tage 17 kg, älter 20 kg), Schafe nach Laktationstagen (frisch abgelammt 21 kg, ab 200 Tagen 25 kg). Gewichte und Preise stellst du unter «⚙️ Einstellungen» ein (erscheint, wenn der Fleischwert auf der Karte oder in den Summen gewählt ist). Der Balken darunter hat eine feste Skala von 0 bis 330 Fr. (schweres Lamm, 21 kg Schlachtgewicht, Klasse C3). Seine Farbe geht mit dem Wert von Orange über Gelb nach Grün. Die kleinen senkrechten Striche sind Grenzen: schwere Aue (36 kg SG, SM T3) und schweres Lamm (21 kg SG) in den Klassen T3, H3 und C3, jeweils nach Abzügen. Ein Tipp auf den Balken zeigt die Werte. Das grüne Feld oben in der Spalte ist die Summe aller Karten (siehe «Fleischwert-Balken der Spalte»).
+            Geschätzter Schlachterlös am Schlachttermin und Proviande-Preis, nach Abzügen. Lämmer nach Alter (bis 120 Tage 15.8 kg, bis 210 Tage 17 kg, älter 20 kg), Schafe nach Laktationstagen (frisch abgelammt 21 kg, ab 200 Tagen 25 kg). Gewichte und Preise stellst du unter «⚙️ Einstellungen» ein (erscheint, wenn der Fleischwert auf der Karte oder in den Summen gewählt ist). Der Balken darunter hat eine feste Skala von 0 bis 330 Fr. (schweres Lamm, 21 kg Schlachtgewicht, Klasse C3). Seine Farbe geht mit dem Wert von Orange über Gelb nach Grün. Die kleinen senkrechten Striche sind Grenzen: schwere Aue (36 kg SG, SM T3) und schweres Lamm (21 kg SG) in den Klassen T3, H3 und C3, jeweils nach Abzügen. Ein Tipp auf den Balken zeigt die Werte. Aufgeklappt (Karte antippen) steht die Rechnung: Gewicht × Preis je kg, Abzüge, Klasse und Preiswoche. Das grüne Feld oben in der Spalte ist die Summe aller Karten (siehe «Fleischwert-Balken der Spalte»).
+          </Item>
+        )}
+        {!sheep && (
+          <Item title="Fleischwert" sample={<span className="text-[0.73rem] text-gray-700">≈ 3000 Fr. · VK T3? 300 kg</span>}>
+            Geschätzter Schlachterlös am Schlachttermin: Schlachtgewicht (SG) × Proviande-Wochenpreis der Klasse. Vorne die Kategorie (KV Kalb, MT/MA Muni, OB Ochse, RG Rind, VK Kuh) und die Klasse nach CH-TAX: Fleischigkeit (C, H, +T, T, −T, A, X) und Fettgewebe (1–5). Ein <b>?</b> heisst nicht klassiert: gerechnet wird dann mit T3. Das Gewicht stammt aus der jüngsten Wägung, Messband- oder Augenschätzung, sonst aus Alter und Rasse; vom Lebendgewicht zum SG mit der Ausbeute der Proviande-Tabelle. Aufgeklappt (Karte antippen) steht die ganze Rechnung, z.B. «ca. 625 kg LG × 48 % Ausbeute = ca. 300 kg SG» und «ca. 300 kg SG × 10.00 Fr./kg = 3’000 Fr.», mit Klasse, Preiswoche und Herkunft des Gewichts; «ca.» heisst geschätzt oder Vorgabe. Dort klassierst du das Tier (🏷️ Klassieren) oder erfasst ein Gewicht (⚖️ Gewicht).
           </Item>
         )}
         {sheep && (

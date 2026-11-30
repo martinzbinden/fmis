@@ -13,7 +13,7 @@
 // Woche 48/2026, ändern selten). Nicht berücksichtigt: Gewichtszuschläge/-abzüge (MT, OB, RG), Kühe unter 450 kg LG,
 // Fleischfarbe.
 
-import type { MeatValue } from './meatValue'
+import type { MeatBasis, MeatValue } from './meatValue'
 
 export type Fleshiness = 'C' | 'H' | '+' | 'T' | '-' | 'A' | 'X'
 export const FLESHINESS: Fleshiness[] = ['C', 'H', '+', 'T', '-', 'A', 'X']
@@ -250,6 +250,18 @@ export interface CattleValue {
   fat: FatClass
   /** woher die Taxierung stammt: «eigene Schätzung 12.10.2026» oder «Annahme T3» */
   chtaxBasis: string
+  /** Klassierung erfasst (sonst Annahme T3) und ihr Datum */
+  classified: boolean
+  chtaxDate: string | null
+  /** Ausbeute SG/LG (Anteil), mit der gerechnet wurde */
+  yieldPct: number
+  /** SG aus dem Lebendgewicht über die Ausbeute (sonst SG direkt geschätzt, Auge SG) */
+  fromLive: boolean
+  /** Herkunft des Gewichts: Waage, Messband, Auge oder null = Wachstumskurve (Alter + Rasse) */
+  weightMethod: WeightMethod | null
+  weightDate: string | null
+  /** Gewicht bis zum Schlachttermin mit der Kurve fortgeschrieben */
+  projected: boolean
   price: CattlePrice
   /** Preis je kg nach Betriebsfaktor */
   pricePerKg: number
@@ -276,19 +288,23 @@ export function cattleValue(input: CattleInput, date: string, prices: PriceTable
   let kg: number
   let liveKg: number | null
   let weightBasis: string
+  let fromLive = true
+  let projected = false
   const obs = [...input.weights].filter((w) => w.date <= date && ((w.liveKg ?? 0) > 0 || (w.carcassKg ?? 0) > 0)).sort((a, b) => b.date.localeCompare(a.date))[0]
   if (obs) {
     // bis zum Schlachttermin mit der Kurve fortschreiben (Verhältnis, damit schwere Tiere schwer bleiben)
     const at = Math.max(0, days(input.birthDate, obs.date))
     const grow = curve(at) > 0 ? curve(ageDays) / curve(at) : 1
+    projected = obs.date < date && Math.abs(grow - 1) > 0.01
     if (obs.carcassKg) {
       kg = obs.carcassKg * grow
       liveKg = kg / yieldPct
+      fromLive = false
     } else {
       liveKg = (obs.liveKg as number) * grow
       kg = liveKg * yieldPct
     }
-    weightBasis = `${METHOD_LABEL[obs.method]} ${fmt(obs.date)}${obs.carcassKg ? ' (SG)' : ''}${obs.date < date && Math.abs(grow - 1) > 0.01 ? ', fortgeschrieben' : ''}`
+    weightBasis = `${METHOD_LABEL[obs.method]} ${fmt(obs.date)}${obs.carcassKg ? ' (SG)' : ''}${projected ? ', fortgeschrieben' : ''}`
   } else {
     const c = category === 'KV' ? calib?.calf : calib?.adult
     const factor = c && c.n >= 2 ? c.factor : 1
@@ -309,6 +325,13 @@ export function cattleValue(input: CattleInput, date: string, prices: PriceTable
     fleshiness,
     fat,
     chtaxBasis: tax ? `eigene Schätzung ${fmt(tax.date)}` : 'Annahme T3',
+    classified: !!tax,
+    chtaxDate: tax?.date ?? null,
+    yieldPct,
+    fromLive,
+    weightMethod: obs ? obs.method : null,
+    weightDate: obs ? obs.date : null,
+    projected,
     price,
     pricePerKg,
     gross,
@@ -332,9 +355,59 @@ export function calibrate(records: { carcassKg: number; ageDays: number; sex: Se
   return { calf: pick(ratios(true)), adult: pick(ratios(false)) }
 }
 
-/** Für Dashboard-Karten und Spaltensummen (gleiche Form wie der Fleischwert der Schafe). */
-export function asMeatValue(v: CattleValue, boundary?: CattleBoundary | null): MeatValue {
-  return { boundary: boundary ? { days: boundary.days, loss: boundary.loss, text: boundary.text } : null, band: v.category === 'KV' ? 'kalb' : v.category === 'VK' ? 'kuh' : 'rind', kind: CATEGORY_SHORT[v.category], ageDays: v.ageDays, kg: v.kg, pricePerKg: v.pricePerKg, gross: v.gross, net: v.net }
+/** Preisklasse wie bei Proviande, z.B. «VK T3» oder «RG +T4» */
+export const cattleClassLabel = (v: Pick<CattleValue, 'category' | 'fleshiness' | 'fat'>) => `${v.category} ${chtaxLabel(v.fleshiness, v.fat)}`
+
+/** Zeile der Proviande-Tabelle (Fettklasse 3), aus der der Grundpreis stammt */
+const priceRowLabel = (v: Pick<CattleValue, 'category' | 'fleshiness'>) => `${v.category === 'RG' && (v.fleshiness === 'A' || v.fleshiness === 'X') ? 'VK' : v.category} ${chtaxLabel(v.fleshiness, 3)}`
+
+const signed = (x: number) => `${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(2)}`
+
+/** Grundlagen für die Herleitung auf der Karte (lib/meatValue.ts meatDerivation): Klasse, Gewicht, Preis und Preiswoche.
+ * `week` = Woche der geladenen Proviande-Preise; null = noch nicht geladen (Ersatztabelle). */
+export function cattleBasis(v: CattleValue, week: string | null, settings: CattleSettings = DEFAULT_CATTLE_SETTINGS): MeatBasis {
+  const weightNote =
+    v.weightMethod && v.weightDate
+      ? `${METHOD_LABEL[v.weightMethod]} ${fmt(v.weightDate)}${v.fromLive ? '' : ' (SG von Auge)'}${v.projected ? ', bis zum Schlachttermin fortgeschrieben' : ''}`
+      : `Vorgabe nach ${v.weightBasis}`
+  const parts = [`${priceRowLabel(v)} ${v.price.base.toFixed(2)}`]
+  if (v.price.fat) parts.push(`Fett ${signed(v.price.fat)}`)
+  if (v.price.age) parts.push(`Alter ${signed(v.price.age)}`)
+  const priceNote = `${parts.join(', ')}${settings.priceFactor !== 1 ? ` × ${settings.priceFactor}` : ''}`
+  const priceWeek = !week
+    ? 'Ersatzpreis Proviande Woche 48/2026 (Wochenpreise nicht geladen)'
+    : v.price.fallback
+      ? `Ersatzpreis Woche 48/2026: Proviande Woche ${week} ohne Preis ${priceRowLabel(v)}`
+      : `Proviande Woche ${week}`
+  return {
+    classLabel: cattleClassLabel(v),
+    classAssumed: !v.classified,
+    classNote: v.classified && v.chtaxDate ? `klassiert ${fmt(v.chtaxDate)}` : 'nicht klassiert, Annahme T3',
+    liveKg: v.fromLive ? v.liveKg : null,
+    yieldPct: v.fromLive ? v.yieldPct : null,
+    // gemessen ist nur die Waage am Schlachttermin selbst; Messband, Auge, Kurve und Fortschreibung sind Schätzungen
+    weightMeasured: v.weightMethod === 'waage' && !v.projected,
+    weightNote,
+    priceNote,
+    priceWeek,
+    fees: settings.feePerAnimal + settings.transportPerAnimal,
+  }
+}
+
+/** Für Dashboard-Karten und Spaltensummen (gleiche Form wie der Fleischwert der Schafe). Mit `basis` steht auf der Karte,
+ * worauf der Wert beruht (Klasse, Gewicht, Preiswoche). */
+export function asMeatValue(v: CattleValue, boundary?: CattleBoundary | null, basis?: MeatBasis): MeatValue {
+  return {
+    boundary: boundary ? { days: boundary.days, loss: boundary.loss, text: boundary.text } : null,
+    band: v.category === 'KV' ? 'kalb' : v.category === 'VK' ? 'kuh' : 'rind',
+    kind: CATEGORY_SHORT[v.category],
+    ageDays: v.ageDays,
+    kg: v.kg,
+    pricePerKg: v.pricePerKg,
+    gross: v.gross,
+    net: v.net,
+    ...(basis ? { basis } : {}),
+  }
 }
 
 export function loadCattleSettings(moduleKey: string): CattleSettings {

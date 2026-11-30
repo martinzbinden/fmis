@@ -52,6 +52,8 @@ export interface MeatPrices {
   /** Lämmer LA H3 / LA C3 (Proviande), falls bekannt: für die Grenzen im Balken */
   lambH?: number | null
   lambC?: number | null
+  /** Woche der Proviande-Preise (z.B. «48/2026»); null = Ersatzpreise, Wochenpreise nicht geladen */
+  week?: string | null
 }
 
 /** Falls die Proviande-Preise noch nicht geladen sind (Stand Woche 47/2026). */
@@ -78,6 +80,31 @@ export interface MeatValue {
   net: number
   /** Rindvieh: nächste Preisgrenze (Alter, Abkalbung) bald — Hinweis auf der Karte */
   boundary?: { days: number; loss: number; text: string } | null
+  /** worauf der Wert beruht (Klasse, Gewicht, Preis, Preiswoche) — für die Herleitung (meatDerivation) */
+  basis?: MeatBasis
+}
+
+/** Grundlagen des Fleischwerts, damit die Karte ausweisen kann, womit gerechnet wurde. */
+export interface MeatBasis {
+  /** Preisklasse wie bei Proviande, z.B. «VK T3», «LA T3» */
+  classLabel: string
+  /** Klasse nicht erfasst, nur angenommen bzw. Vorgabe */
+  classAssumed: boolean
+  /** z.B. «klassiert 12.10.2026», «nicht klassiert, Annahme T3», «Vorgabe T3» */
+  classNote: string
+  /** SG aus dem Lebendgewicht über die Ausbeute: LG (kg) und Ausbeute (Anteil); sonst null (SG direkt) */
+  liveKg: number | null
+  yieldPct: number | null
+  /** Gewicht gemessen (Waage, nicht fortgeschrieben); sonst Schätzung oder Vorgabe («ca.») */
+  weightMeasured: boolean
+  /** Herkunft des Gewichts, z.B. «Waage 12.10.2026», «Messband 03.11.2026, bis zum Schlachttermin fortgeschrieben», «Vorgabe Lamm bis 120 T.» */
+  weightNote: string
+  /** Preis je kg: Zeile und Zu-/Abschläge, z.B. «VK T3 10.20, Fett −0.30» oder «LA T3 13.40 × 0.95» */
+  priceNote: string
+  /** Preiswoche, z.B. «Proviande Woche 48/2026» oder ein Hinweis auf Ersatzpreise */
+  priceWeek: string
+  /** Abzüge und Transport je Tier (Fr.) */
+  fees: number
 }
 
 const DAY = 86_400_000
@@ -100,7 +127,63 @@ export function meatValue(birthDate: string | null, date: string, s: MeatSetting
   const pricePerKg = (lamb ? p.lamb * s.lambFactor : p.sheep * s.sheepFactor)
   const gross = kg * pricePerKg
   const band: MeatBand = lamb ? (ageDays <= 120 ? 'lamm1' : ageDays <= 210 ? 'lamm2' : 'lamm3') : 'schaf'
-  return { band, kind: lamb ? 'Lamm' : 'Schaf', ageDays, kg, pricePerKg, gross, net: gross - s.feePerAnimal - s.transportPerAnimal }
+  const classLabel = lamb ? 'LA T3' : 'SM T3'
+  const factor = lamb ? s.lambFactor : s.sheepFactor
+  const dim = !lamb && lastBirth ? ageOnDate(lastBirth, date) : null
+  const basis: MeatBasis = {
+    classLabel,
+    classAssumed: true,
+    classNote: 'Vorgabe T3',
+    liveKg: null,
+    yieldPct: null,
+    weightMeasured: false,
+    weightNote: lamb ? `Vorgabe ${MEAT_BAND_LABEL[band]}` : `Vorgabe Schaf${dim != null && dim >= 0 ? `, ${dim} Laktationstage` : ', ohne Ablammung'}`,
+    priceNote: `${classLabel} ${(lamb ? p.lamb : p.sheep).toFixed(2)}${factor !== 1 ? ` × ${factor}` : ''}`,
+    priceWeek: p.week ? `Proviande Woche ${p.week}` : 'Ersatzpreis Proviande Woche 47/2026 (Wochenpreise nicht geladen)',
+    fees: s.feePerAnimal + s.transportPerAnimal,
+  }
+  return { band, kind: lamb ? 'Lamm' : 'Schaf', ageDays, kg, pricePerKg, gross, net: gross - s.feePerAnimal - s.transportPerAnimal, basis }
+}
+
+const frDe = (v: number) => Math.round(v).toLocaleString('de-CH')
+const kgDe = (v: number) => v.toLocaleString('de-CH', { maximumFractionDigits: 1 })
+
+/** Herleitung des Fleischwerts in Zeilen, z.B.
+ *   «640 kg LG × 50 % = ca. 320 kg SG»
+ *   «ca. 320 kg SG × 8.40 Fr./kg = 2’688 Fr.»
+ *   «− 11.18 Fr. Abzüge = 2’677 Fr.» (nur mit Abzügen)
+ *   «Klasse VK T3 (nicht klassiert, Annahme T3) · Preis VK T3 8.40 · Proviande Woche 48/2026»
+ *   «Gewicht: Waage 12.10.2026»
+ * Schätzungen und Vorgaben tragen «ca.», gemessene Gewichte nicht. Ohne Grundlagen (basis) leer. */
+export function meatDerivation(v: MeatValue): string[] {
+  return [...meatCalcLines(v), ...meatBasisLines(v)]
+}
+
+/** Nur die Rechnung (LG → SG, SG × Preis, Abzüge). */
+export function meatCalcLines(v: MeatValue): string[] {
+  const b = v.basis
+  if (!b) return []
+  const out: string[] = []
+  const fromLive = b.liveKg != null && b.yieldPct != null
+  // SG ist nur gemessen, wenn es selbst gemessen wurde; über die Ausbeute (Tabellenwert) gerechnet bleibt es eine Schätzung
+  const sgCa = fromLive || !b.weightMeasured ? 'ca. ' : ''
+  if (fromLive) out.push(`${b.weightMeasured ? '' : 'ca. '}${kgDe(b.liveKg as number)} kg LG × ${Math.round((b.yieldPct as number) * 100)} % Ausbeute = ca. ${kgDe(v.kg)} kg SG`)
+  out.push(`${sgCa}${kgDe(v.kg)} kg SG × ${v.pricePerKg.toFixed(2)} Fr./kg = ${frDe(v.gross)} Fr.`)
+  if (b.fees > 0) out.push(`− ${b.fees.toFixed(2)} Fr. Abzüge = ${frDe(v.net)} Fr.`)
+  return out
+}
+
+/** Nur die Grundlagen: Klasse mit Herkunft, Preis mit Woche, Herkunft des Gewichts. */
+export function meatBasisLines(v: MeatValue): string[] {
+  const b = v.basis
+  if (!b) return []
+  return [`Klasse ${b.classLabel} (${b.classNote}) · Preis ${b.priceNote} · ${b.priceWeek}`, `Gewicht: ${b.weightNote}`]
+}
+
+/** Kurz für die Karte: Klasse und Gewicht, z.B. «VK T3 320 kg»; nicht klassiert mit «?» («VK T3? 320 kg»). Schafe wie bisher. */
+export function meatShort(v: MeatValue): string {
+  if (!v.basis || !CATTLE_BANDS.has(v.band)) return `${v.kind} ${v.kg} kg`
+  return `${v.basis.classLabel}${v.basis.classAssumed ? '?' : ''} ${kgDe(v.kg)} kg`
 }
 
 export interface MeatSum {

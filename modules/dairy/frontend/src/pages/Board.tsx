@@ -20,7 +20,7 @@ import { useQuery } from '../hooks/useQuery'
 import BoardCardView, { type CardLambValue } from '../components/BoardCardView'
 import { DragGhost, useBoardDrag } from '../components/boardDrag'
 import { DEFAULT_MEAT_SETTINGS, FALLBACK_MEAT_PRICES, loadMeatSettings, meatLimits as buildMeatLimits, meatValue, saveMeatSettings, sumMeat, MEAT_BANDS, MEAT_BAND_BAR, MEAT_BAND_LABEL, MEAT_BAR_MAX, type MeatLimit, type MeatSettings, type MeatValue } from '../lib/meatValue'
-import { asMeatValue, cattleBoundary, cattleValue, DEFAULT_CATTLE_SETTINGS, loadCattleSettings, saveCattleSettings, type CattleSettings } from '../lib/carcassValue'
+import { asMeatValue, cattleBasis, cattleBoundary, cattleValue, DEFAULT_CATTLE_SETTINGS, loadCattleSettings, saveCattleSettings, type CattleSettings } from '../lib/carcassValue'
 import { loadCattleData, useCattlePrices } from '../lib/carcassData'
 import { useProviandePrices } from '../lib/proviandePrices'
 import CardFieldsMenu from '../components/CardFieldsMenu'
@@ -49,6 +49,7 @@ import { loadHerdContext } from '../lib/herdContext'
 import { loadLambSelection } from '../lib/lambSelectionData'
 import { loadChoicesByKey } from '../lib/breedingChoice'
 import ChoiceDialog from '../components/ChoiceDialog'
+import { ChTaxDialog, WeightDialog } from '../components/CarcassSection'
 import { lambValue as computeLambValue, lambValueTip, loadLambValueSettings } from '../lib/lambValue'
 import { bucketByDam, loadLambs, nursingByDam, sucklingLambsByDam, type DamLambs } from '../lib/lambs'
 import { estimateAll, loadParentLinks } from '../lib/breedingEstimate'
@@ -207,7 +208,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const [cardFields, setCardFields] = useState<CardFieldKey[]>(() => loadCardFields(moduleKey))
   const [meatSettings, setMeatSettings] = useState<MeatSettings>(() => loadMeatSettings(moduleKey))
   const proviande = useProviandePrices(species)
-  const meatPrices = useMemo(() => ({ lamb: proviande?.young ?? FALLBACK_MEAT_PRICES.lamb, sheep: proviande?.adult ?? FALLBACK_MEAT_PRICES.sheep }), [proviande])
+  const meatPrices = useMemo(() => ({ lamb: proviande?.young ?? FALLBACK_MEAT_PRICES.lamb, sheep: proviande?.adult ?? FALLBACK_MEAT_PRICES.sheep, week: proviande?.week ?? null }), [proviande])
   const meatDate = meatSettings.slaughterDate || today
   // Milch gegen Futter bis zur nächsten Geburt: Kartenfeld und Formelsuche («Bilanz < 0», «Tagesmilch < 0.8»)
   const milkFeedSettings = useMilkFeedSettings(moduleKey, species)
@@ -242,10 +243,10 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
       for (const c of cards) {
         const input = cattleData.inputs.get(c.id)
         const v = input ? cattleValue(input, cattleDate, cattlePrices.prices, cattleSettings, cattleData.calibration) : null
-        m.set(c.id, v ? asMeatValue(v, input ? cattleBoundary(input, today, cattlePrices.prices, cattleSettings, cattleData.calibration) : null) : null)
+        m.set(c.id, v ? asMeatValue(v, input ? cattleBoundary(input, today, cattlePrices.prices, cattleSettings, cattleData.calibration) : null, cattleBasis(v, cattlePrices.week, cattleSettings)) : null)
       }
     return m
-  }, [cards, species, meatDate, meatSettings, meatPrices, cattleData, cattleDate, cattlePrices.prices, cattleSettings, today])
+  }, [cards, species, meatDate, meatSettings, meatPrices, cattleData, cattleDate, cattlePrices.prices, cattlePrices.week, cattleSettings, today])
   const windowById = useMemo(() => {
     const m = new Map<string, MilkFeedWindow>()
     if (!milkData || (!totals.milk && !totals.feed)) return m
@@ -361,6 +362,12 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const [selected, setSelected] = useState<Set<string>>(new Set())
   // Kartenfeld «Zuchtauswahl» angetippt
   const [choiceFor, setChoiceFor] = useState<BoardCard | null>(null)
+  // Rindvieh, aufgeklappte Karte mit Fleischwert: klassieren (CH-TAX) oder Gewicht erfassen, gleiche Dialoge wie die Tierseite
+  const [carcassFor, setCarcassFor] = useState<{ id: string; kind: 'chtax' | 'gewicht' } | null>(null)
+  const carcassCurrent = useMemo(() => {
+    const tax = carcassFor ? [...(cattleData?.inputs.get(carcassFor.id)?.chtax ?? [])].sort((a, b) => b.date.localeCompare(a.date))[0] : undefined
+    return tax ? { f: tax.fleshiness, fat: tax.fat } : null
+  }, [carcassFor, cattleData])
   const [open, setOpen] = useState<Set<string>>(new Set())
   const toggle = (set: Set<string>, id: string) => {
     const next = new Set(set)
@@ -598,6 +605,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
                   money={verdictById.get(c.id)?.money ?? null}
                   pointerDown={pointerDown}
                   onChoice={() => setChoiceFor(c)}
+                  onCarcass={species === 'cattle' ? (kind) => setCarcassFor({ id: c.id, kind }) : undefined}
                 />
               ))}
               {list.length === 0 && <p className="rounded-lg border-2 border-dashed border-gray-300 p-3 text-center text-xs text-gray-500">{hover === col.key ? 'Hier ablegen' : 'keine Tiere'}</p>}
@@ -781,7 +789,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
               <>
                 Schlachtwert am <b>{cattleDate.split('-').reverse().join('.')}</b>
                 {cattleSettings.slaughterDate ? '' : ' (heute)'} · Proviande {cattlePrices.week ? `Woche ${cattlePrices.week}` : 'Woche 48/2026 (Ersatz, bis die Wochenpreise geladen sind)'}. Gewicht: jüngste eigene Schätzung oder Wägung, sonst nach Alter, Geschlecht und Rasse
-                {cattleData?.calibration.adult || cattleData?.calibration.calf ? ', angepasst an die eigenen Abrechnungen' : ''}; CH-TAX: jüngste eigene Schätzung, sonst T3. Schätzen auf der Tierseite.
+                {cattleData?.calibration.adult || cattleData?.calibration.calf ? ', angepasst an die eigenen Abrechnungen' : ''}; Klasse (CH-TAX): jüngste eigene Klassierung, sonst T3. Klassieren auf der aufgeklappten Karte, in der Tier-Info (＋ Erfassen) oder auf der Tierseite.
               </>
             }
           >
@@ -924,6 +932,8 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
           onClose={() => setChoiceFor(null)}
         />
       )}
+      {carcassFor?.kind === 'chtax' && <ChTaxDialog animalId={carcassFor.id} current={carcassCurrent} onClose={() => setCarcassFor(null)} />}
+      {carcassFor?.kind === 'gewicht' && <WeightDialog animalId={carcassFor.id} onClose={() => setCarcassFor(null)} />}
 
       {chosen.length > 0 && (
         <SelectionBar
@@ -1301,8 +1311,10 @@ function ColumnCard({
   money,
   pointerDown,
   onChoice,
+  onCarcass,
 }: {
   onChoice?: () => void
+  onCarcass?: (kind: 'chtax' | 'gewicht') => void
   card: BoardCard
   col: BoardColumn
   moduleKey: string
@@ -1358,6 +1370,7 @@ function ColumnCard({
       verdict={verdict ?? null}
       money={money ?? null}
       onChoice={onChoice}
+      onCarcass={onCarcass}
       onDragCard={pointerDown(card.id, false)}
       onDragHandle={pointerDown(card.id, true)}
     />

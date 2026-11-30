@@ -6,7 +6,7 @@ import { areaLabel, breedingBadge, choiceValue, SEX_LABEL, weanedOfLastLitter, t
 import { fmtAge, fmtDate } from '../lib/format'
 import { RESULT_LABEL, METHOD_LABEL } from '../lib/pregnancy'
 import { speciesTerms } from '../lib/species'
-import { meatBarColor, meatBarMax, meatBarPercent, MEAT_BAND_LABEL, type MeatLimit, type MeatValue } from '../lib/meatValue'
+import { meatBarColor, meatBarMax, meatBarPercent, meatDerivation, meatShort, MEAT_BAND_LABEL, type MeatLimit, type MeatValue } from '../lib/meatValue'
 import type { CardFieldKey } from '../lib/cardFields'
 import { preselectionLabel, type Preselection } from '../lib/lambRecommendation'
 import LactationSpark from './LactationSpark'
@@ -80,6 +80,7 @@ export default function BoardCardView({
   verdict = null,
   money = null,
   onChoice,
+  onCarcass,
   onDragCard,
   onDragHandle,
 }: {
@@ -121,6 +122,8 @@ export default function BoardCardView({
   money?: { slaughter: number; keep: number; diff: number } | null
   /** Kartenfeld «Zuchtauswahl» antippen: Dialog mit Empfehlung und Skala (components/ChoiceDialog.tsx) */
   onChoice?: () => void
+  /** Rindvieh mit Kartenfeld «Fleischwert», aufgeklappt: klassieren (CH-TAX) oder Gewicht erfassen (Dialoge der Tierseite) */
+  onCarcass?: (kind: 'chtax' | 'gewicht') => void
   onDragCard: (e: ReactPointerEvent) => void
   onDragHandle: (e: ReactPointerEvent) => void
 }) {
@@ -314,6 +317,17 @@ export default function BoardCardView({
       {expanded && (
         <div className={`mt-2 space-y-2 border-t pt-2 text-gray-700 ${stall ? 'text-sm' : 'text-xs'}`} data-no-drag>
           {money && <MoneyBalance money={money} />}
+          {onCarcass && fields.includes('meat') && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[0.73rem] text-gray-600">Fleischwert genauer:</span>
+              <button type="button" onClick={() => onCarcass('chtax')} className="min-h-10 rounded-lg border border-gray-300 bg-white px-2.5 text-[0.8rem] font-medium text-gray-800 active:bg-gray-50">
+                🏷️ Klassieren
+              </button>
+              <button type="button" onClick={() => onCarcass('gewicht')} className="min-h-10 rounded-lg border border-gray-300 bg-white px-2.5 text-[0.8rem] font-medium text-gray-800 active:bg-gray-50">
+                ⚖️ Gewicht
+              </button>
+            </div>
+          )}
           {/* was im Kopf nur als title steht (am Handy unsichtbar): aufgeklappt als Text */}
           {meat && !fields.includes('meat') && (
             <p className="text-[0.73rem] text-gray-600">
@@ -564,7 +578,16 @@ function CardProps({
       ),
     )
   }
-  if (has('meat')) rows.push(line('Fleischwert', meat ? `≈ ${Math.round(meat.net)} Fr. · ${meat.kind} ${meat.kg} kg` : card.birthDate ? '–' : 'ohne Geburtsdatum', 'meat'))
+  if (has('meat')) {
+    // kurz: Wert, Klasse und Gewicht («VK T3? 320 kg», ? = nicht klassiert); die Herleitung im title und aufgeklappt als Text
+    const derivation = meat ? meatDerivation(meat) : []
+    rows.push(
+      <div key="meat" className="flex justify-between gap-2" title={derivation.length ? derivation.join('\n') : undefined}>
+        <span className="text-gray-500">Fleischwert</span>
+        <span className="text-right font-medium text-gray-900">{meat ? `≈ ${Math.round(meat.net)} Fr. · ${meatShort(meat)}` : card.birthDate ? '–' : 'ohne Geburtsdatum'}</span>
+      </div>,
+    )
+  }
   if (has('meat') && meat?.boundary)
     rows.push(
       <div key="meatlimit" className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-950">
@@ -589,6 +612,20 @@ function CardProps({
         ))}
       </div>,
     )
+    // aufgeklappt (Details): die Rechnung Gewicht × Preis/kg mit Klasse, Preiswoche und Herkunft des Gewichts
+    if (expanded) {
+      const derivation = meatDerivation(meat)
+      if (derivation.length)
+        rows.push(
+          <div key="meatDerivation" className="rounded bg-gray-50 px-1.5 py-1 text-[0.73rem] font-normal text-gray-700" aria-label="Herleitung Fleischwert">
+            {derivation.map((l) => (
+              <div key={l} className="tabular-nums">
+                {l}
+              </div>
+            ))}
+          </div>,
+        )
+    }
   }
   if (has('dailyMilk')) {
     const m = milkFeed
