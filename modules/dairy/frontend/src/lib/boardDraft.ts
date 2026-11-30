@@ -54,7 +54,41 @@ export function groupByTarget(draft: DraftMoves): Map<string | null, string[]> {
   return out
 }
 
-export const draftSize = (draft: DraftMoves) => Object.keys(draft).length
+export interface LambsAlong {
+  /** Lämmer mit Ohrmarke, die mit ihren Müttern mitkommen */
+  ids: string[]
+  /** Lämmer ohne Ohrmarke bei den gewählten Müttern (nur Hinweis, keine Anzahl wird geändert) */
+  untagged: number
+  /** Mütter unter den gewählten Tieren, die saugende Lämmer haben */
+  dams: number
+}
+
+/** «samt saugenden Lämmern»: welche Lämmer kommen zu den gewählten Müttern mit? Nicht doppelt: wer selbst
+ * gewählt ist, fällt weg; mit `target` auch, wer (mit dem Entwurf) schon in der Zielgruppe steht. */
+export function lambsAlong(
+  selected: readonly string[],
+  byDam: ReadonlyMap<string, { ids: readonly string[]; untagged: number }>,
+  target?: { id: string | null; groupOf: (id: string) => string | null },
+): LambsAlong {
+  const chosen = new Set(selected)
+  const ids: string[] = []
+  let untagged = 0
+  let dams = 0
+  for (const dam of selected) {
+    const l = byDam.get(dam)
+    if (!l || (!l.ids.length && !l.untagged)) continue
+    dams++
+    untagged += l.untagged
+    for (const id of l.ids) {
+      if (chosen.has(id) || ids.includes(id)) continue
+      if (target && target.groupOf(id) === target.id) continue
+      ids.push(id)
+    }
+  }
+  return { ids, untagged, dams }
+}
+
+export const draftSize =(draft: DraftMoves) => Object.keys(draft).length
 
 /** Überholte Einträge streichen: Tier nicht mehr im Bestand, Zielgruppe aufgelöst, oder das Tier steht
  * inzwischen schon dort (z.B. von einem anderen Gerät verschoben). */

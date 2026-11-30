@@ -41,7 +41,7 @@ import { loadCardFields, saveCardFields, type CardFieldKey } from '../lib/cardFi
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
 import NumberInput from '@fmis/core/NumberInput'
 import { columnKey, buildCards, buildColumns, cardsInColumn, SORTS, sortCards, type BoardCard, type BoardColumn, type SortKey } from '../lib/board'
-import { clearTargets, draftSize, effectiveGroup, groupByTarget, pruneDraft, setTargets, summarizeDraft, type DraftMoves } from '../lib/boardDraft'
+import { clearTargets, draftSize, effectiveGroup, groupByTarget, lambsAlong, pruneDraft, setTargets, summarizeDraft, type DraftMoves, type LambsAlong } from '../lib/boardDraft'
 import { SIRE_TRAIT } from '../lib/breedingTraits'
 import { useCullingThresholds } from '../lib/cullingSettings'
 import { fmtDate, localTodayIso } from '../lib/format'
@@ -50,7 +50,7 @@ import { loadLambSelection } from '../lib/lambSelectionData'
 import { loadChoicesByKey } from '../lib/breedingChoice'
 import ChoiceDialog from '../components/ChoiceDialog'
 import { lambValue as computeLambValue, lambValueTip, loadLambValueSettings } from '../lib/lambValue'
-import { bucketByDam, loadLambs, nursingByDam } from '../lib/lambs'
+import { bucketByDam, loadLambs, nursingByDam, sucklingLambsByDam, type DamLambs } from '../lib/lambs'
 import { estimateAll, loadParentLinks } from '../lib/breedingEstimate'
 import { DEFAULT_LAMB_MILK, loadLambMilkSettings, milkByDam, saveLambMilkSettings, type LambMilkSettings } from '../lib/lambMilk'
 import { speciesOf, speciesTerms } from '../lib/species'
@@ -66,7 +66,7 @@ import { addToWatchlist, createWatchlist, deleteWatchlist, loadWatchlists, remov
 async function loadBoard(pg: PGlite, species: 'cattle' | 'sheep', today: string, milk: LambMilkSettings) {
   const trait = SIRE_TRAIT[species].trait
   const [context, lists, lambs, links, choices] = await Promise.all([loadHerdContext(pg, species, today), loadWatchlists(pg), loadLambs(pg, today), loadParentLinks(pg, trait), loadChoicesByKey(pg)])
-  return { context, nursing: nursingByDam(lambs), bucket: bucketByDam(lambs), lambMilk: milkByDam(lambs, milk), breedingEstimates: estimateAll(context, links, trait), choices, ...lists }
+  return { context, nursing: nursingByDam(lambs), bucket: bucketByDam(lambs), lambsByDam: sucklingLambsByDam(lambs), lambMilk: milkByDam(lambs, milk), breedingEstimates: estimateAll(context, links, trait), choices, ...lists }
 }
 
 const hiddenKey = (moduleKey: string) => `${moduleKey}_board_hidden_columns`
@@ -470,6 +470,21 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const allCardKeys = shownColumns.filter((c) => !collapsed.has(c.key)).flatMap((c) => columnCards(c).map((x) => `${c.key}:${x.id}`))
   const allCardsOpen = allCardKeys.length > 0 && allCardKeys.every((k) => open.has(k))
   const chosen = [...selected].filter((id) => cardById.has(id))
+  // «samt saugenden Lämmern»: Lämmer der gewählten Mütter kommen mit in den Entwurf (kein Absetzen, kein Eimer-Entscheid)
+  const [withLambs, setWithLambs] = useState(false)
+  const lambWord = species === 'sheep' ? { one: 'Lamm', many: 'Lämmer', with: 'samt saugenden Lämmern' } : { one: 'Kalb', many: 'Kälber', with: 'samt saugenden Kälbern' }
+  const lambsByDam: ReadonlyMap<string, DamLambs> = data?.lambsByDam ?? new Map()
+  const lambPlan = (target?: string | null): LambsAlong => {
+    const p = lambsAlong(chosen, lambsByDam, target === undefined ? undefined : { id: target, groupOf })
+    // nur Lämmer mit Karte (aktive Tiere), sonst könnte der Wechsel sie nicht schreiben
+    return { ...p, ids: p.ids.filter((id) => cardById.has(id)) }
+  }
+  /** Tiere für den Entwurf: die gewählten, mit dem Schalter dazu ihre saugenden Lämmer mit Ohrmarke */
+  const draftIds = (target: string | null) => (withLambs ? [...chosen, ...lambPlan(target).ids] : chosen)
+  // neue Auswahl beginnt wieder ohne Lämmer
+  useEffect(() => {
+    if (selected.size === 0) setWithLambs(false)
+  }, [selected])
 
   function renderColumn(col: BoardColumn, stacked: boolean) {
     const list = columnCards(col)
@@ -916,8 +931,12 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
           groups={groups}
           lists={lists}
           canMove={canMove}
+          lambWord={lambWord}
+          withLambs={withLambs}
+          onWithLambs={setWithLambs}
+          lambPlan={lambPlan}
           onDraft={(target) => {
-            moveToDraft(chosen, target)
+            moveToDraft(draftIds(target), target)
             setSelected(new Set())
           }}
           onList={(listId) => {
@@ -925,9 +944,9 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
             setSelected(new Set())
           }}
           onNewGroup={async (name) => {
-            const ids = chosen
             try {
               const id = crypto.randomUUID()
+              const ids = draftIds(id)
               await undoAction(`Neue Gruppe «${name}»`, () => saveGroup({ id, name, species: herdSpecies, milking: false, active: true, sort_order: (groups.length + 1) * 10, notes: null, updated_at: '', deleted_at: null }))
               setHerd(await loadHerdData())
               moveToDraft(ids, id)
@@ -1147,6 +1166,8 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
           refs={refs}
           groupName={groupName}
           cardById={cardById}
+          lambsByDam={lambsByDam}
+          lambWord={lambWord}
           onClose={() => setConfirming(false)}
           onDone={(n) => {
             setConfirming(false)
@@ -1349,6 +1370,10 @@ function SelectionBar({
   groups,
   lists,
   canMove,
+  lambWord,
+  withLambs,
+  onWithLambs,
+  lambPlan,
   onDraft,
   onList,
   onNewGroup,
@@ -1359,6 +1384,11 @@ function SelectionBar({
   groups: { id: string; name: string }[]
   lists: { id: string; name: string }[]
   canMove: boolean
+  lambWord: { one: string; many: string; with: string }
+  withLambs: boolean
+  onWithLambs: (on: boolean) => void
+  /** mitgenommene Lämmer; ohne Ziel (`undefined`) ohne Abgleich mit der Zielgruppe */
+  lambPlan: (target?: string | null) => LambsAlong
   onDraft: (target: string | null) => void
   onList: (listId: string) => void
   onNewGroup: (name: string) => void
@@ -1367,11 +1397,27 @@ function SelectionBar({
 }) {
   const [group, setGroup] = useState('')
   const [list, setList] = useState('')
+  const plan = lambPlan(group ? (group === 'none' ? null : group) : undefined)
+  const along = withLambs ? plan.ids.length : 0
+  const lambCount = (n: number) => `${n} ${n === 1 ? lambWord.one : lambWord.many}`
   return (
     <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border-2 border-brand-700 bg-white p-2 text-sm shadow-lg" role="region" aria-label="Auswahl">
       <span className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-brand-700 px-3 font-semibold text-white" aria-live="polite">
         <span aria-hidden>✓</span> {count} {count === 1 ? 'Tier' : 'Tiere'} gewählt
+        {along > 0 && <span> + {lambCount(along)}</span>}
       </span>
+      {canMove && plan.dams > 0 && (
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-brand-700 px-3 font-medium text-brand-800">
+          <input type="checkbox" className="h-5 w-5" checked={withLambs} onChange={(e) => onWithLambs(e.target.checked)} />
+          <span>
+            {lambWord.with}
+            {withLambs && <span className="font-normal text-gray-700"> ({plan.ids.length ? `${lambCount(plan.ids.length)} mit Ohrmarke` : `keine weiteren mit Ohrmarke`})</span>}
+          </span>
+        </label>
+      )}
+      {canMove && withLambs && plan.untagged > 0 && (
+        <span className="basis-full text-xs text-amber-800">{plan.untagged} ohne Ohrmarke: in den Tiergruppen als Anzahl ohne Nummer von Hand anpassen.</span>
+      )}
       {canMove && (
         <span className="flex items-center gap-1">
           <SearchPick
@@ -1419,6 +1465,8 @@ function ConfirmDraft({
   refs,
   groupName,
   cardById,
+  lambsByDam,
+  lambWord,
   onClose,
   onDone,
 }: {
@@ -1428,6 +1476,8 @@ function ConfirmDraft({
   refs: AnimalRef[]
   groupName: (id: string | null) => string
   cardById: Map<string, BoardCard>
+  lambsByDam: ReadonlyMap<string, DamLambs>
+  lambWord: { one: string; many: string }
   onClose: () => void
   onDone: (n: number) => void
 }) {
@@ -1437,9 +1487,21 @@ function ConfirmDraft({
   const lines = useMemo(() => summarizeDraft(draft, current, groupName), [draft, current, groupName])
   const total = draftSize(draft)
   const milking = (id: string | null) => !!herd.groups.find((g) => g.id === id)?.milking
-  // aus einer Melkgruppe in eine andere Gruppe: Trockenstellen anbieten
-  const dryable = lines.filter((l) => milking(l.from) && !milking(l.to)).reduce((n, l) => n + l.ids.length, 0)
-  const label = (id: string) => cardById.get(id)?.laufNr ?? cardById.get(id)?.shortTag ?? id.slice(0, 6)
+  const short = (id: string) => cardById.get(id)?.laufNr ?? cardById.get(id)?.shortTag ?? id.slice(0, 6)
+  // saugende Lämmer als solche zeigen: «4501 (Lamm bei 123)»
+  const damOf = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const [dam, l] of lambsByDam) for (const id of l.ids) m.set(id, dam)
+    return m
+  }, [lambsByDam])
+  const label = (id: string) => {
+    const dam = damOf.get(id)
+    return dam ? `${short(id)} (${lambWord.one} bei ${short(dam)})` : short(id)
+  }
+  // Mütter im Entwurf mit saugenden Lämmern ohne Ohrmarke: die Anzahl ohne Nummer passt der Wechsel nicht an
+  const untagged = Object.keys(draft).reduce((n, id) => n + (lambsByDam.get(id)?.untagged ?? 0), 0)
+  // aus einer Melkgruppe in eine andere Gruppe: Trockenstellen anbieten (nie für saugende Lämmer)
+  const dryable = lines.filter((l) => milking(l.from) && !milking(l.to)).reduce((n, l) => n + l.ids.filter((id) => !damOf.has(id)).length, 0)
 
   async function run() {
     setBusy(true)
@@ -1456,7 +1518,7 @@ function ConfirmDraft({
           if (!toGroup) throw new Error('Zielgruppe nicht mehr vorhanden')
           const animals = ids.map((id) => refById.get(id)).filter((a): a is AnimalRef => !!a)
           // Trockenstellen nur für Tiere, die aus einer Melkgruppe kommen
-          const dry = dryOff && !toGroup.milking ? animals.filter((a) => milking(current.get(a.id) ?? null)) : []
+          const dry = dryOff && !toGroup.milking ? animals.filter((a) => milking(current.get(a.id) ?? null) && !damOf.has(a.id)) : []
           const dryIds = new Set(dry.map((a) => a.id))
           const rest = animals.filter((a) => !dryIds.has(a.id))
           if (dry.length) await moveAnimals(herd, { toGroup, fromGroup: null, date, animals: dry, counts: {}, dryOff: true })
@@ -1483,6 +1545,11 @@ function ConfirmDraft({
             </li>
           ))}
         </ul>
+        {untagged > 0 && (
+          <p className="text-xs text-amber-800">
+            Bei den Müttern {untagged} {untagged === 1 ? lambWord.one : lambWord.many} ohne Ohrmarke: in den Tiergruppen als Anzahl ohne Nummer von Hand anpassen.
+          </p>
+        )}
         <label className="flex items-center gap-2">
           <span className="font-medium text-gray-700">Gültig ab</span>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="min-h-11 rounded-lg border border-gray-300 px-2" />

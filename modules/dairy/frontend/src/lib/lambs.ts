@@ -170,6 +170,24 @@ export function nursingByDam(lambs: Lamb[]): Map<string, number> {
   return m
 }
 
+/** Saugende Lämmer je Mutter (wie `nursingByDam`): mit Ohrmarke als Tier-IDs, ohne Ohrmarke als Anzahl.
+ * Eimer-Lämmer fehlen: sie werden getrennt von der Mutter aufgezogen (Stall: «Auf Eimer» oder «bei der Mutter aufziehen»). */
+export interface DamLambs {
+  ids: string[]
+  untagged: number
+}
+export function sucklingLambsByDam(lambs: Lamb[]): Map<string, DamLambs> {
+  const m = new Map<string, DamLambs>()
+  for (const l of lambs) {
+    if (!l.suckling || !l.damId) continue
+    const e = m.get(l.damId) ?? { ids: [], untagged: 0 }
+    if (l.animalId) e.ids.push(l.animalId)
+    else e.untagged++
+    m.set(l.damId, e)
+  }
+  return m
+}
+
 export async function loadLambs(pg: PGlite, today: string): Promise<Lamb[]> {
   const [births, offspring, animals, weanings, weights, bucket] = await Promise.all([
     // Meldung = erste Erfassung im Verlauf, sonst letzte Änderung der Geburt

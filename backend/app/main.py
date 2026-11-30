@@ -17,6 +17,7 @@ from core.backend.fmis_core import mailbox as core_mailbox
 from core.backend.fmis_core.db import close_pools, get_pool, open_pools, run_migrations
 from core.backend.fmis_core.module_registry import MODULE_SPECS
 from core.backend.fmis_core.modules_admin import require_module_enabled
+from modules.dairy.backend.app import dev_seed as dairy_dev_seed
 from modules.dairy.backend.app import mail_fertalys as dairy_mail_fertalys
 from modules.dairy.backend.app import photos as dairy_photos
 from modules.dairy.backend.app import reader as dairy_reader
@@ -82,6 +83,10 @@ async def lifespan(app: FastAPI):
         groups = await tiere_dev_seed.seed_if_empty(get_pool("tiere"))
         if groups:
             logging.getLogger("uvicorn.error").info("DEV_SEED: %s Testgruppen in den Tiergruppen angelegt", groups)
+        if any(spec.key == "dairy_schafe" for spec in MODULE_SPECS):
+            ewes = await dairy_dev_seed.seed_if_empty(get_pool("dairy_schafe"))
+            if ewes:
+                logging.getLogger("uvicorn.error").info("DEV_SEED: %s Test-Auen und -Lämmer bei den Milchschafen angelegt", ewes)
     # Schultage aus dem Stundenplan, jede Nacht (modules/betrieb/backend/app/school_timetable.py)
     school = asyncio.create_task(betrieb_school.nightly())
     # Proviande-Wochenpreise, alle paar Stunden (modules/livestock/backend/app/proviande.py)

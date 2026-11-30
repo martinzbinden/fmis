@@ -131,6 +131,7 @@ export function boardPresets(sheep: boolean): QueryPreset[] {
     { id: 'p-empty', name: 'Leer (nicht trächtig)', short: 'Leer', formula: 'leer', color: 'orange' },
     { id: 'p-soon', name: 'Geburt in 30 Tagen', short: 'Geb ≤30T', formula: 'Tage bis Geburt <= 30', color: 'violett' },
     { id: 'p-nursing', name: sheep ? 'Mit saugenden Lämmern' : 'Mit saugenden Kälbern', short: sheep ? 'm.Lämm.' : 'm.Käl.', formula: 'mit Lämmern', color: 'gruen' },
+    { id: 'p-recent', name: sheep ? 'Zuletzt abgelammt' : 'Zuletzt abgekalbt', short: sheep ? 'Abl ≤14T' : 'Abk ≤14T', formula: sheep ? 'Tage seit Ablammung <= 14' : 'Tage seit Abkalbung <= 14', color: 'gruen' },
     { id: 'p-dry', name: 'Trocken', short: 'Troc.', formula: 'trocken', color: 'grau' },
     { id: 'p-cull', name: 'Mit Ausmerzgründen', short: 'Ausm.', formula: 'Gründe >= 1', color: 'rot' },
     { id: 'p-old', name: sheep ? 'Über 6 Jahre alt' : 'Über 8 Jahre alt', short: sheep ? '>6 J' : '>8 J', formula: sheep ? 'Alter > 6 J' : 'Alter > 8 J', color: 'gelb' },

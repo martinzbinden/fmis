@@ -103,6 +103,19 @@ describe('Vorgefertigte Filtervorschläge sind Formeln', () => {
       }
     }
   })
+  it('Zuletzt abgelammt / abgekalbt: Tage seit der letzten Geburt <= 14', async () => {
+    const { boardPresets } = await import('./boardQuery')
+    const sheep = boardPresets(true).find((p) => p.id === 'p-recent')!
+    const cattle = boardPresets(false).find((p) => p.id === 'p-recent')!
+    expect(sheep.name).toBe('Zuletzt abgelammt')
+    expect(cattle.name).toBe('Zuletzt abgekalbt')
+    for (const f of [sheep.formula, cattle.formula]) {
+      expect(hits(f, card({ daysSinceBirth: 0 }))).toBe(true)
+      expect(hits(f, card({ daysSinceBirth: 14 }))).toBe(true)
+      expect(hits(f, card({ daysSinceBirth: 15 }))).toBe(false)
+      expect(hits(f, card({ daysSinceBirth: null }))).toBe(false)
+    }
+  })
   it('Geburt in 30 Tagen: Tage bis zur erwarteten Geburt', () => {
     expect(hits('Tage bis Geburt <= 30', card({ expectedBirth: '2026-12-01' }))).toBe(true)
     expect(hits('Tage bis Geburt <= 30', card({ expectedBirth: '2027-02-01' }))).toBe(false)
