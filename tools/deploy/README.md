@@ -95,3 +95,21 @@ sie darum nicht: Fotos sind zweite Priorität und werden getrennt (oder gar nich
   «archiviert»; die Angaben (wer, wann, wozu) bleiben in der Datenbank.
 - Ältere Fotos der Milchtiere (vor 11.2026) liegen noch in der Datenbank (`journal_photo_data`), neue als Dateien.
 - Die Testumgebung hat eigene, leere Fotos: Prod-Fotos erscheinen dort als «noch nicht hochgeladen».
+
+## Anonymisierung für die gemeinsame Testumgebung (`anonym.toml`)
+
+Die gemeinsame Testumgebung (`fmis.dev.riedackerhof.ch`, Werkzeug im Repo riedackerhof-dev-umgebung) bekommt keine
+Prod-Kopie, sondern einen anonymisierten Abzug. `tools/deploy/anonym.toml` sagt für jede Tabelle und jede Spalte, was
+damit geschieht (`behalten`, `bereinigen`, `ersetzen:<art>`, `leeren`, ganze Tabelle `leeren = true`). Geschützt werden
+Personendaten; Zugangsdaten (Anmelde-Links, Kalender-Links, Mail-Abruf, Shop-Schnittstelle, Lesegerät) werden geleert;
+der Verlauf (`data_history`) und Meldungen sind leer. Das Werkzeug bricht ab, wenn eine Spalte fehlt.
+
+**Neue Tabelle oder Spalte (Migration):** in `anonym.toml` eintragen, sonst schlägt der Test fehl:
+
+    python3 -m unittest core.backend.fmis_core.test_anonym_regeln
+
+Faustregel: Schlüssel, Codes, Zahlen, Daten → `behalten`; Freitext und «wer» (`*_by`, Mailadressen) → `bereinigen`;
+Name/Mail/Telefon einer Person → `ersetzen:name` / `ersetzen:email` / `ersetzen:telefon`; Bemerkungen über Personen
+(Mitarbeitende, Abwesenheiten, Kundschaft) → `leeren` oder `ersetzen:freitext`; Passwörter, Tokens, Zugänge zu
+fremden Diensten, Protokolle → `leeren`. Im Zweifel schützen. Tabellen in `dairy` gelten auch für `dairy_schafe`.
+Gelöschte Tabellen oder Spalten aus der Datei entfernen (der Test meldet sie ebenfalls).
