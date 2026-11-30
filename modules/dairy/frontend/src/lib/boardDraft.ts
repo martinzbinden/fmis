@@ -88,7 +88,7 @@ export function lambsAlong(
   return { ids, untagged, dams }
 }
 
-export const draftSize =(draft: DraftMoves) => Object.keys(draft).length
+export const draftSize = (draft: DraftMoves) => Object.keys(draft).length
 
 /** Überholte Einträge streichen: Tier nicht mehr im Bestand, Zielgruppe aufgelöst, oder das Tier steht
  * inzwischen schon dort (z.B. von einem anderen Gerät verschoben). */
