@@ -30,6 +30,7 @@ from modules.livestock.backend.app import proviande as livestock_proviande
 from modules.livestock.backend.app import reader as livestock_reader
 from modules.livestock.backend.app import sync as livestock_sync
 from modules.betrieb.backend.app import duty_feed as betrieb_duty_feed
+from modules.betrieb.backend.app import live_positions as betrieb_live_positions
 from modules.betrieb.backend.app import machine_files as betrieb_machine_files
 from modules.betrieb.backend.app import photos as betrieb_photos
 from modules.betrieb.backend.app import shop as betrieb_shop
@@ -208,6 +209,13 @@ app.include_router(
 # Shop-Anbindung: Anfragen → Arbeiten, Lieferschein (modules/betrieb/backend/app/shop.py)
 app.include_router(
     betrieb_shop.router,
+    prefix="/betrieb",
+    dependencies=[Depends(require_module_enabled("betrieb"))],
+)
+# Wer ist gerade wo: letzte Position je Gerät mit laufender Aufzeichnung, nur im Speicher
+# (modules/betrieb/backend/app/live_positions.py)
+app.include_router(
+    betrieb_live_positions.router,
     prefix="/betrieb",
     dependencies=[Depends(require_module_enabled("betrieb"))],
 )
