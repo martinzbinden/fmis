@@ -16,6 +16,8 @@ export type PanelKey =
   | 'einstellungen'
   /** Aufklappmenü 👤 (ProfileMenu.tsx) */
   | 'profilmenue'
+  /** Tracking & Fahrhilfe am PC (Modul Betrieb, components/TrackingPanel.tsx); am Handy die ganze Ansicht */
+  | 'tracking'
 
 let open: PanelKey | null = null
 /** nächster Seitenwechsel schliesst nicht (z.B. /import öffnet und springt zurück) */

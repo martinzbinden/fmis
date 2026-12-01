@@ -3,7 +3,7 @@ import ImportButton from './ImportButton'
 import { Link, NavLink, matchPath, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import SyncStatusDot from './SyncStatusDot'
 import ProfileMenu from './ProfileMenu'
-import SidePanel, { PanelButton } from './SidePanel'
+import SidePanel, { PanelButton, panelDomId } from './SidePanel'
 import { useHasPermission } from './AuthContext'
 import NotificationBell from './NotificationBell'
 import { useSyncStatus } from './useSyncStatus'
@@ -12,7 +12,8 @@ import { FOOTER_SLOT_ID } from './FooterBar'
 import UndoBar from './UndoBar'
 import { NAV_EVENT, navIsActive, resolveNav } from './navItems'
 import { SearchButton } from './GlobalSearch'
-import { openPanel } from './headerPanel'
+import { openPanel, togglePanel, useOpenPanel } from './headerPanel'
+import { usePanelBesideContent } from './panelMode'
 import { LockButton } from './StallLock'
 import { useStallMode } from './stallMode'
 import { recordRecent, type FunctionEntry } from './search'
@@ -62,6 +63,9 @@ export default function Layout({
   const navigate = useNavigate()
   const rest = pathname.slice(moduleKey.length + 1).replace(/^\/|\/$/g, '')
   const shownNav = resolveNav(navItems)
+  // Punkte mit Seitenfenster (NavItem.panel, z.B. Tracking): am PC Fenster statt Seite
+  const beside = usePanelBesideContent()
+  const openKey = useOpenPanel()
   // Seiten mit wenig Platz (z.B. Milchwägung) blenden die Kopfzeile beim Hinunterscrollen aus und beim Hinaufscrollen
   // wieder ein: sie setzen dafür document.body.dataset.autohideHeader = 'on'
   const [headerHidden, setHeaderHidden] = useState(false)
@@ -183,12 +187,27 @@ export default function Layout({
           style={{ gridTemplateColumns: `repeat(${shownNav.length}, minmax(0, 1fr))` }}
         >
           {shownNav.map((item) => {
-            const isActive = navIsActive(rest, item)
+            const panelOpen = !!item.panel && openKey === item.panel
+            const isActive = navIsActive(rest, item) || panelOpen
+            const asPanel = beside && item.panel
             return (
               <Link
                 key={item.label}
                 to={item.to}
-                aria-current={isActive ? 'page' : undefined}
+                onClick={
+                  asPanel
+                    ? (e) => {
+                        e.preventDefault()
+                        togglePanel(item.panel!)
+                      }
+                    : undefined
+                }
+                role={asPanel ? 'button' : undefined}
+                aria-haspopup={asPanel ? 'dialog' : undefined}
+                aria-expanded={asPanel ? panelOpen : undefined}
+                aria-controls={asPanel && panelOpen ? panelDomId(item.panel!) : undefined}
+                data-panel-button={asPanel ? item.panel : undefined}
+                aria-current={isActive && !asPanel ? 'page' : undefined}
                 className={`flex min-w-0 flex-col items-center justify-center gap-0.5 py-2 text-[11px] sm:text-xs lg:flex-row lg:justify-start lg:gap-3 lg:rounded-lg lg:px-3 lg:py-2.5 lg:text-sm ${
                   isActive ? 'text-brand-700 font-semibold lg:bg-brand-50' : 'text-gray-500 lg:hover:bg-gray-50'
                 }`}

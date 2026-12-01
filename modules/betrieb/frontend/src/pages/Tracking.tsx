@@ -2,12 +2,13 @@ import { localDateOf } from '@fmis/core/dates'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useHasPermission } from '@fmis/core/AuthContext'
+import { usePanelBesideContent } from '@fmis/core/panelMode'
 import { getCurrentUserEmail } from '@fmis/core/auth'
 import { useQuery } from '../hooks/useQuery'
 import DriveAssist, { assistFields, fmt0, fmt1, GuidanceStrip, loadAssistData, NullLine, useGuidance, useStored, type AssistField, type Guidance } from '../components/DriveAssist'
 import StartTrackDialog from '../components/StartTrackDialog'
 import MachineSettingsCard from '../components/MachineSettingsCard'
-import TrackMap, { type MapField } from '../components/TrackMap'
+import TrackMap, { type MapField, type MapOther } from '../components/TrackMap'
 import { gpsQuality, TONE, useNow } from '../components/TrackingBadge'
 import { closeOpenTrack, dismissNotice, ensureResumed, resumeTrack, startSession, stopSession, updateSessionTrack, useTrackingSession, type SessionState } from '../lib/trackingSession'
 import { pointsFromTrack } from '../lib/trackFilter'
@@ -17,6 +18,8 @@ import { downloadGpx } from '../lib/gpx'
 import { fmtDate, num } from '../lib/format'
 import { getActivePlan, setActivePlan } from '../lib/workPlan'
 import type { GuideRef } from '../lib/guidance'
+import { ageText, setSharing, useLiveFleet, useSharing } from '../lib/liveShare'
+import { backToTrackingPanel } from '../lib/trackingView'
 import { deleteTrack, type StartTrackDetails } from '../lib/tracking'
 import type { Machine, Track } from '../types'
 
@@ -278,6 +281,7 @@ function Settings({
 }) {
   const t = s.track
   const canWrite = useHasPermission('betrieb:tracking:write')
+  const sharing = useSharing()
   const [w, setW] = useState(t?.width_m != null ? String(t.width_m) : '')
   const [work, setWork] = useState(t?.work_type ?? '')
   const plow = /pflug|pflüg/i.test(`${t?.work_type ?? ''} ${t?.machine ?? ''} ${machine?.kind ?? ''}`)
@@ -336,6 +340,16 @@ function Settings({
           {t && <span className="text-xs text-gray-600">{s.points.length} Punkte · {s.rejected} verworfen (ungenau &gt; 25 m oder Sprung)</span>}
         </div>
         {s.gpsError && <p className="text-xs text-red-700">{s.gpsError}</p>}
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5 h-5 w-5" checked={sharing} onChange={(e) => setSharing(e.target.checked)} />
+          <span>
+            Position teilen
+            <span className="block text-xs text-gray-500">
+              Während der Aufzeichnung sieht man am PC, wo diese Maschine gerade ist (nur die letzte Position, etwa alle 12 s bei
+              Fahrt, nur online). Die Spur selbst wird immer gespeichert.
+            </span>
+          </span>
+        </label>
         <p className="text-xs text-gray-500">
           Grün ≤ 4 m, gelb ≤ 8 m, rot schlechter. Handy-GPS schafft meist 3–5 m. Besser wird es nur mit einem externen GPS-Empfänger
           (z.B. mit Korrektursignal swipos), den Android als Standortquelle einbindet — dann nutzt FMIS ihn automatisch. Die
@@ -368,6 +382,10 @@ export default function Tracking() {
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const canTrack = useHasPermission('betrieb:tracking:write')
+  const canRead = useHasPermission('betrieb:tracking:read')
+  // am PC: zurück ins Seitenfenster, andere Maschinen auf der Karte
+  const beside = usePanelBesideContent()
+  const sharing = useSharing()
   const now = useNow(1000)
   const { data } = useQuery((pg) => loadAssistData(pg, SEASON), [])
   const fields = useMemo(() => assistFields(data?.parcels ?? []), [data])
@@ -408,15 +426,14 @@ export default function Tracking() {
     if (!s.track) setLocked(false)
   }, [s.track])
 
-  const back = () => {
-    let to = '/betrieb/arbeitsplan'
+  const fromPage = () => {
     try {
-      to = sessionStorage.getItem(FROM_KEY) || to
+      return sessionStorage.getItem(FROM_KEY)
     } catch {
-      // egal
+      return null
     }
-    navigate(to)
   }
+  const back = () => navigate(fromPage() || '/betrieb/arbeitsplan')
   const start = (d: StartTrackDetails) => {
     setStarting(false)
     startSession(SEASON, d)
@@ -448,6 +465,8 @@ export default function Tracking() {
 
   const live = s.track ? [{ id: s.track.id, points: s.points, widthM: width, color: '#7c3aed' }] : []
   const position = s.fix ? { lat: s.fix.lat, lng: s.fix.lng, accuracyM: s.fix.accuracyM } : null
+  const fleet = useLiveFleet(beside && canRead && tab === 'karte')
+  const others = useMemo<MapOther[]>(() => fleet.markers.map((m) => ({ id: m.device_id, lat: m.lat, lng: m.lng, label: m.machine ?? 'Maschine', sub: ageText(m.ageS), headingDeg: m.heading_deg, stale: m.stale })), [fleet.markers])
 
   return (
     <div
@@ -461,12 +480,28 @@ export default function Tracking() {
         <button type="button" onClick={back} className="shrink-0 rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold">
           ← FMIS
         </button>
+        {beside && (
+          <button
+            type="button"
+            onClick={() => backToTrackingPanel(navigate, fromPage())}
+            className="shrink-0 rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold"
+            aria-label="Verkleinern: zurück ins Seitenfenster"
+            title="Verkleinern: zurück ins Seitenfenster"
+          >
+            <span aria-hidden>◧</span> Seitenfenster
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold">{s.track ? (s.track.work_type ?? 'Aufzeichnung') : 'Tracking'}</div>
           <div className="truncate text-xs text-gray-500">
             {s.track ? `${s.track.machine ?? 'ohne Gerät'}${width ? ` · ${fmt1(width)} m` : ''} · ${g.here ? g.here.name : 'ausserhalb'}` : 'keine Aufzeichnung'}
           </div>
         </div>
+        {s.track && sharing && (
+          <span className="shrink-0 text-base" title="Position wird geteilt (Register Gerät)" aria-label="Position wird geteilt">
+            📡
+          </span>
+        )}
         <GpsChip s={s} now={now} />
         {s.track && (
           <>
@@ -545,6 +580,7 @@ export default function Tracking() {
               guide={s.ref && width ? { ref: s.ref, widthM: width, worked: g.worked, current: g.pos?.lane ?? null } : null}
               position={position}
               follow={follow}
+              others={others}
             />
             <button
               type="button"

@@ -6,6 +6,7 @@ import type { AnimalProvider, HerdLocator } from './animals'
 import type { PasteImporter } from './pasteImport'
 import type { YearSection } from './yearSummary'
 import type { FunctionEntry, SearchHit } from './search'
+import type { PanelKey } from './headerPanel'
 
 export interface NavItem {
   to: string
@@ -16,6 +17,8 @@ export interface NavItem {
   /** Liefert den Punkt zur Laufzeit (z.B. die zuletzt benutzte Erfassungsfunktion). Die Fussleiste liest ihn bei jedem
    * Rendern und nach `notifyNavChanged()`. */
   resolve?: () => NavItem
+  /** Am PC öffnet der Punkt dieses Seitenfenster der Kopfzeile statt der Seite (core/panelMode.ts), am Handy die Seite. */
+  panel?: PanelKey
 }
 
 /**
@@ -41,6 +44,10 @@ export interface QuickLink {
   title: string
   /** nur mit diesem Recht sichtbar */
   permission: string
+  /** Am PC öffnet das Symbol dieses Seitenfenster statt der Seite (core/panelMode.ts); am Handy bleibt es der Link. */
+  panel?: PanelKey
+  /** Recht für das Seitenfenster am PC, falls schwächer als `permission` (z.B. nur lesen: wer ist unterwegs) */
+  panelPermission?: string
 }
 
 /** Eintrag im Import-Fenster (📥) für Daten, die nicht als Datei kommen, z.B. Gruppen vom Lesegerät. */

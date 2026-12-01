@@ -26,6 +26,8 @@ export interface Fix {
   timestamp: number
   /** vom GPS, falls geliefert */
   speedMs: number | null
+  /** Kurs vom GPS in Grad (0 = Nord), falls geliefert (beim Stehen meist keiner) */
+  headingDeg: number | null
 }
 
 export interface SessionNotice {
@@ -203,6 +205,7 @@ function onFix(pos: GeolocationPosition) {
     accuracyM: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
     timestamp: pos.timestamp,
     speedMs: pos.coords.speed != null && Number.isFinite(pos.coords.speed) ? pos.coords.speed : null,
+    headingDeg: pos.coords.heading != null && Number.isFinite(pos.coords.heading) ? pos.coords.heading : null,
   }
   set({ fix, gpsError: null })
   if (!state.track) return

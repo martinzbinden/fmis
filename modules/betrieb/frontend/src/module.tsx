@@ -16,7 +16,7 @@ import History from './pages/History'
 import DutyTile from './components/DutyTile'
 import MaintenanceTile from './components/MaintenanceTile'
 import FarmDataTile from './components/FarmDataTile'
-import TrackingBadge from './components/TrackingBadge'
+import TrackingOverlay from './components/TrackingBadge'
 import { maintenancePasteImporter } from './lib/pasteMaintenance'
 import { dutyPasteImporter } from './lib/pasteDuty'
 import { absencePasteImporter } from './lib/pasteAbsences'
@@ -41,7 +41,8 @@ const betriebModule: ModuleDescriptor = {
   navItems: [
     { to: 'dienste', label: 'Dienste', icon: 'dienste' },
     { to: 'arbeitsplan', label: 'Plan', icon: 'plan' },
-    { to: 'tracking', label: 'Tracking', icon: 'tracking' },
+    // am PC zuerst das Seitenfenster (components/TrackingPanel.tsx), «Vollbild» führt hierher
+    { to: 'tracking', label: 'Tracking', icon: 'tracking', panel: 'tracking' },
     { to: 'maschinen', label: 'Maschinen', icon: 'traktor' },
     { to: 'wartung', label: 'Wartung', icon: 'wartung' },
   ],
@@ -77,8 +78,10 @@ const betriebModule: ModuleDescriptor = {
     { Tile: FarmDataTile, section: 'maschinen' },
   ],
   // Tracking & Fahrhilfe: Symbol oben neben dem Import statt grosser Kachel
-  quickLinks: [{ to: '/betrieb/tracking', icon: 'tracking', title: 'Tracking & Fahrhilfe', permission: 'betrieb:tracking:write' }],
-  globalOverlay: TrackingBadge,
+  // am PC Seitenfenster (auch nur lesen: wer ist unterwegs), am Handy die ganze Ansicht
+  quickLinks: [{ to: '/betrieb/tracking', icon: 'tracking', title: 'Tracking & Fahrhilfe', permission: 'betrieb:tracking:write', panel: 'tracking', panelPermission: 'betrieb:tracking:read' }],
+  // Seitenfenster Tracking (PC), Badge der laufenden Aufzeichnung, Teilen der Position
+  globalOverlay: TrackingOverlay,
   pasteImporters: [maintenancePasteImporter, dutyPasteImporter, templatePasteImporter, locationPasteImporter, absencePasteImporter],
 }
 

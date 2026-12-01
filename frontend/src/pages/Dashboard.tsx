@@ -10,6 +10,8 @@ import ProfileMenu from '@fmis/core/ProfileMenu'
 import { refreshMyLinks, useMyLinks } from '@fmis/core/myLinks'
 import type { ModuleDescriptor, ModuleGroup, QuickLink } from '@fmis/core/ModuleDescriptor'
 import AppIcon from '@fmis/core/AppIcon'
+import { PanelButton } from '@fmis/core/SidePanel'
+import { usePanelBesideContent } from '@fmis/core/panelMode'
 
 // Reihenfolge der Übersicht: Dienste (Kachel) → Tiere → Maschinen & Betrieb → Weitere → Flächen
 const GROUPS: { key: ModuleGroup | undefined; title: string }[] = [
@@ -21,6 +23,16 @@ const GROUPS: { key: ModuleGroup | undefined; title: string }[] = [
 
 function QuickLinkIcon({ link }: { link: QuickLink }) {
   const allowed = useHasPermission(link.permission)
+  const panelAllowed = useHasPermission(link.panelPermission ?? link.permission)
+  // am PC Seitenfenster (z.B. Tracking), am Handy die Seite
+  const beside = usePanelBesideContent()
+  if (link.panel && beside && (allowed || panelAllowed)) {
+    return (
+      <PanelButton panel={link.panel} label={link.title}>
+        <AppIcon icon={link.icon} size={30} />
+      </PanelButton>
+    )
+  }
   if (!allowed) return null
   return (
     <Link to={link.to} className="grid min-h-12 min-w-12 place-items-center rounded-full text-xl active:bg-gray-100" title={link.title} aria-label={link.title}>

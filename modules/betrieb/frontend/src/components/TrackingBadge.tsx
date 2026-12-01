@@ -3,9 +3,13 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { syncClient } from '../db/sync'
 import { ensureResumed, useTrackingSession } from '../lib/trackingSession'
 import { recentSpeed } from '../lib/slurry'
+import { startLiveShare, useSharing } from '../lib/liveShare'
+import { TRACKING_PANEL, TRACKING_PATH } from '../lib/trackingView'
+import { togglePanel, useOpenPanel } from '@fmis/core/headerPanel'
+import { usePanelBesideContent } from '@fmis/core/panelMode'
+import TrackingPanel from './TrackingPanel'
 
 const POS_KEY = 'wiesenjournal_tracking_badge_pos'
-const TRACKING_PATH = '/betrieb/tracking'
 
 export function useNow(ms = 1000) {
   const [now, setNow] = useState(Date.now())
@@ -32,15 +36,33 @@ const hhmm = (ms: number) => {
   return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`
 }
 
+/** Liegt über allen Seiten (ModuleDescriptor.globalOverlay): Seitenfenster «Tracking» (am PC), Badge einer laufenden
+ * Aufzeichnung und das Teilen der Position (lib/liveShare.ts). */
+export default function TrackingOverlay() {
+  useEffect(() => {
+    startLiveShare()
+  }, [])
+  return (
+    <>
+      <TrackingPanel />
+      <TrackingBadge />
+    </>
+  )
+}
+
 /** Schwebendes Badge in ganz FMIS, solange eine Aufzeichnung läuft
- * (verschiebbar, antippen = grösser, «Vollbild» = zurück ins Tracking).
- * Setzt beim App-Start eine unterbrochene Aufzeichnung fort. */
-export default function TrackingBadge() {
+ * (verschiebbar, antippen = grösser, «Vollbild» = zurück ins Tracking; am PC
+ * öffnet Antippen das Seitenfenster). Setzt beim App-Start eine unterbrochene
+ * Aufzeichnung fort. */
+function TrackingBadge() {
   const s = useTrackingSession()
   const location = useLocation()
   const navigate = useNavigate()
   const now = useNow(1000)
   const [open, setOpen] = useState(false)
+  const beside = usePanelBesideContent()
+  const panelOpen = useOpenPanel() === TRACKING_PANEL
+  const sharing = useSharing()
   const [pos, setPos] = useState<{ x: number; y: number }>(() => {
     try {
       return JSON.parse(localStorage.getItem(POS_KEY) ?? '') as { x: number; y: number }
@@ -87,12 +109,13 @@ export default function TrackingBadge() {
       } catch {
         // egal
       }
-    } else setOpen((o) => !o)
+    } else if (beside) togglePanel(TRACKING_PANEL)
+    else setOpen((o) => !o)
   }
 
   return (
     <div className="fixed z-[2100] select-none" style={{ left: pos.x, bottom: `calc(${pos.y}px + env(safe-area-inset-bottom, 0px))` }}>
-      {open && (
+      {open && !beside && (
         <div className="mb-2 w-64 space-y-2 rounded-2xl bg-white p-3 text-sm shadow-2xl ring-1 ring-black/10">
           <div className="font-semibold text-gray-800">{s.track.work_type ?? s.track.label ?? 'Aufzeichnung'}</div>
           <div className="text-xs text-gray-500">
@@ -102,6 +125,7 @@ export default function TrackingBadge() {
             <span className={`rounded-full px-2 py-0.5 ${TONE[q.tone]}`}>{q.label}</span>
             {speed != null && <span className="rounded-full bg-gray-100 px-2 py-0.5">{(speed * 3.6).toFixed(1)} km/h</span>}
           </div>
+          {sharing && <div className="text-xs text-gray-500">📡 Position wird geteilt (Tracking → Gerät)</div>}
           {s.notice && <div className="rounded bg-sky-50 p-1.5 text-xs text-sky-900">{s.notice.text}</div>}
           <div className="flex gap-2">
             <button type="button" onClick={full} className="flex-1 rounded-lg bg-brand-700 px-3 py-2 font-semibold text-white">
@@ -118,11 +142,24 @@ export default function TrackingBadge() {
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
+        onClick={(e) => {
+          // Tastatur (Enter/Leertaste): keine Zeiger-Ereignisse
+          if (e.detail !== 0) return
+          if (beside) togglePanel(TRACKING_PANEL)
+          else setOpen((o) => !o)
+        }}
         className="flex touch-none items-center gap-2 rounded-full bg-gray-900 py-2 pl-3 pr-4 text-sm font-semibold text-white shadow-xl"
-        aria-label="Laufende Aufzeichnung"
+        aria-label={beside ? 'Laufende Aufzeichnung: Seitenfenster Tracking' : 'Laufende Aufzeichnung'}
+        aria-haspopup={beside ? 'dialog' : undefined}
+        aria-expanded={beside ? panelOpen : open}
       >
         <span className={`h-3 w-3 animate-pulse rounded-full ${q.tone === 'bad' ? 'bg-red-500' : 'bg-red-400'}`} />
         🚜 {hhmm(now - started)}
+        {sharing && (
+          <span title="Position wird geteilt" aria-label="Position wird geteilt">
+            📡
+          </span>
+        )}
         <span className={`rounded-full px-1.5 text-xs ${TONE[q.tone]}`}>{q.tone === 'bad' && q.label.startsWith('GPS weg') ? 'kein GPS' : q.label.replace('GPS ', '')}</span>
       </button>
     </div>
