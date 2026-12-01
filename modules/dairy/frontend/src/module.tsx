@@ -24,6 +24,7 @@ import PregnancyCompare from './pages/PregnancyCompare'
 import JournalEntry from './pages/JournalEntry'
 import TreatmentJournal from './pages/TreatmentJournal'
 import { treatmentPasteImporter } from './lib/pasteTreatments'
+import { earTagPasteImporter } from './lib/pasteEarTags'
 import MatingPlanner from './pages/MatingPlanner'
 import Pruefbericht from './pages/Pruefbericht'
 import LambSelection from './pages/LambSelection'
@@ -163,7 +164,7 @@ export function createDairyModule(key: string, title: string): ModuleDescriptor 
     ],
     DbProvider: DairyDbProvider,
     sync,
-    pasteImporters: [treatmentPasteImporter(key)],
+    pasteImporters: [treatmentPasteImporter(key), earTagPasteImporter(key)],
     importer: createDairyImporter(key, title, ({ claim, ...run }) => <ImportPanel moduleKey={key} files={dairyFilesOf(claim)} {...run} />),
     animals: createDairyAnimalProvider(key, title),
     // Suche über alles: alle Funktionen aus «Mehr» plus die Ansichten, die dort nicht stehen
