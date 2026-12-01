@@ -3,6 +3,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { API_URL, getToken, logout } from './auth'
 import { clearSent, describeRejected, readOutbox, revertRejected, type RejectedRow } from './outbox'
 import { notifyError, notifyInfo, errorText } from './toast'
+import { isDbHandedOff, onDbHandedOff } from './dbLock'
 
 export type SyncStatus = 'offline' | 'synced' | 'syncing' | 'error'
 
@@ -374,7 +375,8 @@ export function createSyncClient(
   }
 
   async function runSync(): Promise<RejectedRow[]> {
-    if (!getToken()) return []
+    // Datenbank an einen anderen Tab abgegeben (dbLock.ts): dieser Tab gleicht nichts mehr ab
+    if (!getToken() || isDbHandedOff()) return []
     if (!navigator.onLine) {
       setStatus('offline')
       return []
@@ -407,14 +409,19 @@ export function createSyncClient(
     if (loopStarted) return
     loopStarted = true
 
-    window.addEventListener('online', () => {
+    const onOnline = () => {
       setStatus('syncing')
       void syncNow()
-    })
+    }
+    window.addEventListener('online', onOnline)
     window.addEventListener('offline', () => setStatus('offline'))
 
     void syncNow()
-    setInterval(() => void syncNow(), 60_000)
+    const timer = setInterval(() => void syncNow(), 60_000)
+    onDbHandedOff(() => {
+      clearInterval(timer)
+      window.removeEventListener('online', onOnline)
+    })
   }
 
   const client: SyncClient = {
@@ -445,7 +452,7 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>()
  * Gruppen aus einer Merkliste). Mehrere Schreibungen kurz hintereinander
  * ergeben einen Sync. */
 export function scheduleSync(moduleKey: string | undefined, delayMs = 2000): void {
-  if (!moduleKey || !registry.has(moduleKey)) return
+  if (!moduleKey || !registry.has(moduleKey) || isDbHandedOff()) return
   const t = timers.get(moduleKey)
   if (t) clearTimeout(t)
   timers.set(

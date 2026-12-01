@@ -1,4 +1,6 @@
-import { PGlite } from '@electric-sql/pglite'
+import { IdbFs, PGlite } from '@electric-sql/pglite'
+import { dbLock, DbHandedOffError } from './dbLock'
+import { notify } from './toast'
 import { createReadDeduper, queryKey } from './queryDedupe'
 
 // Aus der PGlite-Klasse abgeleitet statt eines eigenen Imports von 'Transaction'
@@ -38,9 +40,22 @@ export function flushNow(): Promise<void> {
   return flushQueued
 }
 const WRITES = /^\s*(insert|update|delete|create|alter|drop|truncate|merge|copy)\b|^\s*with\b[\s\S]*\b(insert|update|delete)\b/i
+// Zähler der Schreibvorgänge im Speicher und der höchste, der sicher in IndexedDB steht (gesetzt von
+// einem Wegschreiben, das erst NACH ihm begann — auch dem, das pglite selbst im Hintergrund anstösst).
+let changeSeq = 0
+let savedSeq = 0
 async function durably<T>(isWrite: boolean, run: () => Promise<T>): Promise<T> {
   const result = await run()
-  if (isWrite) await flushNow()
+  if (!isWrite) return result
+  const mark = ++changeSeq
+  try {
+    await flushNow()
+  } catch (err) {
+    // Datenbank an einen anderen Tab abgegeben, aber dieser Schreibvorgang stand schon in IndexedDB
+    // (der neue Tab hat ihn also): nicht als Fehler melden, sonst wird er doppelt erfasst.
+    if (err instanceof DbHandedOffError && savedSeq >= mark) return result
+    throw err
+  }
   return result
 }
 
@@ -53,20 +68,75 @@ async function durably<T>(isWrite: boolean, run: () => Promise<T>): Promise<T> {
  * unten ein eigenes Postgres-SCHEMA innerhalb dieser einen Datenbank.
  */
 let sharedDbPromise: Promise<PGlite> | null = null
+let rawGuarded: PGlite | null = null
 function getSharedDb(): Promise<PGlite> {
-  if (!sharedDbPromise) {
-    // relaxedDurability: Ohne diese Einstellung wartet jede Abfrage (auch ein reines Lesen) darauf, dass
-    // PGlite seinen Speicher in IndexedDB zurückschreibt: ~65–100 ms je Abfrage, auch bei «select 1» —
-    // eine Seite mit 25 Abfragen brauchte so mehrere Sekunden. Mit ihr kehrt die Abfrage sofort zurück
-    // (< 1 ms), das Wegschreiben läuft im Hintergrund. SCHREIBEN wartet trotzdem darauf (flushNow unten):
-    // «Gespeichert» heisst gespeichert, auch wenn die Seite gleich danach geschlossen wird.
-    const pg = new PGlite('idb://fmis', { relaxedDurability: true })
-    flushFn = () => pg.fs?.syncToFs(false) ?? Promise.resolve()
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && void flushNow().catch(() => undefined))
-    window.addEventListener('pagehide', () => void flushNow().catch(() => undefined))
-    sharedDbPromise = Promise.resolve(pg)
-  }
+  // Erst die Sperre (dbLock.ts): höchstens ein Tab arbeitet mit der lokalen Datenbank, der neueste übernimmt.
+  sharedDbPromise ??= dbLock()
+    .acquire()
+    .then(() => {
+      const lock = dbLock()
+      if (!lock.supported) warnSingleTab()
+      lock.assertActive()
+      // Jedes Wegschreiben nach IndexedDB geht über diese eine Stelle — auch das, das pglite selbst nach
+      // jeder Abfrage im Hintergrund anstösst (PGlite.syncToFs → fs.syncToFs). Hat dieser Tab die
+      // Datenbank abgegeben, schreibt er nichts mehr (still: der Hintergrundaufruf wird nicht abgewartet;
+      // flushNow oben meldet es den Schreibvorgängen als Fehler).
+      const fs = new IdbFs('fmis')
+      const syncToIdb = fs.syncToFs.bind(fs)
+      fs.syncToFs = (relaxed?: boolean) =>
+        lock
+          .guardedWrite(async () => {
+            const seq = changeSeq
+            await syncToIdb(relaxed)
+            savedSeq = Math.max(savedSeq, seq)
+          })
+          .then(() => undefined)
+      // relaxedDurability: Ohne diese Einstellung wartet jede Abfrage (auch ein reines Lesen) darauf, dass
+      // PGlite seinen Speicher in IndexedDB zurückschreibt: ~65–100 ms je Abfrage, auch bei «select 1» —
+      // eine Seite mit 25 Abfragen brauchte so mehrere Sekunden. Mit ihr kehrt die Abfrage sofort zurück
+      // (< 1 ms), das Wegschreiben läuft im Hintergrund. SCHREIBEN wartet trotzdem darauf (flushNow oben):
+      // «Gespeichert» heisst gespeichert, auch wenn die Seite gleich danach geschlossen wird.
+      const pg = new PGlite({ fs, relaxedDurability: true })
+      flushFn = async () => {
+        await fs.syncToFs(false)
+        if (lock.isHandedOff()) throw new DbHandedOffError()
+      }
+      const flushQuietly = () => !lock.isHandedOff() && void flushNow().catch(() => undefined)
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushQuietly())
+      globalThis.addEventListener('pagehide', flushQuietly) // = window (so auch in den Tests ohne Browser)
+      // Abgegeben: pglite NICHT schliessen — close() schickt Postgres noch ein «Terminate» und schreibt
+      // dabei nach IndexedDB (execProtocol → syncToFs). Die Instanz bleibt einfach liegen, bis neu geladen wird.
+      return pg
+    })
   return sharedDbPromise
+}
+
+// Ohne Web Locks (dbLock.ts) keine Abstimmung zwischen Tabs: einmal je Start darauf hinweisen
+// (etwas später, damit der Hinweis nach dem Aufbau der Seite erscheint).
+function warnSingleTab(): void {
+  setTimeout(() => notify('info', 'Bitte fmis nur in einem Tab offen halten.', 8000), 1500)
+}
+
+/** Methoden, über die Abfragen an pglite gehen: im abgegebenen Tab mit klarer Meldung abweisen. */
+const DB_CALLS = new Set<PropertyKey>(['query', 'exec', 'transaction', 'sql', 'execProtocol', 'execProtocolRaw', 'listen', 'describeQuery'])
+function guardRaw(pg: PGlite): PGlite {
+  return new Proxy(pg, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target)
+      if (typeof value !== 'function') return value
+      if (!DB_CALLS.has(prop)) return value.bind(target)
+      return (...args: unknown[]) => {
+        if (dbLock().isHandedOff()) return Promise.reject(new DbHandedOffError())
+        return value.apply(target, args)
+      }
+    },
+  })
+}
+
+/** Abgegebener Tab: Abfrage sofort mit klarer Meldung abweisen statt still zu wirken. */
+function guarded<T>(run: () => Promise<T>): Promise<T> {
+  if (dbLock().isHandedOff()) return Promise.reject(new DbHandedOffError())
+  return run()
 }
 
 const scopedByKey = new Map<string, PGlite>()
@@ -142,14 +212,14 @@ function scopeToSchema(pg: PGlite, schema: string): PGlite {
     query: (query: string, params?: unknown[], options?: unknown) => {
       const write = WRITES.test(query)
       const run = () =>
-        durably(write, () =>
+        guarded(() => durably(write, () =>
           timed(schema, query, () =>
             pg.transaction(async (tx: PgTx) => {
               await tx.exec(setPath)
               return tx.query(query, params as never, options as never)
             }),
           ),
-        )
+        ))
       if (write) {
         reads.invalidate()
         return run()
@@ -160,24 +230,24 @@ function scopeToSchema(pg: PGlite, schema: string): PGlite {
     },
     exec: (query: string, options?: unknown) => {
       reads.invalidate()
-      return durably(WRITES.test(query) || /;\s*\S/.test(query), () =>
+      return guarded(() => durably(WRITES.test(query) || /;\s*\S/.test(query), () =>
         timed(schema, query, () =>
           pg.transaction(async (tx: PgTx) => {
             await tx.exec(setPath)
             return tx.exec(query, options as never)
           }),
         ),
-      )
+      ))
     },
     // Gruppen von Schreibvorgängen (inTransaction): nach dem Abschluss wegschreiben
     transaction: <T>(callback: (tx: PgTx) => Promise<T>) => {
       reads.invalidate()
-      return durably(true, () =>
+      return guarded(() => durably(true, () =>
         pg.transaction(async (tx: PgTx) => {
           await tx.exec(setPath)
           return callback(tx)
         }),
-      )
+      ))
     },
   }
 
@@ -377,7 +447,7 @@ export async function getModuleDb(opts: {
   migrations: Migration[]
   syncTables: Record<string, readonly string[]>
 }): Promise<PGlite> {
-  const pg = await getSharedDb()
+  const pg = await getSharedDbRaw()
   // Muss auf der ROHEN (nicht gescopten) Verbindung laufen: das Schema
   // existiert beim allerersten Aufruf noch nicht — "set search_path" darauf
   // würde scheitern, solange es nicht angelegt ist.
@@ -398,5 +468,7 @@ export async function getModuleDb(opts: {
  * Aufrufer als "nicht verfügbar" behandeln sollte, nicht als harten Fehler.
  */
 export async function getSharedDbRaw(): Promise<PGlite> {
-  return getSharedDb()
+  const pg = await getSharedDb()
+  rawGuarded ??= guardRaw(pg)
+  return rawGuarded
 }
