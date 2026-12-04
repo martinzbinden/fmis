@@ -13,14 +13,16 @@ import { fmtDate, fmtDateTime, isoDate } from '../lib/format'
 import { speciesOf, speciesTerms } from '../lib/species'
 import { usePageSettings } from '@fmis/core/pageSettings'
 import Modal from '@fmis/core/Modal'
-import { readMilkingSettings, roundKg, saveMilkingSettings, useMilkingSettings, type MilkingSettings } from '../lib/milkingSettings'
+import { readMilkingSettings, roundKg, saveMilkingSettings, useMilkingSettings, type MilkingNumKey, type MilkingSettings } from '../lib/milkingSettings'
 import type { Animal, MilkingBank, MilkingSlot } from '../types'
 import { earTagProblem, shortEarTag } from '@fmis/core/earTag'
 import { inTransaction } from '../db/transaction'
 import { notSupersededSql } from '../lib/journal'
 import { MILK_UNTIL_SQL } from '../lib/treatments'
 import NumberInput from '@fmis/core/NumberInput'
-import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
+import { activeLists, highlightMap, highlightSummary, loadMilkHistory, milkHistoryText, newAlerts, type MilkDay } from '../lib/milkHighlight'
+import { loadWatchlists, type Watchlist } from '../lib/watchlists'
+import { errorText, notify, notifyError, notifySuccess } from '@fmis/core/toast'
 import { animalProvider, refreshHerdData } from '@fmis/core/animals'
 import { loadHerdData, memberAt, moveAnimals, type HerdData } from '@fmis/tiere/lib/herds'
 
@@ -188,7 +190,10 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const milking = useMilkingSettings(moduleKey, species)
   const capacity = milking.capacity
   // Einstellungen im Profil-Menü (Eintrag «Einstellungen») (Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank)
-  usePageSettings({ title: 'Milchwägung', render: () => <MilkingSettingsPanel moduleKey={moduleKey} species={species} /> }, [moduleKey, species])
+  // Merklisten nur lesen (Hervorheben der Mütter, z.B. nach dem Absetzen)
+  const { data: watch } = useQuery(loadWatchlists, [])
+  const watchLists = watch?.lists
+  usePageSettings({ title: 'Milchwägung', render: () => <MilkingSettingsPanel moduleKey={moduleKey} species={species} lists={watchLists ?? []} /> }, [moduleKey, species, watchLists])
   const [editDate, setEditDate] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
   const bankRef = useRef<HTMLElement | null>(null)
@@ -231,6 +236,45 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const latestBank = banks.length > 0 ? banks[banks.length - 1] : null
   const currentBank = openBank ?? latestBank
   const shownBank = (pickedBankId && banks.find((b) => b.bank.id === pickedBankId)) || currentBank
+
+  // Hervorheben (Einstellung «Hervorheben»): Plätze der gezeigten Bank mit Tieren gewählter Merklisten
+  const slotLabel = (sl: SlotRow) => sl.animal?.lauf_nr ?? shortEarTag(sl.ear_tag ?? sl.animal?.ear_tag ?? '')
+  const activeHl = useMemo(() => activeLists(watch?.lists ?? [], milking.highlightLists), [watch, milking.highlightLists])
+  const hlMap = useMemo(
+    () => highlightMap(shownBank?.slots ?? [], watch?.lists ?? [], watch?.entries ?? [], milking.highlightLists),
+    [shownBank, watch, milking.highlightLists],
+  )
+  const hlSummary = highlightSummary(shownBank?.slots ?? [], hlMap, activeHl)
+  const hlAnimalIds = useMemo(() => [...new Set((shownBank?.slots ?? []).filter((x) => hlMap.has(x.id) && x.animal_id).map((x) => x.animal_id!))].sort(), [shownBank, hlMap])
+  const { data: hlHistory } = useQuery((db) => loadMilkHistory(db, hlAnimalIds, shownBank ? (isoDate(shownBank.bank.session_date) ?? date) : date), [hlAnimalIds.join(','), date, shownBank?.bank.session_date])
+  // Sofortiger Hinweis: nur für Tiere, die in der offenen Bank neu dazukommen (einmal je Tier und Bank). Bänke, die beim
+  // Öffnen der Seite schon gefüllt sind, gelten still als bekannt (die Tabelle zeigt sie ohnehin).
+  const alertSeen = useRef<Set<string>>(new Set())
+  const alertBaseline = useRef(false)
+  useEffect(() => {
+    if (!data || !watch) return
+    if (!openBank) {
+      alertBaseline.current = true
+      return
+    }
+    const openMap = highlightMap(openBank.slots, watch.lists, watch.entries, milking.highlightLists)
+    const mapped = openBank.slots.map((x) => ({ id: x.id, position: x.position, animal_id: x.animal_id, label: slotLabel(x) }))
+    const found = newAlerts(openBank.bank.id, mapped, openMap, alertSeen.current)
+    found.forEach((a) => alertSeen.current.add(a.key))
+    if (!alertBaseline.current) {
+      alertBaseline.current = true
+      return
+    }
+    for (const a of found) notify('info', a.text, 8000)
+    if (found.length > 0) {
+      try {
+        navigator.vibrate?.([200, 100, 200])
+      } catch {
+        // nicht unterstützt
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, watch, milking.highlightLists])
 
   // anderer Tag: wieder der neuesten Bank folgen
   useEffect(() => setPickedBankId(null), [date])
@@ -743,8 +787,13 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         </p>
       )}
       {!autoFetch && autoNote && <p className="text-xs text-gray-600">{autoNote}</p>}
+      {hlSummary && (
+        <p className={`rounded-lg border-2 px-3 py-2 text-base font-bold ${hlMap.size > 0 ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-gray-300 bg-gray-50 text-gray-700'}`} aria-live="polite">
+          ★ {hlSummary}
+        </p>
+      )}
       {shownBank ? (
-        <BankTable key={shownBank.bank.id} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} />
+        <BankTable key={shownBank.bank.id} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} history={hlHistory ?? undefined} />
       ) : (
         <p className="text-center text-sm text-gray-500">
           {session?.active ? 'Warte auf die erste Lesung…' : 'Leser verbinden, Ohrmarken holen oder unten manuell aufnehmen.'}
@@ -971,9 +1020,13 @@ function BankPager({ banks, selectedId, onSelect, onNew, busy }: { banks: { id: 
 }
 
 /** Einstellungen im Profil-Menü, Eintrag «Einstellungen» (core/pageSettings.ts): Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank. */
-function MilkingSettingsPanel({ moduleKey, species }: { moduleKey: string; species: 'sheep' | 'cattle' }) {
+function MilkingSettingsPanel({ moduleKey, species, lists }: { moduleKey: string; species: 'sheep' | 'cattle'; lists: Watchlist[] }) {
   const s = useMilkingSettings(moduleKey, species)
-  const field = (k: keyof MilkingSettings, label: string, step: number) => (
+  const toggleList = (id: string) => {
+    const cur = readMilkingSettings(moduleKey, species).highlightLists
+    saveMilkingSettings(moduleKey, { ...readMilkingSettings(moduleKey, species), highlightLists: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] })
+  }
+  const field = (k: MilkingNumKey, label: string, step: number) => (
     <label key={k} className="flex min-h-11 items-center justify-between gap-2 text-sm text-gray-800">
       {label}
       <NumberInput
@@ -993,6 +1046,18 @@ function MilkingSettingsPanel({ moduleKey, species }: { moduleKey: string; speci
       {field('step', 'Schritt + / − (kg)', 0.05)}
       {field('holdStep', 'Gedrückt halten: Sprung (kg)', 0.1)}
       {field('capacity', 'Plätze je Bank', 1)}
+      <fieldset className="pt-2">
+        <legend className="text-sm font-semibold text-gray-800">Hervorheben</legend>
+        <p className="text-xs text-gray-600">Tiere dieser Merklisten werden in der Tabelle der Plätze farbig markiert (z.B. Mütter nach dem Absetzen).</p>
+        {lists.length === 0 && <p className="py-2 text-sm text-gray-500">Keine Merklisten vorhanden.</p>}
+        {lists.map((l) => (
+          <label key={l.id} className="flex min-h-11 items-center gap-3 text-sm text-gray-800">
+            <input type="checkbox" checked={s.highlightLists.includes(l.id)} onChange={() => toggleList(l.id)} className="h-6 w-6" />
+            {l.name}
+            {l.archived_at ? <span className="text-xs text-gray-500">(archiviert)</span> : null}
+          </label>
+        ))}
+      </fieldset>
     </div>
   )
 }
@@ -1132,7 +1197,11 @@ function BankTable({
   canWrite,
   onChanged,
   milking,
+  highlight,
+  history,
 }: {
+  highlight: Map<string, string[]>
+  history?: Map<string, MilkDay[]>
   bank: BankWithSlots
   terms: ReturnType<typeof speciesTerms>
   canWrite: boolean
@@ -1340,9 +1409,11 @@ function BankTable({
                 const tvd = shortEarTag(s.ear_tag ?? s.animal?.ear_tag ?? '').replace(/\D/g, '').slice(-4)
                 const dim = s.lastBirth ? Math.round((Date.parse(`${isoDate(bank.bank.session_date)}T00:00:00Z`) - Date.parse(`${s.lastBirth}T00:00:00Z`)) / 86_400_000) : null
                 const done = s.milk_kg != null && Number(s.milk_kg) > 0
+                const hl = highlight.get(s.id)
+                const past = hl && s.animal_id ? milkHistoryText(history?.get(s.animal_id) ?? [], isoDate(bank.bank.session_date) ?? '') : null
                 return (
                   <Fragment key={s.id}>
-                    <tr className={`border-b ${done ? 'bg-green-50/60' : ''}`}>
+                    <tr className={`border-b ${hl ? 'border-l-8 border-l-amber-500 bg-amber-100' : done ? 'bg-green-50/60' : ''}`}>
                       <td className="px-1.5 py-0.5 align-middle">
                         <div className="flex items-baseline gap-1">
                           <span className="text-2xl font-bold leading-none text-gray-900">{s.animal?.lauf_nr ?? '–'}</span>
@@ -1363,6 +1434,14 @@ function BankTable({
                         <MilkStepper value={s.milk_kg} disabled={!canWrite} onSave={(kg) => void saveMilk(s, kg)} label={s.animal?.lauf_nr ?? tvd} step={milking.step} holdStep={milking.holdStep} />
                       </td>
                     </tr>
+                    {hl && (
+                      <tr className="border-b border-l-8 border-l-amber-500 bg-amber-100">
+                        <td colSpan={4} className="px-2 pb-1.5 text-sm font-bold text-amber-900">
+                          ★ {hl.join(' / ')}
+                          <span className="ml-2 font-medium text-gray-800">{past ?? 'keine frühere Wägung'}</span>
+                        </td>
+                      </tr>
+                    )}
                     {noteFor === s.id && (
                       <tr className="border-b bg-gray-50">
                         <td colSpan={5} className="px-2 py-2">
