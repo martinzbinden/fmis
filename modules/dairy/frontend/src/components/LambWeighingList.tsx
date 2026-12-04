@@ -1,0 +1,209 @@
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { animalProvider } from '@fmis/core/animals'
+import { useHasPermission } from '@fmis/core/AuthContext'
+import NumberInput from '@fmis/core/NumberInput'
+import { fmtDate, localTodayIso } from '../lib/format'
+import { damListName, damsOf, weighingDates, weighingsOfDay, sortWeighings, atLeastKg, summarize, basisText, type WeighingSort } from '../lib/lambWeighings'
+import type { Lamb } from '../lib/lambs'
+import { ActionPanel, LIST_ACTIONS, ToWatchlist, type ListAction } from './ListActions'
+
+/** Wägungen eines Tages (Aktion «Wägen» der Jungtiere): Tageszunahme (geschätzt, wenn keine Grundlage erfasst ist),
+ * sortieren, «ab … kg», Tiere markieren und in eine Tiergruppe oder Merkliste übernehmen (ListActions). */
+export default function LambWeighingList({
+  moduleKey,
+  lambs,
+  damLabel,
+  word,
+  date,
+  onDate,
+}: {
+  moduleKey: string
+  lambs: (Lamb & { title: string })[]
+  damLabel: Map<string, string>
+  word: { one: string; many: string }
+  date: string
+  onDate: (d: string) => void
+}) {
+  const today = localTodayIso()
+  const canHerd = useHasPermission('tiere:herden:write') && !!animalProvider(moduleKey)
+  const [sort, setSort] = useState<WeighingSort>('kg')
+  const [desc, setDesc] = useState(true)
+  const [minKg, setMinKg] = useState('')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [action, setAction] = useState<Extract<ListAction, 'merkliste' | 'gruppe'> | 'muetter' | ''>('')
+
+  const dates = useMemo(() => weighingDates(lambs), [lambs])
+  const all = useMemo(() => weighingsOfDay(lambs, date), [lambs, date])
+  const rows = useMemo(() => sortWeighings(atLeastKg(all, minKg.trim() === '' ? null : Number(minKg)), sort, desc), [all, minKg, sort, desc])
+  const sum = summarize(rows)
+  const marked = rows.filter((r) => selected.has(r.lamb.key))
+  // Tiergruppe und Merkliste brauchen die Ohrmarke (Tier); die Mütter sind über die Geburt auch ohne bekannt
+  const chosen = marked.filter((r) => r.lamb.animalId)
+  const untaggedMarked = marked.length - chosen.length
+  const dams = damsOf(marked.map((r) => r.lamb))
+  const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.lamb.key))
+  const prev = dates.find((d) => d < date)
+  const next = [...dates].reverse().find((d) => d > date)
+
+  function toggle(key: string) {
+    setSelected((s) => {
+      const n = new Set(s)
+      if (n.has(key)) n.delete(key)
+      else n.add(key)
+      return n
+    })
+  }
+  function setSortBy(by: WeighingSort) {
+    if (by === sort) setDesc((d) => !d)
+    else {
+      setSort(by)
+      setDesc(true)
+    }
+  }
+  const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm ${on ? 'border-brand-700 bg-brand-700 font-semibold text-white' : 'border-gray-300 bg-white text-gray-800'}`
+  const nav = 'flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-gray-300 bg-white text-xl disabled:opacity-30'
+  const arrow = desc ? '↓' : '↑'
+
+  return (
+    <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm" aria-label="Wägungen">
+      <h2 className="text-base font-bold text-gray-900">Wägungen</h2>
+      <div className="flex items-center gap-2">
+        <button type="button" disabled={!prev} onClick={() => prev && onDate(prev)} className={nav} aria-label="Vorheriger Wägetag">
+          ‹
+        </button>
+        <input type="date" value={date} max={today} onChange={(e) => e.target.value && onDate(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-2" aria-label="Tag der Wägungen" />
+        <button type="button" disabled={!next} onClick={() => next && onDate(next)} className={nav} aria-label="Nächster Wägetag">
+          ›
+        </button>
+      </div>
+
+      {all.length === 0 ? (
+        <p className="text-sm text-gray-600">
+          Keine Wägungen am {fmtDate(date)}.{prev ? ` Letzte davor: ${fmtDate(prev)}.` : ''}
+        </p>
+      ) : (
+        <>
+          <p className="text-sm text-gray-800">
+            <b>{sum.n}</b> {sum.n === 1 ? 'Wägung' : 'Wägungen'}
+            {sum.avgKg != null && <> · Ø {String(sum.avgKg).replace('.', ',')} kg</>}
+            {' · '}
+            {sum.avgGain != null ? (
+              <>
+                Ø {sum.nEstimated > 0 ? '≈ ' : ''}
+                {sum.avgGain} g/Tag
+                <span className="text-gray-600"> ({sum.nGain} {sum.nGain === 1 ? 'Tier' : 'Tiere'}{sum.nEstimated > 0 ? `, davon ${sum.nEstimated} geschätzt` : ''})</span>
+              </>
+            ) : (
+              'keine Tageszunahme berechenbar'
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => setSortBy('kg')} aria-pressed={sort === 'kg'} className={chip(sort === 'kg')}>
+              Gewicht {sort === 'kg' ? arrow : ''}
+            </button>
+            <button type="button" onClick={() => setSortBy('gain')} aria-pressed={sort === 'gain'} className={chip(sort === 'gain')}>
+              Zunahme {sort === 'gain' ? arrow : ''}
+            </button>
+            <label className="ml-auto flex items-center gap-1.5 text-sm text-gray-700">
+              ab
+              <NumberInput min={0} step={0.1} value={minKg} placeholder="kg" onChange={(e) => setMinKg(e.target.value)} className="min-h-11 w-20 rounded-lg border border-gray-300 px-2 text-right" aria-label="nur ab Gewicht in kg" />
+              kg
+            </label>
+          </div>
+
+          <div className="rounded-lg border">
+            <label className="flex min-h-12 items-center gap-3 border-b px-3 text-sm text-gray-700">
+              <input type="checkbox" checked={allSelected} disabled={rows.length === 0} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.lamb.key)))} className="h-5 w-5" aria-label="alle markieren" />
+              alle {rows.length} {rows.length === 1 ? word.one : word.many}
+              {marked.length > 0 && <b className="ml-auto text-brand-800">{marked.length} markiert</b>}
+            </label>
+            {rows.length === 0 && <p className="p-3 text-sm text-gray-600">Keine Wägung ab {minKg} kg.</p>}
+            <ul className="divide-y">
+              {rows.map((r) => {
+                const l = r.lamb
+                const tagged = !!l.animalId
+                const g = r.gain
+                return (
+                  <li key={l.key} className={selected.has(l.key) ? 'bg-brand-50' : ''}>
+                    <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
+                      <input type="checkbox" checked={selected.has(l.key)} onChange={() => toggle(l.key)} className="mt-1 h-5 w-5 shrink-0" aria-label={`${l.title} markieren`} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-baseline gap-x-2">
+                          <b className={tagged ? 'text-gray-900' : 'font-semibold text-gray-700'}>{l.title}</b>
+                          <span className="text-gray-700">{l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : ''}</span>
+                          <span className="text-sm text-gray-700">{r.ageDays} T.</span>
+                          <b className="ml-auto text-gray-900">{String(r.kg).replace('.', ',')} kg</b>
+                          <span className={`text-sm ${g?.basis === 'geschaetzt' ? 'text-amber-800' : 'text-gray-800'}`}>{g ? `${g.basis === 'geschaetzt' ? '≈ ' : ''}${g.gain} g/Tag` : '– g/Tag'}</span>
+                        </span>
+                        <span className="block text-xs text-gray-600">
+                          {tagged && l.damId ? `Mutter ${damLabel.get(l.damId) ?? '?'}` : tagged ? 'Mutter unbekannt' : 'ohne Ohrmarke'}
+                          {' · '}
+                          {g ? basisText(g, fmtDate) : l.birthWeight == null ? 'keine Grundlage für die Zunahme (kein Geburtsgewicht, keine frühere Wägung, keine Schätzung möglich)' : 'am Geburtstag gewogen'}
+                        </span>
+                      </span>
+                      {l.animalId && (
+                        <Link to={`../tiere/${l.animalId}`} relative="path" className="flex min-h-11 min-w-11 items-center justify-center text-xl text-brand-700" aria-label="Zum Tier">
+                          ›
+                        </Link>
+                      )}
+                    </label>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {LIST_ACTIONS.filter((a) => a.key === 'merkliste' || (a.key === 'gruppe' && canHerd)).map((a) => (
+              <button key={a.key} type="button" onClick={() => setAction(action === a.key ? '' : (a.key as 'merkliste' | 'gruppe'))} className={chip(action === a.key)}>
+                {a.icon} {a.label}
+              </button>
+            ))}
+            <button type="button" onClick={() => setAction(action === 'muetter' ? '' : 'muetter')} className={chip(action === 'muetter')}>
+              🔖 Mütter auf Merkliste
+            </button>
+          </div>
+          {action && untaggedMarked > 0 && action !== 'muetter' && (
+            <p className="text-xs text-amber-800">
+              {untaggedMarked} markierte ohne Ohrmarke: nicht dabei, in Tiergruppe und Merkliste nur {word.many} mit Ohrmarke.
+            </p>
+          )}
+          {action === 'muetter' &&
+            (marked.length === 0 ? (
+              <p className="text-sm text-gray-700">{word.many} oben markieren, dann kommen ihre Mütter auf die Merkliste.</p>
+            ) : dams.length === 0 ? (
+              <p className="text-sm text-amber-800">Von den markierten {word.many} ist keine Mutter bekannt.</p>
+            ) : (
+              <>
+                <p className="text-sm text-gray-800">
+                  {dams.length} {dams.length === 1 ? 'Mutter' : 'Mütter'} von {marked.length} {marked.length === 1 ? word.one : word.many}
+                  {marked.length - marked.filter((r) => r.lamb.damId).length > 0 ? ` (${marked.length - marked.filter((r) => r.lamb.damId).length} ohne bekannte Mutter übersprungen)` : ''}
+                </p>
+                <ToWatchlist
+                  key={damListName(date, word.many)}
+                  ids={dams}
+                  defaultName={damListName(date, word.many)}
+                  onDone={() => {
+                    setSelected(new Set())
+                    setAction('')
+                  }}
+                />
+              </>
+            ))}
+          {(action === 'merkliste' || action === 'gruppe') && (
+            <ActionPanel
+              moduleKey={moduleKey}
+              action={action}
+              ids={chosen.map((r) => r.lamb.animalId!)}
+              onDone={() => {
+                setSelected(new Set())
+                setAction('')
+              }}
+            />
+          )}
+        </>
+      )}
+    </section>
+  )
+}

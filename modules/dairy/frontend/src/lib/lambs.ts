@@ -36,6 +36,66 @@ export interface LambInput {
   bucket?: { offspring_id: string | null; animal_id: string | null; decision: string; decided_on: string }[]
 }
 
+/** Geschätztes Geburtsgewicht: Median erfasster Geburtsgewichte derselben Klasse (Geschlecht + Wurfgrösse, ab
+ * `MIN_CLASS_N` Werten), sonst aller erfassten, sonst die Vorgabe (`fallbackBirthKg`, z.B. Annahme der Mastauswertung). */
+export interface BirthEstimate {
+  kg: number
+  source: 'klasse' | 'alle' | 'vorgabe'
+  /** Anzahl Werte, aus denen der Median stammt (0 bei Vorgabe) */
+  n: number
+}
+export const MIN_CLASS_N = 5
+
+export interface BirthWeightSample {
+  kg: number
+  sex: 'w' | 'm' | null
+  litter: number
+}
+
+export function median(v: number[]): number {
+  const s = [...v].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+
+export function estimateBirthWeight(samples: BirthWeightSample[], who: { sex: 'w' | 'm' | null; litter: number }, fallbackBirthKg?: number | null): BirthEstimate | null {
+  const cls = samples.filter((s) => s.sex === who.sex && s.litter === who.litter)
+  if (who.sex && cls.length >= MIN_CLASS_N) return { kg: Math.round(median(cls.map((s) => s.kg)) * 100) / 100, source: 'klasse', n: cls.length }
+  if (samples.length > 0) return { kg: Math.round(median(samples.map((s) => s.kg)) * 100) / 100, source: 'alle', n: samples.length }
+  if (fallbackBirthKg != null && fallbackBirthKg > 0) return { kg: fallbackBirthKg, source: 'vorgabe', n: 0 }
+  return null
+}
+
+/** Tageszunahme bis zu einer Wägung (`date`, `kg`) und ihre Grundlage: erfasstes Geburtsgewicht, sonst die früheste
+ * frühere Wägung, sonst das geschätzte Geburtsgewicht (`basis: 'geschaetzt'`). Null, wenn keine Grundlage oder kein Tag dazwischen. */
+export interface GainResult {
+  gain: number
+  basis: 'geburt' | 'waegung' | 'geschaetzt'
+  fromDate: string
+  fromKg: number
+  estimate: BirthEstimate | null
+}
+export function gainAt(l: Pick<Lamb, 'birthDate' | 'birthWeight' | 'birthEstimate' | 'weights'>, date: string, kg: number): GainResult | null {
+  let from: { date: string; kg: number }
+  let basis: GainResult['basis']
+  let estimate: BirthEstimate | null = null
+  const earlier = l.weights.find((w) => w.date < date)
+  if (l.birthWeight != null) {
+    from = { date: l.birthDate, kg: l.birthWeight }
+    basis = 'geburt'
+  } else if (earlier) {
+    from = earlier
+    basis = 'waegung'
+  } else if (l.birthEstimate) {
+    from = { date: l.birthDate, kg: l.birthEstimate.kg }
+    basis = 'geschaetzt'
+    estimate = l.birthEstimate
+  } else return null
+  const days = daysBetween(from.date, date)
+  if (days <= 0) return null
+  return { gain: Math.round(((kg - from.kg) * 1000) / days), basis, fromDate: from.date, fromKg: from.kg, estimate }
+}
+
 export interface Lamb {
   /** offspring_id, sonst animal_id (Tier ohne erfasste Geburt) */
   key: string
@@ -57,8 +117,12 @@ export interface Lamb {
   birthWeight: number | null
   /** älteste zuerst */
   weights: { date: string; kg: number }[]
-  /** Tageszunahme in g vom Geburts- (oder ersten) bis zum letzten Gewicht */
+  /** Tageszunahme in g vom Geburts- (oder ersten) bis zum letzten Gewicht (echte Grundlage, nie geschätzt) */
   gainPerDay: number | null
+  /** ohne erfasstes Geburtsgewicht: Schätzung dafür (Median, siehe `estimateBirthWeight`), sonst null */
+  birthEstimate?: BirthEstimate | null
+  /** Tageszunahme bis zum letzten Gewicht, wenn `gainPerDay` fehlt und mit geschätztem Geburtsgewicht gerechnet werden kann */
+  gainEstimated?: GainResult | null
   weanDate: string | null
   /** lebt bei der Mutter (noch nicht abgesetzt) */
   nursing: boolean
@@ -68,7 +132,7 @@ export interface Lamb {
   suckling: boolean
 }
 
-export function buildLambs(input: LambInput, today: string): Lamb[] {
+export function buildLambs(input: LambInput, today: string, fallbackBirthKg?: number | null): Lamb[] {
   const animalByKey = new Map(input.animals.map((a) => [animalKey(a.ear_tag), a]))
   const birthById = new Map(input.births.map((b) => [b.id, b]))
   const litters = new Map<string, string[]>()
@@ -97,9 +161,14 @@ export function buildLambs(input: LambInput, today: string): Lamb[] {
     return from
   }
 
+  // erfasste Geburtsgewichte dieser Instanz (lebend geboren) für die Schätzung fehlender
+  const samples: BirthWeightSample[] = input.offspring
+    .filter((o) => !o.stillborn && o.birth_weight_kg != null && o.birth_weight_kg > 0)
+    .map((o) => ({ kg: o.birth_weight_kg!, sex: o.sex, litter: litters.get(o.birth_id)?.length ?? 1 }))
+
   const out: Lamb[] = []
   const seen = new Set<string>()
-  const add = (l: Omit<Lamb, 'ageDays' | 'weights' | 'gainPerDay' | 'weanDate' | 'nursing' | 'bucketFrom' | 'suckling'>) => {
+  const add = (l: Omit<Lamb, 'ageDays' | 'weights' | 'gainPerDay' | 'birthEstimate' | 'gainEstimated' | 'weanDate' | 'nursing' | 'bucketFrom' | 'suckling'>) => {
     const ageDays = daysBetween(l.birthDate, today)
     if (ageDays < 0 || ageDays > LAMB_MAX_DAYS) return
     const weights = weighings(l.offspringId, l.animalId)
@@ -109,11 +178,16 @@ export function buildLambs(input: LambInput, today: string): Lamb[] {
     const weanDate = wean(l.offspringId, l.animalId)
     const nursing = !weanDate && ageDays <= NURSING_MAX_DAYS && l.damId != null
     const bucket = bucketFrom(l.offspringId, l.animalId)
+    const gainPerDay = first && last && days > 0 ? Math.round(((last.kg - first.kg) * 1000) / days) : null
+    const birthEstimate = l.birthWeight == null ? estimateBirthWeight(samples, l, fallbackBirthKg) : null
+    const est = gainPerDay == null && last ? gainAt({ ...l, birthEstimate, weights }, last.date, last.kg) : null
     out.push({
       ...l,
       ageDays,
       weights,
-      gainPerDay: first && last && days > 0 ? Math.round(((last.kg - first.kg) * 1000) / days) : null,
+      gainPerDay,
+      birthEstimate,
+      gainEstimated: est?.basis === 'geschaetzt' ? est : null,
       weanDate,
       // ohne bekannte Mutter (Zukauf) nicht saugend
       nursing,
@@ -188,7 +262,8 @@ export function sucklingLambsByDam(lambs: Lamb[]): Map<string, DamLambs> {
   return m
 }
 
-export async function loadLambs(pg: PGlite, today: string): Promise<Lamb[]> {
+/** `fallbackBirthKg`: Vorgabe für das Geburtsgewicht, wenn in dieser Instanz keines erfasst ist (nur Schafe). */
+export async function loadLambs(pg: PGlite, today: string, fallbackBirthKg?: number | null): Promise<Lamb[]> {
   const [births, offspring, animals, weanings, weights, bucket] = await Promise.all([
     // Meldung = erste Erfassung im Verlauf, sonst letzte Änderung der Geburt
     pg.query<Record<string, unknown>>(
@@ -238,6 +313,7 @@ export async function loadLambs(pg: PGlite, today: string): Promise<Lamb[]> {
       bucket: bucket.rows.map((d) => ({ offspring_id: s(d.offspring_id), animal_id: s(d.animal_id), decision: String(d.decision), decided_on: isoDate(d.decided_on)! })),
     },
     today,
+    fallbackBirthKg,
   )
 }
 

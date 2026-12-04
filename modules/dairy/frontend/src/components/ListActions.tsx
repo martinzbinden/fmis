@@ -67,11 +67,12 @@ export function ActionPanel({ moduleKey, action, ids, onDone }: { moduleKey: str
   return <ToWatchlist ids={ids} onDone={onDone} />
 }
 
-function ToWatchlist({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+/** `defaultName`: Vorschlag für den Namen einer neuen Merkliste. */
+export function ToWatchlist({ ids, onDone, defaultName = '' }: { ids: string[]; onDone: () => void; defaultName?: string }) {
   const db = useDb()
   const { data } = useQuery(loadWatchlists)
   const [target, setTarget] = useState('new')
-  const [name, setName] = useState('')
+  const [name, setName] = useState(defaultName)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const lists = (data?.lists ?? []).filter((l) => !l.archived_at)

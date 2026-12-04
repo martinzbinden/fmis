@@ -7,13 +7,17 @@ import { shortEarTag } from '@fmis/core/earTag'
 import NumberInput from '@fmis/core/NumberInput'
 import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
+import { loadFatteningSettings } from '@fmis/livestock/lib/fattening'
 import { loadHerdData, moveAnimals, type HerdData } from '@fmis/tiere/lib/herds'
 import { useQuery } from '../hooks/useQuery'
 import { upsertRow } from '../db/write'
 import { inTransaction } from '../db/transaction'
+import LambWeighingList from '../components/LambWeighingList'
 import HoldButton from '../components/HoldButton'
 import JournalForm from '../components/JournalForm'
 import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
+import { ToWatchlist } from '../components/ListActions'
+import { damListName, damsOf } from '../lib/lambWeighings'
 import { openChoices, type OpenBirth } from '../lib/breedingChoice'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { loadLambs, unmarkedLabel, WEAN_FROM_DAYS, type Lamb } from '../lib/lambs'
@@ -21,11 +25,12 @@ import { speciesOf } from '../lib/species'
 import { saveDecisions } from '../lib/stallData'
 import type { JournalCategory } from '../types'
 
-type Action = '' | 'absetzen' | 'eimer' | 'waegen' | 'fuetterung' | 'behandlung' | 'beobachtung'
+type Action = '' | 'absetzen' | 'eimer' | 'waegen' | 'muetter' | 'fuetterung' | 'behandlung' | 'beobachtung'
 const ACTIONS: { key: Exclude<Action, ''>; icon: string; label: string }[] = [
   { key: 'absetzen', icon: '✂️', label: 'Absetzen' },
   { key: 'eimer', icon: '🪣', label: 'Eimer / bei der Mutter' },
   { key: 'waegen', icon: '⚖️', label: 'Wägen' },
+  { key: 'muetter', icon: '🔖', label: 'Mütter auf Merkliste' },
   { key: 'fuetterung', icon: '🍼', label: 'Schoppen / Fütterung' },
   { key: 'behandlung', icon: '💉', label: 'Behandlung (Drenchen, Bolus …)' },
   { key: 'beobachtung', icon: '👁️', label: 'Beobachtung' },
@@ -47,11 +52,12 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   const [params] = useSearchParams()
   const { data, loading } = useQuery(async (pg) => {
     const [lambs, dams] = await Promise.all([
-      loadLambs(pg, today),
+      // Vorgabe Geburtsgewicht (Annahme der Mastauswertung) nur bei Schafen, wenn keine erfasst sind
+      loadLambs(pg, today, sheep ? loadFatteningSettings().birthWeightKg : null),
       pg.query<{ id: string; lauf_nr: string | null; ear_tag: string }>('select id, lauf_nr, ear_tag from animals where deleted_at is null'),
     ])
     return { lambs, damLabel: new Map(dams.rows.map((d) => [d.id, d.lauf_nr ?? shortEarTag(d.ear_tag)])) }
-  }, [today])
+  }, [today, sheep])
   const lambs = useMemo<Row[]>(
     () =>
       (data?.lambs ?? []).map((l) => ({
@@ -128,6 +134,8 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
     if (a === 'absetzen') setStatus('saugend')
   }
   const done = () => setSelected(new Set())
+  // Tag der Wägungsliste (Aktion Wägen): heute, nach dem Speichern der Tag der Wägung
+  const [weighDay, setWeighDay] = useState(today)
 
   const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm ${on ? 'border-brand-700 bg-brand-700 font-semibold text-white' : 'border-gray-300 bg-white text-gray-800'}`
   const due = lambs.filter((l) => l.nursing && l.ageDays >= WEAN_FROM_DAYS).length
@@ -185,6 +193,8 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
         </div>
       </section>
 
+      {action === 'waegen' && data && <LambWeighingList moduleKey={moduleKey} lambs={lambs} damLabel={data.damLabel} word={word} date={weighDay} onDate={setWeighDay} />}
+
       {loading && !data && <p className="text-center text-gray-500">Lädt…</p>}
       {data && (
         <section className="rounded-lg bg-white shadow-sm">
@@ -225,7 +235,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
                         {l.earTag && l.litter > 1 ? ` · Wurf ${l.litter}` : ''}
                         {l.birthWeight != null ? ` · Geburt ${l.birthWeight} kg` : ''}
                         {last ? ` · ${last.kg} kg am ${fmtDate(last.date)}` : ''}
-                        {l.gainPerDay != null ? ` (${l.gainPerDay} g/Tag)` : ''}
+                        {l.gainPerDay != null ? ` (${l.gainPerDay} g/Tag)` : l.gainEstimated ? ` (≈ ${l.gainEstimated.gain} g/Tag, geschätzt)` : ''}
                         {g ? ` · ${g}` : ''}
                       </span>
                     </span>
@@ -250,8 +260,19 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
             <WeanPanel moduleKey={moduleKey} lambs={chosen} word={word} onDone={done} onOpenChoices={setOpenChoice} />
           ) : action === 'eimer' ? (
             <BucketPanel lambs={chosen} word={word} onDone={done} />
+          ) : action === 'muetter' ? (
+            damsOf(chosen).length === 0 ? (
+              <p className="text-sm text-amber-800">Von den gewählten {word.many} ist keine Mutter bekannt.</p>
+            ) : (
+              <>
+                <p className="text-sm text-gray-800">
+                  {damsOf(chosen).length} {damsOf(chosen).length === 1 ? 'Mutter' : 'Mütter'} von {chosen.length} {chosen.length === 1 ? word.one : word.many}
+                </p>
+                <ToWatchlist ids={damsOf(chosen)} defaultName={damListName(today, word.many)} onDone={done} />
+              </>
+            )
           ) : action === 'waegen' ? (
-            <WeighPanel lambs={chosen} onDone={done} />
+            <WeighPanel lambs={chosen} onDone={(d) => { done(); setWeighDay(d) }} />
           ) : (
             <>
               <div className="text-sm font-medium text-gray-800">
@@ -438,7 +459,7 @@ function BucketPanel({ lambs: chosenLambs, word, onDone }: { lambs: Row[]; word:
   )
 }
 
-function WeighPanel({ lambs: chosenLambs, onDone }: { lambs: Row[]; onDone: () => void }) {
+function WeighPanel({ lambs: chosenLambs, onDone }: { lambs: Row[]; onDone: (date: string) => void }) {
   const db = useDb()
   const today = localTodayIso()
   const [date, setDate] = useState(today)
@@ -465,7 +486,7 @@ function WeighPanel({ lambs: chosenLambs, onDone }: { lambs: Row[]; onDone: () =
         }),
       )
       notifySuccess(`${filled.length} Gewichte gespeichert`)
-      onDone()
+      onDone(date)
     } catch (e) {
       notifyError(errorText(e))
     } finally {

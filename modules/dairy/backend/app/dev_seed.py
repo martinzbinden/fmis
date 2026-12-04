@@ -40,6 +40,10 @@ def _key(n: int) -> str:
 
 
 async def seed_if_empty(pool: AsyncConnectionPool) -> int:
+    return await _seed_lambs(pool) + await seed_weighings_if_empty(pool)
+
+
+async def _seed_lambs(pool: AsyncConnectionPool) -> int:
     async with pool.connection() as conn:
         cur = await conn.execute("select count(*) from animals where ear_tag like %s", (TAG_PREFIX + "%",))
         if (await cur.fetchone())[0] > 0:
@@ -82,6 +86,58 @@ async def seed_if_empty(pool: AsyncConnectionPool) -> int:
                     "insert into birth_offspring (id, birth_id, ear_tag, animal_key, sex, birth_weight_kg, import_key) values (%s, %s, %s, %s, %s, %s, %s)",
                     (_id(), birth, _tag(n) if tagged else None, key, sex, 4.0, f"{birth_key}|{key or f'#{j}'}"),
                 )
+        return created
+
+
+async def seed_weighings_if_empty(pool: AsyncConnectionPool) -> int:
+    """Zwölf Einzelgeburten vor 35 Tagen mit Wägungen von heute (Liste «Wägungen» bei Jungtiere → Wägen):
+    teils mit Geburtsgewicht, teils ohne (geschätzt nach Median gleicher Klasse bzw. aller), eines mit früherer
+    Wägung. Nummern ab 0950, Laufnummern 95x; läuft nur, wenn es das erste Tier noch nicht gibt."""
+    async with pool.connection() as conn:
+        cur = await conn.execute("select count(*) from animals where ear_tag = %s", (_tag(950),))
+        if (await cur.fetchone())[0] > 0:
+            return 0
+        today = date.today()
+        birth_day = today - timedelta(days=35)
+        # Geschlecht wechselt (gerade = w); Geburtsgewicht None = nicht erfasst
+        birth_kg = [4.2, 4.5, 3.9, 4.6, 4.4, None, 4.0, 4.8, 4.1, 4.3, None, None]
+        today_kg = [16.8, 17.5, 14.2, 18.0, 15.1, 15.6, 13.9, 19.2, 14.8, 16.0, 15.4, 17.1]
+        n = 949
+        created = 0
+        for i, (bkg, kg) in enumerate(zip(birth_kg, today_kg)):
+            sex = "w" if i % 2 == 0 else "m"
+            dam, birth, lamb, off = _id(), _id(), _id(), _id()
+            n += 1
+            dam_n = n
+            await conn.execute(
+                "insert into animals (id, ear_tag, lauf_nr, birth_date, sex, status, notes) values (%s, %s, %s, %s, 'w', 'aktiv', %s)",
+                (dam, _tag(dam_n), f"95{i:02d}", date(today.year - 4, 3, 1 + i), NOTE),
+            )
+            n += 1
+            key = _key(n)
+            await conn.execute(
+                "insert into animals (id, ear_tag, birth_date, sex, status, notes) values (%s, %s, %s, %s, 'aktiv', %s)",
+                (lamb, _tag(n), birth_day, sex, NOTE),
+            )
+            birth_key = f"{_key(dam_n)}|{birth_day.isoformat()}"
+            await conn.execute(
+                "insert into births (id, dam_id, birth_date, parity, source, import_key, notes) values (%s, %s, %s, 1, 'manual', %s, %s)",
+                (birth, dam, birth_day, birth_key, NOTE),
+            )
+            await conn.execute(
+                "insert into birth_offspring (id, birth_id, ear_tag, animal_key, sex, birth_weight_kg, import_key) values (%s, %s, %s, %s, %s, %s, %s)",
+                (off, birth, _tag(n), key, sex, bkg, f"{birth_key}|{key}"),
+            )
+            await conn.execute(
+                "insert into animal_weights (id, animal_id, offspring_id, weigh_date, weight_kg, notes) values (%s, %s, %s, %s, %s, 'Testdaten (lokal)')",
+                (_id(), lamb, off, today, kg),
+            )
+            if i == 5:  # ohne Geburtsgewicht, aber mit früherer Wägung
+                await conn.execute(
+                    "insert into animal_weights (id, animal_id, offspring_id, weigh_date, weight_kg, notes) values (%s, %s, %s, %s, 8.0, 'Testdaten (lokal)')",
+                    (_id(), lamb, off, today - timedelta(days=14)),
+                )
+            created += 2
         return created
 
 
