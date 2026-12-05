@@ -44,14 +44,6 @@ export function highlightMap(
   return out
 }
 
-/** Zeile über der Tabelle; null, wenn keine (vorhandene) Liste gewählt ist. */
-export function highlightSummary(slots: HighlightSlot[], map: Map<string, string[]>, active: { name: string }[]): string | null {
-  if (active.length === 0) return null
-  const title = active.map((l) => l.name).join(' / ')
-  const places = slots.filter((s) => map.has(s.id)).map((s) => s.position).sort((a, b) => a - b)
-  return places.length === 0 ? `${title}: keine in dieser Staffel` : `${title}: Platz ${places.join(', ')}`
-}
-
 export interface HighlightAlert {
   key: string
   text: string
@@ -72,28 +64,9 @@ export function newAlerts(bankId: string, slots: HighlightSlot[], map: Map<strin
   return out
 }
 
-const d = (iso: string) => {
-  const [, m, day] = iso.split('-')
-  return `${Number(day)}.${Number(m)}.`
-}
-const daysBefore = (ref: string, iso: string) => Math.round((Date.parse(`${ref}T00:00:00Z`) - Date.parse(`${iso}T00:00:00Z`)) / 86_400_000)
-
 export interface MilkDay {
   date: string
   kg: number
-}
-
-/** «gestern 1.4 · vorgestern 1.6 kg»; ältere Tage mit Datum («3.12. 1.5»). Neueste zuerst, höchstens `max`. */
-export function milkHistoryText(days: MilkDay[], refDate: string, max = 3): string | null {
-  const recent = days.filter((x) => x.date < refDate && x.kg > 0).sort((a, b) => b.date.localeCompare(a.date)).slice(0, max)
-  if (recent.length === 0) return null
-  const kg = (v: number) => (Math.round(v * 10) / 10).toFixed(1)
-  const label = (iso: string) => {
-    const n = daysBefore(refDate, iso)
-    return n === 1 ? 'gestern' : n === 2 ? 'vorgestern' : d(iso)
-  }
-  if (recent.length === 1) return `letzte: ${kg(recent[0].kg)} kg (${d(recent[0].date)})`
-  return `${recent.map((x) => `${label(x.date)} ${kg(x.kg)}`).join(' · ')} kg`
 }
 
 /** Tagesmengen (Summe der gewogenen Plätze je Tag, mehrere Bänke) der letzten Wägungen vor `beforeDate`. */
@@ -114,4 +87,43 @@ export async function loadMilkHistory(pg: PGlite, animalIds: string[], beforeDat
     out.set(r.animal_id, [...(out.get(r.animal_id) ?? []), { date, kg: Number(r.kg) }])
   }
   return out
+}
+
+/** Sternfarben je gewählter Merkliste (Reihenfolge der Listen); Text- und Rahmenfarbe für die Legende über der Tabelle. */
+export const HIGHLIGHT_COLORS = [
+  { text: 'text-amber-500', border: 'border-amber-500', bg: 'bg-amber-50' },
+  { text: 'text-sky-600', border: 'border-sky-600', bg: 'bg-sky-50' },
+  { text: 'text-rose-600', border: 'border-rose-600', bg: 'bg-rose-50' },
+  { text: 'text-violet-600', border: 'border-violet-600', bg: 'bg-violet-50' },
+  { text: 'text-emerald-600', border: 'border-emerald-600', bg: 'bg-emerald-50' },
+] as const
+
+export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number]
+
+/** Listenname → Farbe, nach der Reihenfolge der gewählten Listen (ab der sechsten wiederholt). */
+export function highlightColors(active: { name: string }[]): Map<string, HighlightColor> {
+  const out = new Map<string, HighlightColor>()
+  active.forEach((l, i) => {
+    if (!out.has(l.name)) out.set(l.name, HIGHLIGHT_COLORS[i % HIGHLIGHT_COLORS.length])
+  })
+  return out
+}
+
+/** Legende über der Tabelle: je gewählter Liste ihre Plätze in dieser Staffel. */
+export function highlightLegend(slots: HighlightSlot[], map: Map<string, string[]>, active: { name: string }[]): { name: string; places: number[] }[] {
+  return active.map((l) => ({
+    name: l.name,
+    places: slots.filter((s) => map.get(s.id)?.includes(l.name)).map((s) => s.position).sort((a, b) => a - b),
+  }))
+}
+
+/** Letzte Wägung vor `refDate` (Tagesmenge), sonst null. */
+export function lastMilk(days: MilkDay[], refDate: string): MilkDay | null {
+  return days.filter((x) => x.date < refDate && x.kg > 0).sort((a, b) => b.date.localeCompare(a.date))[0] ?? null
+}
+
+/** Ohrmarke für die Tabelle: die vier Ziffern vor den letzten vier (klein) und die letzten vier (gross). */
+export function earTagParts(earTag: string): { head: string; tail: string } {
+  const digits = earTag.replace(/\D/g, '')
+  return { head: digits.slice(-8, -4), tail: digits.slice(-4) }
 }

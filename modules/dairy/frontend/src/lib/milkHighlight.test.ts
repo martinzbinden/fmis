@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeLists, highlightMap, highlightSummary, milkHistoryText, newAlerts } from './milkHighlight'
+import { activeLists, earTagParts, HIGHLIGHT_COLORS, highlightColors, highlightLegend, highlightMap, lastMilk, newAlerts } from './milkHighlight'
 
 const lists = [
   { id: 'L1', name: 'Lämmer weg 4.12.' },
@@ -38,20 +38,6 @@ describe('highlightMap', () => {
   })
 })
 
-describe('highlightSummary', () => {
-  const act = (ids: string[]) => activeLists(lists, ids)
-  it('nennt die Plätze aufsteigend', () => {
-    const m = highlightMap(slots, lists, entries, ['L1'])
-    expect(highlightSummary(slots, m, act(['L1']))).toBe('Lämmer weg 4.12.: Platz 3, 7')
-  })
-  it('keine in dieser Staffel', () => {
-    expect(highlightSummary([slots[0]], new Map(), act(['L1']))).toBe('Lämmer weg 4.12.: keine in dieser Staffel')
-  })
-  it('ohne gewählte Liste keine Zeile', () => {
-    expect(highlightSummary(slots, new Map(), [])).toBeNull()
-  })
-})
-
 describe('newAlerts', () => {
   const m = highlightMap(slots, lists, entries, ['L1'])
   it('meldet jedes Tier einmal je Bank', () => {
@@ -64,17 +50,29 @@ describe('newAlerts', () => {
   })
 })
 
-describe('milkHistoryText', () => {
-  it('gestern und vorgestern', () => {
-    const days = [{ date: '2026-12-03', kg: 1.4 }, { date: '2026-12-02', kg: 1.6 }]
-    expect(milkHistoryText(days, '2026-12-04')).toBe('gestern 1.4 · vorgestern 1.6 kg')
+describe('Tabelle: Farben, Legende, letzte Wägung, Ohrmarke', () => {
+  it('Farben nach Reihenfolge der Listen', () => {
+    const c = highlightColors([{ name: 'A' }, { name: 'B' }])
+    expect(c.get('A')).toBe(HIGHLIGHT_COLORS[0])
+    expect(c.get('B')).toBe(HIGHLIGHT_COLORS[1])
   })
-  it('älter mit Datum, höchstens drei, heutiger Tag zählt nicht', () => {
-    const days = [{ date: '2026-12-04', kg: 9 }, { date: '2026-12-03', kg: 1.4 }, { date: '2026-12-01', kg: 1.5 }, { date: '2026-11-30', kg: 1.2 }, { date: '2026-11-29', kg: 1 }]
-    expect(milkHistoryText(days, '2026-12-04')).toBe('gestern 1.4 · 1.12. 1.5 · 30.11. 1.2 kg')
+  it('Legende je Liste mit Plätzen', () => {
+    const slots = [{ id: 's1', position: 2, animal_id: 'a' }, { id: 's2', position: 5, animal_id: 'b' }]
+    const m = new Map([['s1', ['A', 'B']], ['s2', ['B']]])
+    expect(highlightLegend(slots, m, [{ name: 'A' }, { name: 'B' }, { name: 'C' }])).toEqual([
+      { name: 'A', places: [2] },
+      { name: 'B', places: [2, 5] },
+      { name: 'C', places: [] },
+    ])
   })
-  it('nur eine Wägung: Kurzzeile; keine: null', () => {
-    expect(milkHistoryText([{ date: '2026-12-03', kg: 1.44 }], '2026-12-05')).toBe('letzte: 1.4 kg (3.12.)')
-    expect(milkHistoryText([], '2026-12-05')).toBeNull()
+  it('letzte Wägung vor dem Tag', () => {
+    const days = [{ date: '2026-12-01', kg: 1.2 }, { date: '2026-12-03', kg: 1.5 }, { date: '2026-12-05', kg: 1.9 }]
+    expect(lastMilk(days, '2026-12-05')).toEqual({ date: '2026-12-03', kg: 1.5 })
+    expect(lastMilk([], '2026-12-05')).toBeNull()
+  })
+  it('Ohrmarke in zwei Teilen', () => {
+    expect(earTagParts('CH 1234.5678.9012')).toEqual({ head: '5678', tail: '9012' })
+    expect(earTagParts('CH 98765432')).toEqual({ head: '9876', tail: '5432' })
+    expect(earTagParts('')).toEqual({ head: '', tail: '' })
   })
 })

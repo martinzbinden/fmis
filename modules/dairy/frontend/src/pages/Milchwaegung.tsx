@@ -20,7 +20,7 @@ import { inTransaction } from '../db/transaction'
 import { notSupersededSql } from '../lib/journal'
 import { MILK_UNTIL_SQL } from '../lib/treatments'
 import NumberInput from '@fmis/core/NumberInput'
-import { activeLists, highlightMap, highlightSummary, loadMilkHistory, milkHistoryText, newAlerts, type MilkDay } from '../lib/milkHighlight'
+import { activeLists, earTagParts, highlightColors, highlightLegend, highlightMap, lastMilk, loadMilkHistory, newAlerts, type HighlightColor, type MilkDay } from '../lib/milkHighlight'
 import { loadWatchlists, type Watchlist } from '../lib/watchlists'
 import { errorText, notify, notifyError, notifySuccess } from '@fmis/core/toast'
 import { animalProvider, refreshHerdData } from '@fmis/core/animals'
@@ -244,9 +244,11 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
     () => highlightMap(shownBank?.slots ?? [], watch?.lists ?? [], watch?.entries ?? [], milking.highlightLists),
     [shownBank, watch, milking.highlightLists],
   )
-  const hlSummary = highlightSummary(shownBank?.slots ?? [], hlMap, activeHl)
-  const hlAnimalIds = useMemo(() => [...new Set((shownBank?.slots ?? []).filter((x) => hlMap.has(x.id) && x.animal_id).map((x) => x.animal_id!))].sort(), [shownBank, hlMap])
-  const { data: hlHistory } = useQuery((db) => loadMilkHistory(db, hlAnimalIds, shownBank ? (isoDate(shownBank.bank.session_date) ?? date) : date), [hlAnimalIds.join(','), date, shownBank?.bank.session_date])
+  const hlLegend = highlightLegend(shownBank?.slots ?? [], hlMap, activeHl)
+  const hlColors = useMemo(() => highlightColors(activeHl), [activeHl])
+  // letzte Wägung je Tier (Spalte «Letzte»): für alle Tiere der gezeigten Bank
+  const bankAnimalIds = useMemo(() => [...new Set((shownBank?.slots ?? []).filter((x) => x.animal_id).map((x) => x.animal_id!))].sort(), [shownBank])
+  const { data: milkHistory } = useQuery((db) => loadMilkHistory(db, bankAnimalIds, shownBank ? (isoDate(shownBank.bank.session_date) ?? date) : date), [bankAnimalIds.join(','), date, shownBank?.bank.session_date])
   // Sofortiger Hinweis: nur für Tiere, die in der offenen Bank neu dazukommen (einmal je Tier und Bank). Bänke, die beim
   // Öffnen der Seite schon gefüllt sind, gelten still als bekannt (die Tabelle zeigt sie ohnehin).
   const alertSeen = useRef<Set<string>>(new Set())
@@ -787,13 +789,21 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         </p>
       )}
       {!autoFetch && autoNote && <p className="text-xs text-gray-600">{autoNote}</p>}
-      {hlSummary && (
-        <p className={`rounded-lg border-2 px-3 py-2 text-base font-bold ${hlMap.size > 0 ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-gray-300 bg-gray-50 text-gray-700'}`} aria-live="polite">
-          ★ {hlSummary}
-        </p>
+      {hlLegend.length > 0 && (
+        <div className="space-y-1" aria-live="polite">
+          {hlLegend.map((l) => {
+            const c = hlColors.get(l.name)
+            return (
+              <p key={l.name} className={`rounded-lg border-2 px-3 py-1.5 text-base font-bold text-gray-900 ${l.places.length > 0 && c ? `${c.border} ${c.bg}` : 'border-gray-300 bg-gray-50 text-gray-700'}`}>
+                <span className={`mr-1 text-xl ${c?.text ?? ''}`}>★</span>
+                {l.name}: {l.places.length > 0 ? `Platz ${l.places.join(', ')}` : 'keine in dieser Staffel'}
+              </p>
+            )
+          })}
+        </div>
       )}
       {shownBank ? (
-        <BankTable key={shownBank.bank.id} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} history={hlHistory ?? undefined} />
+        <BankTable key={shownBank.bank.id} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} history={milkHistory ?? undefined} />
       ) : (
         <p className="text-center text-sm text-gray-500">
           {session?.active ? 'Warte auf die erste Lesung…' : 'Leser verbinden, Ohrmarken holen oder unten manuell aufnehmen.'}
@@ -1198,9 +1208,11 @@ function BankTable({
   onChanged,
   milking,
   highlight,
+  colors,
   history,
 }: {
   highlight: Map<string, string[]>
+  colors: Map<string, HighlightColor>
   history?: Map<string, MilkDay[]>
   bank: BankWithSlots
   terms: ReturnType<typeof speciesTerms>
@@ -1385,9 +1397,16 @@ function BankTable({
               {/* Umsortieren: ohne Milchmenge und Notiz, damit die Tabelle aufs Handy passt */}
               {editing && <th className="w-8 px-1 py-1" />}
               {editing && <th className="px-1 py-1">Gelesen</th>}
-              <th className="px-2 py-1">{editing ? 'Nr.' : 'Laufnr.'}</th>
+              <th className="px-2 py-1">{editing ? 'Nr.' : <span className="leading-tight">Platz<br />Laufnr.</span>}</th>
               {editing ? <th className="px-2 py-1">{terms.singular}</th> : <th className="px-1 py-1 text-center">TVD</th>}
-              {!editing && <th className="px-1 py-1 text-center">Tage</th>}
+              {!editing && (
+                <th className="px-1 py-1 text-center leading-tight">
+                  Letzte kg
+                  <br />
+                  Tage
+                </th>
+              )}
+              {!editing && <th className="w-6 px-0 py-1" aria-label="Merkliste" />}
               {!editing && (
                 <th className="px-1 py-0.5 text-right">
                   <span className="flex items-center justify-end gap-1">
@@ -1406,42 +1425,53 @@ function BankTable({
           <tbody>
             {!editing &&
               rows.map((s) => {
-                const tvd = shortEarTag(s.ear_tag ?? s.animal?.ear_tag ?? '').replace(/\D/g, '').slice(-4)
-                const dim = s.lastBirth ? Math.round((Date.parse(`${isoDate(bank.bank.session_date)}T00:00:00Z`) - Date.parse(`${s.lastBirth}T00:00:00Z`)) / 86_400_000) : null
+                const tag = earTagParts(shortEarTag(s.ear_tag ?? s.animal?.ear_tag ?? ''))
+                const tvd = tag.tail
+                const sessionDate = isoDate(bank.bank.session_date) ?? ''
+                const dim = s.lastBirth ? Math.round((Date.parse(`${sessionDate}T00:00:00Z`) - Date.parse(`${s.lastBirth}T00:00:00Z`)) / 86_400_000) : null
                 const done = s.milk_kg != null && Number(s.milk_kg) > 0
                 const hl = highlight.get(s.id)
-                const past = hl && s.animal_id ? milkHistoryText(history?.get(s.animal_id) ?? [], isoDate(bank.bank.session_date) ?? '') : null
+                const last = s.animal_id ? lastMilk(history?.get(s.animal_id) ?? [], sessionDate) : null
                 return (
                   <Fragment key={s.id}>
-                    <tr className={`border-b ${hl ? 'border-l-8 border-l-amber-500 bg-amber-100' : done ? 'bg-green-50/60' : ''}`}>
+                    <tr className={`border-b ${done ? 'bg-green-50/60' : ''}`}>
                       <td className="px-1.5 py-0.5 align-middle">
+                        <div className="text-[11px] leading-tight text-gray-500">{s.position}.</div>
                         <div className="flex items-baseline gap-1">
-                          <span className="text-2xl font-bold leading-none text-gray-900">{s.animal?.lauf_nr ?? '–'}</span>
-                          {s.withdrawalUntil && s.withdrawalUntil >= (isoDate(bank.bank.session_date) ?? '') && (
+                          <span className="text-2xl font-bold leading-none text-gray-900" title={s.animal?.name ?? undefined}>
+                            {s.animal?.lauf_nr ?? (s.animal ? '–' : <span className="text-base text-amber-700">unbekannt</span>)}
+                          </span>
+                          {s.withdrawalUntil && s.withdrawalUntil >= sessionDate && (
                             <span className="text-sm font-bold text-red-700" title={`Milch-Absetzfrist bis ${fmtDate(s.withdrawalUntil)}`} aria-label={`Absetzfrist bis ${fmtDate(s.withdrawalUntil)}`}>
                               ⚠
                             </span>
                           )}
                           {s.notes && <span className="text-xs text-brand-700" title={`Notiz: ${s.notes}`}>✎</span>}
                         </div>
-                        <div className="max-w-[6rem] truncate text-[11px] leading-tight text-gray-500">
-                          {s.position}. {s.animal?.name ?? (s.animal ? '' : <span className="text-amber-700">unbekannt</span>)}
-                        </div>
                       </td>
-                      <td className="px-1 py-0.5 text-center align-middle text-xl font-semibold tabular-nums text-gray-800">{tvd || '–'}</td>
-                      <td className="px-1 py-0.5 text-center align-middle text-base tabular-nums text-gray-700">{dim != null && dim >= 0 ? dim : '–'}</td>
+                      <td className="px-1 py-0.5 text-center align-middle tabular-nums">
+                        <div className="text-[11px] leading-tight text-gray-500">{tag.head || '\u00a0'}</div>
+                        <div className="text-xl font-semibold leading-none text-gray-800">{tvd || '–'}</div>
+                      </td>
+                      <td className="px-1 py-0.5 text-center align-middle tabular-nums" title={last ? `letzte Wägung ${fmtDate(last.date)}` : 'keine frühere Wägung'}>
+                        <div className="text-base font-medium leading-tight text-gray-800">{last ? (Math.round(last.kg * 10) / 10).toFixed(1) : '–'}</div>
+                        <div className="text-xs leading-tight text-gray-500">{dim != null && dim >= 0 ? dim : '–'}</div>
+                      </td>
+                      <td className="px-0 py-0.5 text-center align-middle" aria-label={hl ? hl.join(' / ') : undefined} title={hl ? hl.join(' / ') : undefined}>
+                        {hl && (
+                          <span className="flex flex-col items-center text-xl leading-none">
+                            {hl.map((name) => (
+                              <span key={name} className={colors.get(name)?.text ?? 'text-amber-500'}>
+                                ★
+                              </span>
+                            ))}
+                          </span>
+                        )}
+                      </td>
                       <td className="px-1 py-0.5 align-middle">
                         <MilkStepper value={s.milk_kg} disabled={!canWrite} onSave={(kg) => void saveMilk(s, kg)} label={s.animal?.lauf_nr ?? tvd} step={milking.step} holdStep={milking.holdStep} />
                       </td>
                     </tr>
-                    {hl && (
-                      <tr className="border-b border-l-8 border-l-amber-500 bg-amber-100">
-                        <td colSpan={4} className="px-2 pb-1.5 text-sm font-bold text-amber-900">
-                          ★ {hl.join(' / ')}
-                          <span className="ml-2 font-medium text-gray-800">{past ?? 'keine frühere Wägung'}</span>
-                        </td>
-                      </tr>
-                    )}
                     {noteFor === s.id && (
                       <tr className="border-b bg-gray-50">
                         <td colSpan={5} className="px-2 py-2">
