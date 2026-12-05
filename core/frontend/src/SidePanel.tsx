@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import AppIcon from './AppIcon'
 import { useLocation } from 'react-router-dom'
 import { closePanel, currentPanel, escapePanel, openPanel, panelNavigated, useOpenPanel, type PanelKey } from './headerPanel'
 
@@ -25,6 +26,7 @@ const scrollMemory = new Map<PanelKey, number>()
 export default function SidePanel({
   panel,
   title,
+  icon,
   children,
   actions,
   wide = false,
@@ -33,6 +35,8 @@ export default function SidePanel({
 }: {
   panel: PanelKey
   title: string
+  /** Symbol (AppIcon-Name) vor dem Titel */
+  icon?: string
   children: ReactNode
   /** Knöpfe im Kopf des Fensters, links vom ✕ */
   actions?: ReactNode
@@ -127,8 +131,9 @@ export default function SidePanel({
         className={`relative flex h-full w-full flex-col bg-gray-50 shadow-2xl outline-none sm:border-l ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
       >
         <div className="flex items-center justify-between gap-2 border-b bg-white px-4 py-1.5">
-          <h2 id={titleId} className="min-w-0 truncate text-lg font-bold text-gray-800">
-            {title}
+          <h2 id={titleId} className="flex min-w-0 items-center gap-2 text-lg font-bold text-gray-800">
+            {icon && <AppIcon icon={icon} size={28} />}
+            <span className="min-w-0 truncate">{title}</span>
           </h2>
           <span className="flex shrink-0 items-center gap-1">
             {actions}

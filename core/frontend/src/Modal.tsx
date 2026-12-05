@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import AppIcon from './AppIcon'
 
 // Gemeinsamer Dialog aller Module (vorher je Modul eine Kopie).
 //
@@ -15,12 +16,15 @@ const FOCUSABLE =
 
 export default function Modal({
   title,
+  icon,
   onClose,
   onSubmit,
   dirty,
   children,
 }: {
   title: string
+  /** Symbol (AppIcon-Name) vor dem Titel, dasselbe wie am Menüpunkt */
+  icon?: string
   onClose: () => void
   /** Ctrl/Cmd+Enter — normalerweise «Speichern» */
   onSubmit?: () => void
@@ -106,7 +110,8 @@ export default function Modal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-lg font-bold text-gray-800">
+          <h2 id={titleId} className="flex items-center gap-2 text-lg font-bold text-gray-800">
+            {icon && <AppIcon icon={icon} size={28} />}
             {title}
           </h2>
           <button

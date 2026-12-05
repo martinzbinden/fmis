@@ -28,6 +28,7 @@ const ICONS: Record<string, { theme: IconTheme; parts: Part[] }> = {
   // App und Navigation
   home: { theme: 'app', parts: [['m', 'M4 11 12 4l8 7v9H4z'], ['a', 'M10 20v-5h4v5']] },
   mehr: { theme: 'app', parts: [['m', 'M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6z'], ['a', 'M13.5 13.5h6v6h-6z']] },
+  verlauf: { theme: 'app', parts: [['m', 'M4.5 12a7.5 7.5 0 1 0 2.2-5.3'], ['l', 'M4 4.5v4h4M12 8v4.5l3 2']] },
   suche: { theme: 'app', parts: [['m', c(10.5, 10.5, 6)], ['l', 'm15 15 5 5']] },
   sperre: { theme: 'app', parts: [['m', 'M5.5 10.5h13v10h-13zM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5'], ['l', 'M12 14.5v2.5']] },
   leser: { theme: 'app', parts: [['m', 'M4 9h8v12H4z'], ['l', 'M15 9.5a3.5 3.5 0 0 1 0 5M17.8 7a7.5 7.5 0 0 1 0 10']] },

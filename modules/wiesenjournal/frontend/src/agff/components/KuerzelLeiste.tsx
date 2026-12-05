@@ -289,14 +289,14 @@ export function RueckgaengigToast({ text, onRueckgaengig, onWeg }: { text: strin
       ref={box}
       role="status"
       data-testid="toast"
-      className="fixed inset-x-3 bottom-20 z-[1700] mx-auto flex max-w-md items-center gap-2 rounded-xl bg-gray-900 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-xl sm:bottom-6"
+      className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] z-[1700] flex h-10 items-center gap-0.5 border-t border-gray-700 bg-black pl-3 pr-0.5 text-sm text-white lg:bottom-0 lg:left-52"
     >
       <span className="min-w-0 flex-1 truncate">✓ {text}</span>
-      <button type="button" className="min-h-11 shrink-0 rounded-lg px-3 font-semibold text-brand-200 underline hover:bg-white/10" onClick={onRueckgaengig}>
-        Rückgängig
+      <button type="button" className="flex h-10 shrink-0 items-center rounded px-2 font-semibold underline active:bg-white/20" onClick={onRueckgaengig}>
+        ↶ Rückgängig
       </button>
-      <button type="button" aria-label="Hinweis schliessen" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-lg text-gray-300 hover:bg-white/10" onClick={onWeg}>
-        ×
+      <button type="button" aria-label="Hinweis schliessen" className="flex h-10 w-10 shrink-0 items-center justify-center rounded text-lg text-gray-300 active:bg-white/20" onClick={onWeg}>
+        ✕
       </button>
     </div>
   )

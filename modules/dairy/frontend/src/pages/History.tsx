@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import PageTitle from '@fmis/core/PageTitle'
 import HistoryUndoButton from '@fmis/core/HistoryUndoButton'
 import { TABLE_LABELS } from '@fmis/core/undo'
 import { SessionUndoList } from '@fmis/core/UndoBar'
@@ -111,7 +112,7 @@ export default function History({ moduleKey }: { moduleKey: string }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">Verlauf</h1>
+      <PageTitle icon="verlauf">Verlauf</PageTitle>
       <SessionUndoList source={moduleKey} title="In dieser Sitzung" />
 
       <div className="flex gap-2">

@@ -1,15 +1,23 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import AppIcon from './AppIcon'
 import Modal from './Modal'
 import { describeRejected } from './outbox'
 import { syncModuleNow } from './sync'
 import { notifyError, notifySuccess, errorText } from './toast'
 import { describeStep, markNotUndone, redoStep, undoStep, useUndoSteps, type UndoStep } from './undo'
+import { BAR_HIDDEN, barVisible, nextBarState, stepKey } from './undoBarState'
 import { stepDetails, type UndoRowView } from './undoDetails'
 
-/** Wie lange die Leiste nach dem Speichern sichtbar bleibt (mit Handschuhen
- * im Stall braucht man mehr als ein paar Sekunden). */
-const SHOW_MS = 30_000
+/** Sicherheitsgrenze: eine vergessene Leiste verschwindet nach so langer Zeit doch (Regel steht in undoBarState.ts). */
+const SAFETY_MS = 15 * 60_000
+
+const OPEN_EVENT = 'fmis-open-undo-list'
+
+/** Öffnet die Liste der Schritte dieser Sitzung (Profilmenü → Verlauf, wenn das Modul keinen Verlauf-Dialog hat). */
+export function openSessionUndoList(): void {
+  window.dispatchEvent(new Event(OPEN_EVENT))
+}
 
 function timeOf(ms: number): string {
   return new Date(ms).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })
@@ -43,67 +51,75 @@ async function runRedo(step: UndoStep): Promise<void> {
   }
 }
 
-/** Leiste über dem Menü: nach jedem Speichern kurz «Rückgängig», dazu die Liste
- * aller Schritte dieser Sitzung (core/undo.ts). */
-export default function UndoBar() {
+/** Schmale schwarze Leiste über dem Menü: nach einer Änderung «Gespeichert – … ↶ Rückgängig · Verlauf». Bleibt, bis man
+ * die Seite wechselt oder ✕ tippt (undoBarState.ts). Die Schritte dieser Sitzung stehen danach im Verlauf (Profilmenü). */
+export default function UndoBar({ moduleKey, onHistory }: { moduleKey?: string; /** Verlauf des Moduls öffnen (Seitenfenster); fehlt es, öffnet «Verlauf» die Liste der Sitzung in einem Dialog */ onHistory?: () => void }) {
   const steps = useUndoSteps()
-  const latest = [...steps].reverse().find((s) => !s.undone)
-  const [visibleFor, setVisibleFor] = useState<string | null>(null)
-  // offen: Liste; expand = dieser Schritt gleich aufgeklappt («Details» in der Leiste)
-  const [listOpen, setListOpen] = useState<{ expand?: number } | null>(null)
+  const last = steps[steps.length - 1]
+  const lastKey = last ? stepKey(last) : null
+  const { pathname } = useLocation()
+  const [bar, dispatch] = useReducer(nextBarState, BAR_HIDDEN)
+  const [listOpen, setListOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  // neu anzeigen, wenn ein Schritt dazukommt oder wächst
-  const latestKey = latest ? `${latest.id}:${latest.changes.length}` : null
-
+  // schon vorhandene Schritte (Wechsel des Moduls baut das Layout neu auf) zeigen die Leiste nicht
+  const seen = useRef(lastKey)
   useEffect(() => {
-    if (!latestKey) return
-    setVisibleFor(latestKey)
-    const t = setTimeout(() => setVisibleFor((v) => (v === latestKey ? null : v)), SHOW_MS)
+    if (lastKey === seen.current) return
+    seen.current = lastKey
+    if (lastKey && last && !last.undone) dispatch({ type: 'change', key: lastKey, path: pathname, now: Date.now() })
+    // nur wenn ein Schritt dazukommt oder wächst
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastKey])
+  useEffect(() => {
+    dispatch({ type: 'navigate', path: pathname, now: Date.now() })
+  }, [pathname])
+  useEffect(() => {
+    if (!bar.key) return
+    const t = setTimeout(() => dispatch({ type: 'close' }), SAFETY_MS)
     return () => clearTimeout(t)
-  }, [latestKey])
+  }, [bar.key, bar.at])
+  useEffect(() => {
+    const open = () => setListOpen(true)
+    window.addEventListener(OPEN_EVENT, open)
+    return () => window.removeEventListener(OPEN_EVENT, open)
+  }, [])
 
-  const open = steps.filter((s) => !s.undone)
-  const show = latest && visibleFor === latestKey
+  const show = barVisible(bar, last)
+  const toHistory = () => {
+    if (onHistory && last && (!moduleKey || last.source === moduleKey)) onHistory()
+    else setListOpen(true)
+  }
+  const btn = 'flex h-10 shrink-0 items-center gap-1 rounded px-2 text-sm active:bg-white/20'
 
   return (
     <>
-      {!show && open.length > 0 && (
-        // dezent, solange es in dieser Sitzung etwas zurückzunehmen gibt
-        <div className="pointer-events-none flex justify-end px-2 pb-1">
+      {show && last && (
+        <div className="flex h-10 items-center gap-0.5 border-t border-gray-700 bg-black pl-3 pr-0.5 text-sm text-white" role="status">
+          <span className="min-w-0 flex-1 truncate">✓ {describeStep(last)}</span>
           <button
             type="button"
-            onClick={() => setListOpen({})}
-            className="pointer-events-auto min-h-11 rounded-full border border-gray-400 bg-white/95 px-4 text-sm font-medium text-gray-900 shadow"
-            aria-label={`Rückgängig: ${open.length} Schritte in dieser Sitzung`}
+            disabled={busy}
+            onClick={() => {
+              setBusy(true)
+              void runUndo(last).finally(() => setBusy(false))
+            }}
+            className={`${btn} font-semibold underline disabled:opacity-50`}
           >
-            ↶ Rückgängig ({open.length})
+            ↶ Rückgängig
+          </button>
+          {/* am Handy nur das Icon: der Text der Änderung braucht den Platz */}
+          <button type="button" onClick={toHistory} className={btn} aria-label="Verlauf" title="Verlauf: alle Schritte dieser Sitzung">
+            <AppIcon icon="verlauf" size={20} />
+            <span className="hidden sm:inline">Verlauf</span>
+          </button>
+          <button type="button" onClick={() => dispatch({ type: 'close' })} className={`${btn} w-10 justify-center px-0 text-lg text-gray-300`} aria-label="Leiste schliessen">
+            ✕
           </button>
         </div>
       )}
-      {show && (
-        <div className="border-t border-gray-700 bg-gray-900 px-3 py-1.5 text-sm text-white" role="status">
-          <div className="mx-auto flex max-w-lg items-center gap-2">
-            <span className="min-w-0 flex-1 truncate">✓ {describeStep(latest)}</span>
-            <button type="button" onClick={() => setListOpen({ expand: latest.id })} className="min-h-11 shrink-0 px-2 text-xs text-gray-200 underline">
-              {open.length > 1 ? `alle ${open.length}` : 'Details'}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true)
-                void runUndo(latest).finally(() => setBusy(false))
-              }}
-              className="min-h-11 shrink-0 rounded-lg bg-white px-3 font-semibold text-gray-900 disabled:opacity-50"
-            >
-              ↶ Rückgängig
-            </button>
-          </div>
-        </div>
-      )}
       {listOpen && (
-        <Modal title="Rückgängig (diese Sitzung)" onClose={() => setListOpen(null)}>
-          <SessionUndoList expandId={listOpen.expand} onNavigate={() => setListOpen(null)} />
+        <Modal title="Verlauf (diese Sitzung)" icon="verlauf" onClose={() => setListOpen(false)}>
+          <SessionUndoList expandId={last?.id} onNavigate={() => setListOpen(false)} />
         </Modal>
       )}
     </>
@@ -262,7 +278,7 @@ export function SessionUndoList({ source, title, expandId, onNavigate }: { sourc
           </li>
         ))}
       </ul>
-      <p className="text-xs text-gray-600">Nach dem Neuladen der App ist diese Liste leer. Ein zurückgenommener Schritt lässt sich bis dahin mit «Wiederholen» wieder anwenden. Ältere Änderungen kann ein Admin im Verlauf (📜) zurücknehmen.</p>
+      <p className="text-xs text-gray-600">Nach dem Neuladen der App ist diese Liste leer. Ein zurückgenommener Schritt lässt sich bis dahin mit «Wiederholen» wieder anwenden. Ältere Änderungen kann ein Admin im Verlauf zurücknehmen.</p>
     </div>
   )
 }

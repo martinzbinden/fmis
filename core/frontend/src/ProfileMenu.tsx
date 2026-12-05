@@ -12,6 +12,11 @@ import { useViewAs } from './viewAs'
 import { useEffect, useState } from 'react'
 import { addMyLink, refreshMyLinks, removeMyLink, useMyLinks } from './myLinks'
 import { setStallMode, useStallMode } from './stallMode'
+import AppIcon from './AppIcon'
+import SettingsEditor from './SettingsEditor'
+import { openSessionUndoList } from './UndoBar'
+import { useUndoSteps } from './undo'
+import { AWAKE_OPTIONS, setAwakeSetting, useAwakeSetting } from './wakeLock'
 
 /** Anfangsbuchstabe der E-Mail im runden Symbol (ohne Namen im Konto) */
 function initial(email: string | undefined): string {
@@ -20,10 +25,12 @@ function initial(email: string | undefined): string {
 
 /** 👤 in der Kopfzeile: nur ein Menü (öffnet selbst nichts) mit Profil und Abmelden, dazu die Einstellungen der offenen
  * Seite und die Verwaltung (früher Zahnrad der Kopfzeile, AdminMenu.tsx). */
-export default function ProfileMenu({ onLoggedOut, onHistory }: { onLoggedOut: () => void; /** Verlauf des Moduls öffnen (am Handy und im Stallmodus steht 📜 hier statt in der Kopfzeile) */ onHistory?: () => void }) {
+export default function ProfileMenu({ onLoggedOut, onHistory }: { onLoggedOut: () => void; /** Verlauf des Moduls öffnen (Seitenfenster) */ onHistory?: () => void }) {
   const user = useAuthUser()
   const stall = useStallMode()
   const unread = useNotifications()?.unread ?? 0
+  const undoCount = useUndoSteps().length
+  const historyEntry = onHistory ?? (undoCount > 0 ? openSessionUndoList : undefined)
   return (
     <HeaderMenu
       panel="profilmenue"
@@ -54,12 +61,11 @@ export default function ProfileMenu({ onLoggedOut, onHistory }: { onLoggedOut: (
               <span aria-hidden>🔔</span> Benachrichtigungen{unread > 0 ? ` (${unread})` : ''}
             </MenuItem>
           )}
-          {onHistory && (
-            <div className={stall ? '' : 'sm:hidden'}>
-              <MenuItem onSelect={() => (close(), onHistory())}>
-                <span aria-hidden>📜</span> Verlauf
-              </MenuItem>
-            </div>
+          {historyEntry && (
+            // immer auffindbar (auch wenn die Rückgängig-Leiste weg ist); ohne Verlauf im Modul: Schritte dieser Sitzung
+            <MenuItem onSelect={() => (close(), historyEntry())}>
+              <AppIcon icon="verlauf" size={22} /> Verlauf
+            </MenuItem>
           )}
           <MenuItem onSelect={() => (close(), openPanel('profil'))}>
             <span aria-hidden>👤</span> Profil
@@ -150,6 +156,8 @@ export function ProfilePanel() {
             <p className="text-sm text-gray-600">Nur mit Verbindung zum Server.</p>
           )}
 
+          <AwakeSettings />
+
           <MyLinksEditor />
 
           <h3 className={h}>Rechte{view ? ' (in dieser Ansicht)' : ''}</h3>
@@ -229,6 +237,34 @@ function MyLinksEditor() {
           Link hinzufügen
         </button>
       </form>
+    </>
+  )
+}
+
+/** «Bildschirm an lassen» im Profil (je Person, auf diesem Gerät): erst Stift, dann wählen, ✕/✓ (SettingsEditor). */
+function AwakeSettings() {
+  const value = useAwakeSetting()
+  const label = AWAKE_OPTIONS.find((o) => o.value === value)?.label ?? value
+  return (
+    <>
+      <h3 className="mb-1 mt-4 text-sm font-bold text-gray-800">Bildschirm</h3>
+      <SettingsEditor value={value} onSave={setAwakeSetting} label="Bildschirm an lassen" title={<span>Bildschirm an lassen: <strong className="text-gray-900">{label}</strong></span>}>
+        {({ value: v, set, editing }) =>
+          editing ? (
+            <fieldset className="mt-2 space-y-1">
+              <legend className="sr-only">Bildschirm an lassen</legend>
+              {AWAKE_OPTIONS.map((o) => (
+                <label key={o.value} className="flex min-h-11 items-center gap-2 rounded-lg bg-white px-3 text-sm text-gray-900">
+                  <input type="radio" name="awake" checked={v === o.value} onChange={() => set(o.value)} />
+                  {o.label}
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <p className="mt-1 text-xs text-gray-600">Nach der gewählten Zeit ohne Bedienung gilt wieder die Zeit des Telefons. Gilt nur für dich auf diesem Gerät.</p>
+          )
+        }
+      </SettingsEditor>
     </>
   )
 }
