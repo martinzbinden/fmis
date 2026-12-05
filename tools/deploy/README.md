@@ -5,7 +5,7 @@ Zwei Instanzen auf dem Server (192.168.0.73):
 | | Verzeichnis | Adresse | Compose-Projekt | Code |
 |---|---|---|---|---|
 | Prod | `/opt/stacks/fmis` | fmis.riedackerhof.ch | `fmis-app` | nur freigegebene Commits |
-| Test | `/opt/stacks/fmis-dev` | dev-fmis.riedackerhof.ch | `fmis-dev` | folgt `main` automatisch |
+| Test | `/opt/stacks/fmis-dev` | fmis.dev.riedackerhof.ch (alter Name dev-fmis.riedackerhof.ch gilt weiter) | `fmis-dev` | folgt `main` automatisch |
 
 ## Ablauf
 
@@ -14,7 +14,7 @@ Zwei Instanzen auf dem Server (192.168.0.73):
    Prod-Datenbank abziehen und in die Testumgebung einspielen, Code ziehen, neu bauen,
    Gesundheitsprüfung. Die Geräte auf dev-fmis verwerfen beim nächsten Öffnen ihre lokale
    Kopie (neuer Datenstand, `core/frontend/src/instance.ts`).
-3. Prüfen auf dev-fmis.riedackerhof.ch (gelbes Band «Testumgebung»).
+3. Prüfen auf fmis.dev.riedackerhof.ch (gelbes Band «Testumgebung»).
 4. Ein Admin gibt frei: Verwaltung → 🚀 Freigabe → Knopf gedrückt halten. Die Anfrage landet
    im Briefkasten `/opt/stacks/fmis-dev/freigabe/`.
 5. Prod holt sie innerhalb einer Minute ab (cron, `fmis-deploy.sh freigabe`): Sicherung nach
@@ -59,8 +59,9 @@ Die Testumgebung enthält echte Betriebs- und Personendaten. Darum:
     COMPOSE_PROJECT_NAME=fmis-dev
     COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.dev.yml
     ROUTER=fmis-dev
-    DOMAIN=dev-fmis.riedackerhof.ch
-    PUBLIC_URL=https://dev-fmis.riedackerhof.ch
+    DOMAIN=fmis.dev.riedackerhof.ch
+    PUBLIC_URL=https://fmis.dev.riedackerhof.ch
+    DOMAIN_ALIAS=dev-fmis.riedackerhof.ch              # alter Name, antwortet weiter
     TRAEFIK_APP_MIDDLEWARES=authelia-chain@file
     MAIL_ALLOWLIST=testuser1@riedackerhof.ch,testuser2@riedackerhof.ch
     JWT_SECRET=<neu>
@@ -79,7 +80,12 @@ Ausserhalb dieses Repos (eingerichtet 2026-11-15, Details in `/opt/gateway/docs/
   Produktion, die API-Pfade laufen ohne Authelia, und die Bremse für den Mail-Link (`rl-fmis-auth`
   in `/opt/gateway/traefik-dynamic/sicherheit.yml`) gilt nur für `fmis.`. Vor einem öffentlichen
   CNAME `dev-fmis` → `523.riedackerhof.ch` zuerst diese Bremse für `dev-fmis.` ergänzen.
-- **Zertifikat:** Das Wildcard-Zertifikat `*.riedackerhof.ch` deckt den Namen ab.
+- **Zertifikat:** Das Wildcard-Zertifikat `*.riedackerhof.ch` deckt `dev-fmis.` ab.
+- **Name in der dev-Zone (seit 2026-12-05):** `fmis.dev.riedackerhof.ch` ist der Hauptname (`DOMAIN`,
+  `PUBLIC_URL`), `dev-fmis.` bleibt als `DOMAIN_ALIAS`. Für `*.dev.riedackerhof.ch` stehen am Gateway
+  schon Zertifikat, Pi-hole-Eintrag, Authelia-Regel (`two_factor`, `admin-it`) und die Schleuse, die
+  jeden Namen der Zone von ausserhalb des Heimnetzes sperrt (`/opt/gateway/docs/dev-umgebung-gateway.md`).
+  Nach der Anmeldung im Portal und über den Mail-Link landet man immer auf dem Hauptnamen.
 
 Dann `fmis-deploy.sh dev --immer` und die zwei cron-Zeilen aus dem Kopf von `fmis-deploy.sh`.
 

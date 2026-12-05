@@ -82,8 +82,12 @@ services:
       # Unterpfad (sync/, reader/, reports/) muss hier explizit stehen. Nur
       # PathPrefix, kein Regex: der Server läuft Traefik v2, lokal v3, und
       # die Regex-Syntax ist zwischen beiden inkompatibel.
+      # DOMAIN_ALIAS: zweiter Name derselben Instanz (z.B. alter Name der
+      # Testumgebung). Ohne Angabe = DOMAIN, die Regel nennt dann zweimal
+      # denselben Namen. Links aus dem Backend (Login-Mail, Rückweg aus dem
+      # Portal) zeigen immer auf PUBLIC_URL.
       - >-
-        traefik.http.routers.${ROUTER:-fmis}-api.rule=Host(`${DOMAIN:-fmis.riedackerhof.ch}`) &&
+        traefik.http.routers.${ROUTER:-fmis}-api.rule=(Host(`${DOMAIN:-fmis.riedackerhof.ch}`) || Host(`${DOMAIN_ALIAS:-${DOMAIN:-fmis.riedackerhof.ch}}`)) &&
         (PathPrefix(`/auth`) || PathPrefix(`/core`) || PathPrefix(`/admin`) ||
         PathPrefix(`/livestock/sync`) || PathPrefix(`/livestock/reader`) ||
         PathPrefix(`/dairy/sync`) || PathPrefix(`/dairy/reader`) || PathPrefix(`/dairy/photos`) ||
@@ -104,7 +108,7 @@ services:
       # — und mit höherer Priorität als dessen 10, sonst gewinnt der und der
       # Schutz fiele lautlos weg. Path (exakt), nicht PathPrefix.
       - >-
-        traefik.http.routers.${ROUTER:-fmis}-sso.rule=Host(`${DOMAIN:-fmis.riedackerhof.ch}`) &&
+        traefik.http.routers.${ROUTER:-fmis}-sso.rule=(Host(`${DOMAIN:-fmis.riedackerhof.ch}`) || Host(`${DOMAIN_ALIAS:-${DOMAIN:-fmis.riedackerhof.ch}}`)) &&
         (Path(`/auth/sso`) || Path(`/auth/portal`))
       - traefik.http.routers.${ROUTER:-fmis}-sso.middlewares=${TRAEFIK_MIDDLEWARES:-authelia-chain@file}
       - traefik.http.routers.${ROUTER:-fmis}-sso.entrypoints=${TRAEFIK_ENTRYPOINT:-web}
@@ -131,7 +135,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NETWORK:-web-netzwerk}
-      - traefik.http.routers.${ROUTER:-fmis}-app.rule=Host(`${DOMAIN:-fmis.riedackerhof.ch}`)
+      - traefik.http.routers.${ROUTER:-fmis}-app.rule=(Host(`${DOMAIN:-fmis.riedackerhof.ch}`) || Host(`${DOMAIN_ALIAS:-${DOMAIN:-fmis.riedackerhof.ch}}`))
       # Die Oberflaeche (HTML, JS, pglite-Dateien, sw.js) laeuft seit
       # 2026-10-08 OHNE ForwardAuth: sie enthaelt keine Daten, und hinter
       # Authelia scheiterte die installierte PWA nach Ablauf der
