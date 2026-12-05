@@ -22,6 +22,11 @@ import { MILK_UNTIL_SQL } from '../lib/treatments'
 import NumberInput from '@fmis/core/NumberInput'
 import { activeLists, earTagParts, highlightColors, highlightLegend, highlightMap, lastMilk, loadMilkHistory, newAlerts, type HighlightColor, type MilkDay } from '../lib/milkHighlight'
 import { loadWatchlists, type Watchlist } from '../lib/watchlists'
+import { quality, readerStatus, type SessionState } from '../lib/milkReader'
+import { daySummary, daySummaryText, deleteMilkDay } from '../lib/milkDayDelete'
+import MilkTip from '../components/MilkTip'
+import HoldButton from '../components/HoldButton'
+import { openPanel } from '@fmis/core/headerPanel'
 import { errorText, notify, notifyError, notifySuccess } from '@fmis/core/toast'
 import { animalProvider, refreshHerdData } from '@fmis/core/animals'
 import { loadHerdData, memberAt, moveAnimals, type HerdData } from '@fmis/tiere/lib/herds'
@@ -30,41 +35,6 @@ import { loadHerdData, memberAt, moveAnimals, type HerdData } from '@fmis/tiere/
 const MANUAL_EXTRA = 2
 /** Abruf neuer Lesungen vom Gerät, solange die offene Bank freie Plätze hat (ohne Live-Verbindung). */
 const AUTO_FETCH_MS = 10_000
-
-interface SessionState {
-  active: boolean
-  session_date: string | null
-  capacity: number
-  current_bank_id: string | null
-  bank_number: number
-  reads: number
-  last_read_at: string | null
-  last_error: string | null
-  started_by: string | null
-  handshake: string | null
-  last_ignored: string | null
-  host: string | null
-  port: number | null
-  connected_since: string | null
-  pings: number
-  pongs: number
-  last_pong_at: string | null
-  rtt_ms: number | null
-  noise_bytes: number
-  frames: number
-}
-
-/** Verbindungsqualität aus Keep-alive-Antworten: Alter der letzten Antwort und Umlaufzeit.
- * (Eine Funksignalstärke liefert das Protokoll nicht.) */
-function quality(s: SessionState, now: number): { label: string; color: string } {
-  if (!s.active || !s.handshake) return { label: '–', color: 'text-gray-500' }
-  if (s.pings === 0) return { label: 'noch kein Keep-alive', color: 'text-gray-500' }
-  const age = s.last_pong_at ? (now - new Date(s.last_pong_at).getTime()) / 1000 : Infinity
-  if (age > 65) return { label: `keine Antwort seit ${Number.isFinite(age) ? Math.round(age) + ' s' : 'Beginn'}`, color: 'text-red-600' }
-  if ((s.rtt_ms ?? 0) > 1500) return { label: `träge (${Math.round(s.rtt_ms!)} ms)`, color: 'text-amber-600' }
-  if ((s.rtt_ms ?? 0) > 300) return { label: `mässig (${Math.round(s.rtt_ms!)} ms)`, color: 'text-amber-600' }
-  return { label: `gut (${s.rtt_ms != null ? Math.round(s.rtt_ms) + ' ms' : 'ok'})`, color: 'text-green-600' }
-}
 
 interface ReaderEvent {
   seq: number
@@ -287,6 +257,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   // ganzer Tag abgeschlossen: es gibt Bänke, aber keine offene mehr
   const dayClosed = banks.length > 0 && !openBank
   const [confirmClose, setConfirmClose] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const daySlots = banks.flatMap((b) => b.slots.map((sl) => ({ bank: b.bank.bank_number, slot: sl })))
   const dayWeighed = daySlots.filter((x) => x.slot.milk_kg != null && Number(x.slot.milk_kg) > 0)
   const dayMissing = daySlots.filter((x) => !(x.slot.milk_kg != null && Number(x.slot.milk_kg) > 0))
@@ -405,6 +376,18 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const reopenDay = () =>
     run(async () => {
       if (latestBank) await upsertRow(pg, 'milking_banks', { ...latestBank.bank, closed_at: null })
+      setPickedBankId(null)
+      refresh()
+      await syncClient.syncNow()
+    })
+
+  /** Ganze Wägung des Tages löschen (weich, ein «Rückgängig»-Schritt). Eine laufende Leser-Sitzung dieses Tages wird vorher getrennt. */
+  const deleteDay = () =>
+    run(async () => {
+      if (session?.active) setSession(await api<SessionState>(`/${moduleKey}/reader/session/stop`, 'POST'))
+      await deleteMilkDay(pg, `Milchwägung vom ${fmtDate(date)} gelöscht`, banks)
+      setConfirmDelete(false)
+      setConfirmClose(false)
       setPickedBankId(null)
       refresh()
       await syncClient.syncNow()
@@ -568,6 +551,15 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       delete document.body.dataset.autohideHeader
     }
   }, [])
+  // Sanftes Einrasten (nur Annäherung, nie zwingend): Seitenanfang und Block «12 Plätze + Bänke» sind Rastpunkte
+  useEffect(() => {
+    const el = document.documentElement
+    const before = el.style.scrollSnapType
+    el.style.scrollSnapType = 'y proximity'
+    return () => {
+      el.style.scrollSnapType = before
+    }
+  }, [])
   // Beim Öffnen gleich zur Bank: Datum, Leser und Anleitung stehen darüber (hinaufscrollen)
   useEffect(() => {
     if (scrolledToBank.current || !data || readerEnabled === null) return
@@ -575,11 +567,13 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
     requestAnimationFrame(() => bankRef.current?.scrollIntoView({ block: 'start' }))
   }, [data, readerEnabled])
 
+  const rs = readerStatus(session, now)
+
   if (readerEnabled === null) return <div className="p-4 text-center text-gray-500">Lädt…</div>
 
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-3 pb-6">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex snap-start flex-wrap items-center gap-2">
         <h1 className="text-xl font-bold text-gray-800">Milchwägung</h1>
         <button type="button" onClick={() => setShowGuide(true)} aria-label="Anleitung" title="Anleitung Schritt für Schritt" className="grid h-11 w-11 place-items-center rounded-full border-2 border-gray-300 bg-white text-lg font-bold text-brand-700">
           ⓘ
@@ -626,33 +620,52 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
           </ul>
         </details>
       )}
+      <button type="button" onClick={() => openPanel('einstellungen')} className="-mt-1 flex min-h-11 items-center gap-1 px-1 text-sm font-medium text-brand-700 underline underline-offset-2">
+        <span aria-hidden className="text-amber-500">★</span>
+        Hervorheben
+        <span className="font-normal text-gray-600 no-underline">{activeHl.length > 0 ? `(${activeHl.length} Liste${activeHl.length === 1 ? '' : 'n'} gewählt)` : '(aus)'}</span>
+      </button>
       {showGuide && <MilkingGuide plural={terms.plural} onClose={() => setShowGuide(false)} />}
 
-      {/* Leser-Sitzung */}
-      <div className="rounded-lg bg-white p-3 shadow-sm">
+      {/* Legende der sichtbaren Hervorhebungen: je Liste eine kleine Zeile, über dem Leser */}
+      {hlLegend.length > 0 && (
+        <div className="space-y-0.5" aria-live="polite">
+          {hlLegend.map((l) => {
+            const c = hlColors.get(l.name)
+            return (
+              <p key={l.name} className={`truncate rounded border-l-4 px-2 py-0.5 text-sm font-semibold text-gray-900 ${l.places.length > 0 && c ? `${c.border} ${c.bg}` : 'border-gray-300 bg-gray-50 text-gray-600'}`}>
+                <span className={`mr-1 ${c?.text ?? ''}`}>★</span>
+                {l.name}: {l.places.length > 0 ? `Platz ${l.places.join(', ')}` : 'keine in dieser Staffel'}
+              </p>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Leser: eine schmale Zeile (Ampel + Status, Umlaufzeit als Link auf die Details, Verbinden/Trennen, Ohrmarken holen) */}
+      <div className="rounded-lg bg-white px-2 py-1 shadow-sm">
         {readerEnabled ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                session?.active ? (session.last_error ? 'bg-red-500' : session.handshake ? 'bg-green-500' : 'bg-amber-400') : 'bg-gray-300'
-              }`}
-            />
-            <span className="text-sm text-gray-700">
-              {session?.active
-                ? `${session.handshake ? 'Leser antwortet' : 'Verbinde…'} · ${session.reads} gelesen · Bank ${session.bank_number || '–'}${
-                    session.last_read_at ? ` · letzte Lesung ${fmtDateTime(session.last_read_at)}` : ''
-                  }`
-                : 'Leser nicht verbunden'}
-            </span>
-            <span className="flex-1" />
-            {canWrite &&
-              (session?.active ? (
-                <button type="button" onClick={stop} disabled={busy} className="link-btn rounded-lg bg-gray-200 px-3 py-1.5 text-sm font-medium text-gray-700">
-                  Leser trennen
+          <>
+            <div className="flex items-center gap-2">
+              <span aria-hidden className={`h-3 w-3 shrink-0 rounded-full ${rs.dot}`} />
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className={`truncate text-sm font-semibold ${rs.text}`}>
+                  {rs.label}
+                  {/* Grund der Störung gleich in der Zeile, die Einzelheiten stehen in den Details */}
+                  {rs.kind === 'fault' && (session?.last_error ? (/nicht erreichbar|unreachable|route to host|refused|timed out/i.test(session.last_error) ? ' – nicht erreichbar' : ' – Verbindung fehlgeschlagen') : ' – keine Antwort')}
+                </div>
+                <button type="button" onClick={() => setShowDetails((v) => !v)} aria-expanded={showDetails} title="Verbindungsdetails ein-/ausblenden" className="-my-1 py-1 text-[11px] text-brand-700 underline">
+                  {rs.detail}
+                  {showDetails ? ' ▴' : ' ▾'}
                 </button>
-              ) : (
-                confirmStart ? (
-                  <span className="flex items-center gap-2">
+              </div>
+              {canWrite &&
+                (session?.active ? (
+                  <button type="button" onClick={stop} disabled={busy} aria-label="Leser trennen" className="flex min-h-11 items-center gap-1 rounded-lg bg-gray-200 px-3 text-sm font-medium text-gray-700 disabled:opacity-50">
+                    <span aria-hidden>⏏</span>Trennen
+                  </button>
+                ) : confirmStart ? (
+                  <span className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -662,101 +675,107 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
                       disabled={busy}
                       className="min-h-11 rounded-lg bg-brand-700 px-3 text-sm font-semibold text-white"
                     >
-                      Ja, Leser verbinden
+                      Ja, verbinden
                     </button>
-                    <button type="button" onClick={() => setConfirmStart(false)} className="min-h-11 rounded-lg border border-gray-300 px-3 text-sm">
-                      Abbrechen
+                    <button type="button" onClick={() => setConfirmStart(false)} aria-label="Abbrechen" className="grid min-h-11 w-11 place-items-center rounded-lg border border-gray-300 text-sm">
+                      ✕
                     </button>
                   </span>
                 ) : (
-                  <button type="button" onClick={() => setConfirmStart(true)} disabled={busy} className="min-h-11 rounded-lg bg-brand-700 px-3 text-sm font-medium text-white">
-                    📡 Leser verbinden …
+                  <button type="button" onClick={() => setConfirmStart(true)} disabled={busy} aria-label="Leser verbinden" className="flex min-h-11 items-center gap-1 rounded-lg bg-brand-700 px-3 text-sm font-medium text-white disabled:opacity-50">
+                    <span aria-hidden>📡</span>Verbinden
                   </button>
-                )
-              ))}
-            {canWrite && (
-              <button type="button" onClick={fetchRecent} disabled={busy} title="Holt die letzten Lesungen (höchstens 12) der letzten Gruppe aus dem Gerät, die hier noch fehlen. Eine laufende Verbindung wird dafür kurz unterbrochen." className="min-h-11 rounded-lg border-2 border-brand-700 px-3 text-sm font-semibold text-brand-700 disabled:opacity-50">
-                ⬇ Letzte Lesungen holen
-              </button>
-            )}
-          </div>
-        ) : (
-          <p className="text-sm text-gray-500">Ohrmarkenleser für diese Instanz nicht aktiviert (Verwaltung → Module) — manuelle Aufnahme unten.</p>
-        )}
-        {fetchNote && <p className="mt-2 text-sm text-gray-700">{fetchNote}</p>}
-        {session?.last_error && (
-          <div className="mt-2 text-sm text-red-700">
-            {/nicht erreichbar|unreachable|route to host|refused|timed out/i.test(session.last_error)
-              ? 'Leser nicht erreichbar – eingeschaltet und im selben WLAN?'
-              : 'Verbindung zum Leser fehlgeschlagen.'}
-            <details className="text-xs text-gray-600">
-              <summary className="min-h-11 cursor-pointer">Technische Angaben</summary>
-              {session.last_error}
-            </details>
-          </div>
-        )}
-        {session?.active && session.last_ignored && (
-          <p className="mt-2 text-xs text-amber-700">Letzte Lesung übersprungen: {session.last_ignored}</p>
-        )}
-        {readerEnabled && (
-          <div className="mt-2 text-xs">
-            <button type="button" onClick={() => setShowDetails((v) => !v)} className="text-brand-700">
-              {showDetails ? '▾' : '▸'} Details zur Leserverbindung
-              {session?.active && (
-                <span className={`ml-2 ${quality(session, now).color}`}>Qualität: {quality(session, now).label}</span>
+                ))}
+              {canWrite && (
+                <button
+                  type="button"
+                  onClick={fetchRecent}
+                  disabled={busy}
+                  aria-label="Letzte Lesungen holen"
+                  title="Letzte Lesungen holen: holt die letzten (höchstens 12) Lesungen der letzten Gruppe aus dem Gerät, die hier noch fehlen. Eine laufende Verbindung wird dafür kurz unterbrochen."
+                  className="grid min-h-11 w-11 shrink-0 place-items-center rounded-lg border-2 border-brand-700 text-brand-700 disabled:opacity-50"
+                >
+                  <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14" />
+                  </svg>
+                </button>
               )}
-            </button>
-            {showDetails && session && (
-              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded bg-gray-50 p-2 text-gray-600">
-                <dt>Gerät</dt>
-                <dd>{session.host ? `${session.host}:${session.port}` : '–'}</dd>
-                <dt>Verbunden seit</dt>
-                <dd>{session.connected_since ? fmtDateTime(session.connected_since) : '–'}</dd>
-                <dt>Handshake</dt>
-                <dd>
-                  {session.handshake
-                    ? `OK · ${session.handshake.split('|')[0]} Datensätze im Gerätespeicher (${session.handshake})`
-                    : session.active
-                      ? 'ausstehend'
-                      : '–'}
-                </dd>
-                <dt>Keep-alive</dt>
-                <dd>
-                  {session.pings} gesendet · {session.pongs} beantwortet
-                  {session.last_pong_at ? ` · letzte Antwort vor ${Math.max(0, Math.round((now - new Date(session.last_pong_at).getTime()) / 1000))} s` : ''}
-                  {session.rtt_ms != null ? ` · Umlaufzeit ${Math.round(session.rtt_ms)} ms` : ''}
-                </dd>
-                <dt>Qualität</dt>
-                <dd className={quality(session, now).color}>{quality(session, now).label}</dd>
-                <dt>Lesungen</dt>
-                <dd>
-                  {session.reads} Tiere · {session.frames} Frames
-                  {session.last_read_at ? ` · letzte ${fmtDateTime(session.last_read_at)}` : ''}
-                </dd>
-                <dt>Rauschen</dt>
-                <dd>{session.noise_bytes} Bytes verworfen</dd>
-                <dt>Gestartet von</dt>
-                <dd>{session.started_by ?? '–'}</dd>
-              </dl>
-            )}
+            </div>
+            {(fetchNote ?? autoNote) && <p className="pb-1 text-xs text-gray-700">{fetchNote ?? autoNote}</p>}
             {showDetails && (
-              <p className="mt-1 text-gray-500">
-                Die Sitzung läuft auf dem Server — die Seite darf verlassen werden, der Leser liest weiter. Ist eine
-                Bank voll, beginnt automatisch die nächste. Eine Funksignalstärke (WLAN) liefert der Leser nicht; die
-                Qualität wird aus den Keep-alive-Antworten (alle 20 s) abgeleitet.
-              </p>
+              <div className="space-y-1 border-t pb-1 pt-2 text-xs">
+                {session?.last_error && (
+                  <p className="text-sm text-red-700">
+                    {/nicht erreichbar|unreachable|route to host|refused|timed out/i.test(session.last_error)
+                      ? 'Leser nicht erreichbar – eingeschaltet und im selben WLAN?'
+                      : 'Verbindung zum Leser fehlgeschlagen.'}{' '}
+                    <span className="text-xs text-gray-600">Technische Angaben: {session.last_error}</span>
+                  </p>
+                )}
+                {session?.active && session.last_ignored && <p className="text-amber-700">Letzte Lesung übersprungen: {session.last_ignored}</p>}
+                {session?.active && session.session_date && session.session_date !== date && <p className="text-amber-700">Die laufende Sitzung gehört zum {fmtDate(session.session_date)}.</p>}
+                {session?.active && <p className={quality(session, now).color}>Qualität: {quality(session, now).label}</p>}
+                {session?.active && (
+                  <p className="text-gray-700">
+                    {session.handshake ? 'Leser antwortet' : 'Verbinde…'} · {session.reads} gelesen · Bank {session.bank_number || '–'}
+                    {session.last_read_at ? ` · letzte Lesung ${fmtDateTime(session.last_read_at)}` : ''}
+                  </p>
+                )}
+                {session && (
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded bg-gray-50 p-2 text-gray-600">
+                    <dt>Gerät</dt>
+                    <dd>{session.host ? `${session.host}:${session.port}` : '–'}</dd>
+                    <dt>Verbunden seit</dt>
+                    <dd>{session.connected_since ? fmtDateTime(session.connected_since) : '–'}</dd>
+                    <dt>Handshake</dt>
+                    <dd>
+                      {session.handshake
+                        ? `OK · ${session.handshake.split('|')[0]} Datensätze im Gerätespeicher (${session.handshake})`
+                        : session.active
+                          ? 'ausstehend'
+                          : '–'}
+                    </dd>
+                    <dt>Keep-alive</dt>
+                    <dd>
+                      {session.pings} gesendet · {session.pongs} beantwortet
+                      {session.last_pong_at ? ` · letzte Antwort vor ${Math.max(0, Math.round((now - new Date(session.last_pong_at).getTime()) / 1000))} s` : ''}
+                      {session.rtt_ms != null ? ` · Umlaufzeit ${Math.round(session.rtt_ms)} ms` : ''}
+                    </dd>
+                    <dt>Qualität</dt>
+                    <dd className={quality(session, now).color}>{quality(session, now).label}</dd>
+                    <dt>Lesungen</dt>
+                    <dd>
+                      {session.reads} Tiere · {session.frames} Frames
+                      {session.last_read_at ? ` · letzte ${fmtDateTime(session.last_read_at)}` : ''}
+                    </dd>
+                    <dt>Rauschen</dt>
+                    <dd>{session.noise_bytes} Bytes verworfen</dd>
+                    <dt>Gestartet von</dt>
+                    <dd>{session.started_by ?? '–'}</dd>
+                  </dl>
+                )}
+                {autoFetch && openBank && (
+                  <p className="text-gray-600" aria-live="polite">
+                    📡 Holt neue Lesungen vom Gerät alle {AUTO_FETCH_MS / 1000} s, bis die {openBank.bank.capacity} Plätze der offenen Bank voll sind.
+                  </p>
+                )}
+                <p className="text-gray-500">
+                  Die Sitzung läuft auf dem Server — die Seite darf verlassen werden, der Leser liest weiter. Ist eine Bank voll, beginnt automatisch die nächste. Eine Funksignalstärke (WLAN) liefert der Leser nicht; die Qualität wird aus den Keep-alive-Antworten (alle 20 s) abgeleitet.
+                </p>
+              </div>
             )}
-          </div>
-        )}
-        {session?.active && session.session_date && session.session_date !== date && (
-          <p className="mt-2 text-xs text-amber-700">Die laufende Sitzung gehört zum {fmtDate(session.session_date)}.</p>
+          </>
+        ) : (
+          <p className="py-1 text-sm text-gray-500">Ohrmarkenleser für diese Instanz nicht aktiviert (Verwaltung → Module) — manuelle Aufnahme unten.</p>
         )}
       </div>
       {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
 
       {/* Gewählte Bank (Vorgabe: die offene bzw. letzte); Seitenwähler und «+» (neue Bank) darunter */}
-      <section ref={bankRef} className="scroll-mt-1 space-y-1">
-      <div className="flex items-baseline gap-2">
+      {/* Block «12 Plätze + Bänke»: passt in die sichtbare Höhe (Kopfzeile blendet beim Scrollen aus; unten Rückgängig-Leiste +
+          Menü ≈ 6.5 rem) und rastet sanft ein. Die Tabelle scrollt bei kleinen Schirmen in sich, der Seitenwähler bleibt unten sichtbar. */}
+      <section ref={bankRef} className="flex max-h-[calc(100dvh-6.5rem-env(safe-area-inset-bottom,0px))] min-h-[22rem] scroll-mt-1 snap-start flex-col gap-1">
+      <div className="flex shrink-0 items-baseline gap-2">
         <h2 className="text-lg font-bold text-gray-800">{shownBank ? `Bank ${shownBank.bank.bank_number}` : 'Keine Bank'}</h2>
         {shownBank && !shownBank.bank.closed_at && <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-semibold text-green-800">offen</span>}
         {shownBank?.bank.closed_at && (locked ? <span className="rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-700">🔒 abgeschlossen</span> : <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">✏️ Korrektur</span>)}
@@ -777,37 +796,27 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         )}
       </div>
       {shownBank && shownBank.slots.length === 0 && !shownBank.bank.closed_at && canWrite && readerEnabled && (
-        <button type="button" onClick={fetchRecent} disabled={busy} className="flex min-h-24 w-full items-center justify-center gap-3 rounded-2xl border-4 border-dashed border-brand-700 bg-brand-50 px-4 text-xl font-bold text-brand-800 active:bg-brand-100 disabled:opacity-50">
+        <button type="button" onClick={fetchRecent} disabled={busy} className="flex min-h-24 w-full shrink-0 items-center justify-center gap-3 rounded-2xl border-4 border-dashed border-brand-700 bg-brand-50 px-4 text-xl font-bold text-brand-800 active:bg-brand-100 disabled:opacity-50">
           <span aria-hidden className="text-4xl">📡</span>
           {busy ? 'hole Ohrmarken …' : 'Neu gelesene Ohrmarken holen'}
         </button>
       )}
-      {fetchNote && shownBank?.slots.length === 0 && <p className="text-sm text-gray-700">{fetchNote}</p>}
-      {autoFetch && shownBank?.bank.id === openBank?.bank.id && (
-        <p className="text-xs text-gray-600" aria-live="polite">
-          📡 holt neue Lesungen vom Gerät alle {AUTO_FETCH_MS / 1000} s, bis die {openBank?.bank.capacity} Plätze voll sind{autoNote ? ` · ${autoNote}` : ''}
-        </p>
-      )}
-      {!autoFetch && autoNote && <p className="text-xs text-gray-600">{autoNote}</p>}
-      {hlLegend.length > 0 && (
-        <div className="space-y-1" aria-live="polite">
-          {hlLegend.map((l) => {
-            const c = hlColors.get(l.name)
-            return (
-              <p key={l.name} className={`rounded-lg border-2 px-3 py-1.5 text-base font-bold text-gray-900 ${l.places.length > 0 && c ? `${c.border} ${c.bg}` : 'border-gray-300 bg-gray-50 text-gray-700'}`}>
-                <span className={`mr-1 text-xl ${c?.text ?? ''}`}>★</span>
-                {l.name}: {l.places.length > 0 ? `Platz ${l.places.join(', ')}` : 'keine in dieser Staffel'}
-              </p>
-            )
-          })}
-        </div>
-      )}
-      {shownBank ? (
+            {shownBank ? (
         <BankTable key={shownBank.bank.id} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} history={milkHistory ?? undefined} />
       ) : (
         <p className="text-center text-sm text-gray-500">
           {session?.active ? 'Warte auf die erste Lesung…' : 'Leser verbinden, Ohrmarken holen oder unten manuell aufnehmen.'}
         </p>
+      )}
+      {/* Seitenwähler direkt an der Tabelle: immer zusammen mit den Plätzen sichtbar */}
+      {(banks.length > 0 || canWrite) && (
+        <BankPager
+          banks={banks.map((b) => ({ id: b.bank.id, number: b.bank.bank_number }))}
+          selectedId={shownBank?.bank.id ?? null}
+          onSelect={(id) => setPickedBankId(id === currentBank?.bank.id ? null : id)}
+          onNew={canWrite && !dayClosed ? () => void nextBank() : undefined}
+          busy={busy}
+        />
       )}
       </section>
 
@@ -913,16 +922,6 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         </form>
       )}
 
-      {(banks.length > 0 || canWrite) && (
-        <BankPager
-          banks={banks.map((b) => ({ id: b.bank.id, number: b.bank.bank_number }))}
-          selectedId={shownBank?.bank.id ?? null}
-          onSelect={(id) => setPickedBankId(id === currentBank?.bank.id ? null : id)}
-          onNew={canWrite && !dayClosed ? () => void nextBank() : undefined}
-          busy={busy}
-        />
-      )}
-
       {/* Abschluss der Wägung: Übersicht, fehlende kg, danach alles gesperrt */}
       {dayClosed ? (
         <section className="space-y-2 rounded-xl border-2 border-green-600 bg-green-50 p-3">
@@ -933,9 +932,14 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
           </p>
           <GroupCheck moduleKey={moduleKey} date={date} animalIds={dayAnimalIds} labels={dayLabels} />
           {canWrite && (
-            <button type="button" disabled={busy} onClick={() => void reopenDay()} className="min-h-11 rounded-lg border border-gray-400 bg-white px-3 text-sm font-medium text-gray-800 disabled:opacity-50">
-              Wägung wieder öffnen
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => void reopenDay()} className="min-h-11 rounded-lg border border-gray-400 bg-white px-3 text-sm font-medium text-gray-800 disabled:opacity-50">
+                Wägung wieder öffnen
+              </button>
+              <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className="min-h-11 rounded-lg border-2 border-red-300 bg-white px-3 text-sm font-semibold text-red-700 disabled:opacity-50">
+                🗑 Wägung löschen
+              </button>
+            </div>
           )}
         </section>
       ) : (
@@ -943,9 +947,14 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         openBank && (
           <section className="space-y-2">
             {!confirmClose ? (
-              <button type="button" disabled={busy} onClick={() => setConfirmClose(true)} className="min-h-14 w-full rounded-xl border-2 border-green-700 bg-white text-lg font-bold text-green-800 active:bg-green-50 disabled:opacity-50">
-                ✓ Wägung abschliessen
-              </button>
+              <div className="flex gap-2">
+                <button type="button" disabled={busy} onClick={() => setConfirmClose(true)} className="min-h-14 flex-1 rounded-xl border-2 border-green-700 bg-white text-base font-bold text-green-800 active:bg-green-50 disabled:opacity-50">
+                  ✓ Wägung abschliessen
+                </button>
+                <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} aria-label="Wägung löschen" className="min-h-14 shrink-0 px-3 rounded-xl border-2 border-red-300 bg-white text-base font-bold text-red-700 active:bg-red-50 disabled:opacity-50">
+                  🗑 Löschen
+                </button>
+              </div>
             ) : (
               <div className="space-y-2 rounded-xl border-2 border-green-700 bg-white p-3">
                 <p className="font-semibold text-gray-900">Wägung vom {fmtDate(date)} abschliessen?</p>
@@ -972,7 +981,38 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
           </section>
         )
       )}
+      {confirmDelete && canWrite && (
+        <DeleteDayDialog date={date} summary={daySummary(banks)} readerActive={!!session?.active} busy={busy} onConfirm={() => void deleteDay()} onClose={() => setConfirmDelete(false)} />
+      )}
     </div>
+  )
+}
+
+/** Rückfrage vor «Wägung löschen»: nennt Tag, Bänke, Plätze und eingetragene Milchmengen. Sind schon Milchmengen eingetragen,
+ * löst nur Gedrückthalten aus. Weich gelöscht: «Rückgängig» holt alles in dieser Sitzung zurück, sonst ein Admin über das Protokoll. */
+function DeleteDayDialog({ date, summary, readerActive, busy, onConfirm, onClose }: { date: string; summary: ReturnType<typeof daySummary>; readerActive: boolean; busy: boolean; onConfirm: () => void; onClose: () => void }) {
+  return (
+    <Modal title={`Wägung vom ${fmtDate(date)} löschen?`} onClose={onClose} dirty={false}>
+      <div className="space-y-3">
+        <p className="rounded-lg border-2 border-red-300 bg-red-50 p-3 text-base font-semibold text-red-900">Gelöscht wird die ganze Wägung dieses Tages: {daySummaryText(summary)}.</p>
+        <p className="text-sm text-gray-700">
+          Notizen zu den Plätzen verschwinden ebenfalls aus dem Tierjournal. Mit «Rückgängig» (unten) kommt alles wieder, solange die App offen bleibt; später nur ein Admin über das Protokoll.
+          {readerActive ? ' Der Leser wird getrennt.' : ''}
+        </p>
+        {summary.weights > 0 ? (
+          <div className="[&>button]:!bg-red-700">
+            <HoldButton label="Gedrückt halten: Wägung löschen" onDone={onConfirm} disabled={busy} ms={1500} />
+          </div>
+        ) : (
+          <button type="button" disabled={busy} onClick={onConfirm} className="min-h-12 w-full rounded-lg bg-red-700 px-3 font-semibold text-white disabled:opacity-50">
+            Wägung löschen
+          </button>
+        )}
+        <button type="button" onClick={onClose} className="min-h-12 w-full rounded-lg border border-gray-300 px-3 text-gray-700">
+          Abbrechen
+        </button>
+      </div>
+    </Modal>
   )
 }
 
@@ -986,9 +1026,9 @@ function BankPager({ banks, selectedId, onSelect, onNew, busy }: { banks: { id: 
     if (show(i)) items.push(i)
     else if (items[items.length - 1] !== 'gap') items.push('gap')
   })
-  const cell = 'grid min-h-14 min-w-14 place-items-center border-r border-gray-300 px-3 text-xl last:border-r-0'
+  const cell = 'grid min-h-12 min-w-12 place-items-center border-r border-gray-300 px-3 text-xl last:border-r-0'
   return (
-    <nav aria-label="Bänke des Tages" className="flex justify-center pb-4 pt-2">
+    <nav aria-label="Bänke des Tages" className="flex shrink-0 justify-center pb-1 pt-1">
       <div className="inline-flex overflow-hidden rounded-lg border border-gray-300 bg-white">
         {banks.length > 0 && (
           <button type="button" onClick={() => onSelect(banks[idx - 1].id)} disabled={idx <= 0} aria-label="vorherige Bank" className={`${cell} ${idx <= 0 ? 'text-gray-400' : 'text-brand-700 active:bg-gray-50'}`}>
@@ -1075,11 +1115,11 @@ function MilkingSettingsPanel({ moduleKey, species, lists }: { moduleKey: string
 /** Anleitung Schritt für Schritt (Knopf ⓘ). */
 function MilkingGuide({ plural, onClose }: { plural: string; onClose: () => void }) {
   const steps: [string, string, string][] = [
-    ['📡', 'Leser verbinden', 'Oben in der Kachel «Leser verbinden». Jede gelesene Ohrmarke kommt der Reihe nach in die offene Bank.'],
+    ['📡', 'Leser verbinden', 'In der schmalen Zeile oben «Verbinden» (der Pfeil nach unten holt die letzten Lesungen; die ms-Angabe klappt die Verbindungsdetails auf). Jede gelesene Ohrmarke kommt der Reihe nach in die offene Bank.'],
     ['⬇', 'Oder: Ohrmarken holen', `Wurde ohne Verbindung gelesen, holt «Neu gelesene Ohrmarken holen» die letzten (höchstens 12) ${plural} aus dem Gerät.`],
     ['⚖️', 'Milch eintragen', 'Mit + und − (antippen: kleiner Schritt, gedrückt halten: grosser Sprung) oder die Zahl antippen und tippen. Grün = gewogen, gespeichert wird von selbst.'],
-    ['✍️', 'Fehlt ein Tier?', 'Unter der Bank Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach.'],
-    ['➕', 'Nächste Bank', 'Ganz unten «+»: schliesst die Bank und öffnet eine neue, leere. Mit den Zahlen davor springst du zu früheren Bänken des Tages.'],
+    ['✍️', 'Fehlt ein Tier?', 'Unter dem Seitenwähler Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach.'],
+    ['➕', 'Nächste Bank', 'Im Seitenwähler unter der Tabelle «+»: schliesst die Bank und öffnet eine neue, leere. Mit den Zahlen davor springst du zu früheren Bänken des Tages.'],
     ['✎', 'Korrigieren', '«Bearbeiten» über der Bank: Reihenfolge ändern, Notiz, Zeile löschen.'],
     ['⚙️', 'Einstellungen', 'Profil-Menü (👤) → «Einstellungen Milchwägung»: Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank.'],
     ['📅', 'Datum', 'Gilt für alle Bänke dieser Wägung. Ändern nur mit dem Stift (z.B. Nachtrag).'],
@@ -1159,7 +1199,7 @@ function MilkStepper({ value, disabled, onSave, label, step, holdStep }: { value
     if (!hold.current.held && !cancelled) bump(dir * step)
     hold.current.held = false
   }
-  const btn = 'grid h-11 w-12 shrink-0 select-none place-items-center rounded-xl border-2 text-2xl font-bold touch-none disabled:opacity-40'
+  const btn = 'grid h-11 w-12 shrink-0 [@media(max-height:700px)]:h-10 select-none place-items-center rounded-xl border-2 text-2xl font-bold touch-none disabled:opacity-40'
   const done = kg != null && kg > 0
   return (
     <div className="flex items-center justify-end gap-1">
@@ -1190,7 +1230,7 @@ function MilkStepper({ value, disabled, onSave, label, step, holdStep }: { value
           flush()
         }}
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        className={`h-11 w-16 rounded-xl border-2 px-1 text-center text-xl font-bold tabular-nums ${done ? 'border-green-600 bg-green-50 text-green-900' : 'border-gray-300 bg-white text-gray-900'}`}
+        className={`h-11 w-16 [@media(max-height:700px)]:h-10 rounded-xl border-2 px-1 text-center text-xl font-bold tabular-nums ${done ? 'border-green-600 bg-green-50 text-green-900' : 'border-gray-300 bg-white text-gray-900'}`}
       />
 {!disabled && (
       <button type="button" disabled={disabled} aria-label={`${label}: mehr`} onPointerDown={() => press(1)} onPointerUp={() => release(1)} onPointerLeave={() => release(1, true)} onPointerCancel={() => release(1, true)} onContextMenu={(e) => e.preventDefault()} className={`${btn} border-brand-700 bg-brand-700 text-white active:bg-brand-800`}>
@@ -1379,9 +1419,9 @@ function BankTable({
   const rows = editing ? order : [...slots].sort((a, b) => a.position - b.position)
 
   return (
-    <div className="space-y-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {editing && (
-        <div className="flex items-center justify-end gap-2 text-xs">
+        <div className="flex shrink-0 items-center justify-end gap-2 text-xs">
           <button type="button" onClick={() => setEditing(false)} className="min-h-11 rounded px-3 text-sm text-gray-600">
             Abbrechen
           </button>
@@ -1390,9 +1430,10 @@ function BankTable({
           </button>
         </div>
       )}
-      <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
+      {/* scrollt in sich, wenn die zwölf Zeilen nicht in die sichtbare Höhe passen; Kopfzeile bleibt stehen */}
+      <div className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-lg bg-white shadow-sm">
         <table className="w-full text-sm">
-          <thead>
+          <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e5e7eb]">
             <tr className="border-b text-left text-xs text-gray-500">
               {/* Umsortieren: ohne Milchmenge und Notiz, damit die Tabelle aufs Handy passt */}
               {editing && <th className="w-8 px-1 py-1" />}
@@ -1442,9 +1483,9 @@ function BankTable({
                             {s.animal?.lauf_nr ?? (s.animal ? '–' : <span className="text-base text-amber-700">unbekannt</span>)}
                           </span>
                           {s.withdrawalUntil && s.withdrawalUntil >= sessionDate && (
-                            <span className="text-sm font-bold text-red-700" title={`Milch-Absetzfrist bis ${fmtDate(s.withdrawalUntil)}`} aria-label={`Absetzfrist bis ${fmtDate(s.withdrawalUntil)}`}>
+                            <MilkTip text={`Milch-Absetzfrist bis ${fmtDate(s.withdrawalUntil)}`} className="-m-1 p-1 text-base font-bold leading-none text-red-700">
                               ⚠
-                            </span>
+                            </MilkTip>
                           )}
                           {s.notes && <span className="text-xs text-brand-700" title={`Notiz: ${s.notes}`}>✎</span>}
                         </div>
@@ -1453,19 +1494,21 @@ function BankTable({
                         <div className="text-[11px] leading-tight text-gray-500">{tag.head || '\u00a0'}</div>
                         <div className="text-xl font-semibold leading-none text-gray-800">{tvd || '–'}</div>
                       </td>
-                      <td className="px-1 py-0.5 text-center align-middle tabular-nums" title={last ? `letzte Wägung ${fmtDate(last.date)}` : 'keine frühere Wägung'}>
-                        <div className="text-base font-medium leading-tight text-gray-800">{last ? (Math.round(last.kg * 10) / 10).toFixed(1) : '–'}</div>
-                        <div className="text-xs leading-tight text-gray-500">{dim != null && dim >= 0 ? dim : '–'}</div>
+                      <td className="px-1 py-0.5 text-center align-middle tabular-nums">
+                        <MilkTip text={last ? `Letzte Wägung ${fmtDate(last.date)}` : 'Keine frühere Wägung'} className="block w-full min-w-10 py-0.5">
+                          <span className="block text-base font-medium leading-tight text-gray-800">{last ? (Math.round(last.kg * 10) / 10).toFixed(1) : '–'}</span>
+                          <span className="block text-xs leading-tight text-gray-500">{dim != null && dim >= 0 ? dim : '–'}</span>
+                        </MilkTip>
                       </td>
-                      <td className="px-0 py-0.5 text-center align-middle" aria-label={hl ? hl.join(' / ') : undefined} title={hl ? hl.join(' / ') : undefined}>
+                      <td className="px-0 py-0.5 text-center align-middle">
                         {hl && (
-                          <span className="flex flex-col items-center text-xl leading-none">
+                          <MilkTip text={`Merkliste: ${hl.join(' / ')}`} className="flex w-6 flex-col items-center text-xl leading-none">
                             {hl.map((name) => (
                               <span key={name} className={colors.get(name)?.text ?? 'text-amber-500'}>
                                 ★
                               </span>
                             ))}
-                          </span>
+                          </MilkTip>
                         )}
                       </td>
                       <td className="px-1 py-0.5 align-middle">
