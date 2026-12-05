@@ -25,17 +25,20 @@ import asyncio
 import json
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from core.backend.fmis_core.agrident import ReaderBusyError, ReaderError, acquire_reader, parse_pool_list, parse_pool_records, reader_tag_candidates
+from core.backend.fmis_core.agrident import ReaderBusyError, ReaderConnection, ReaderError, acquire_reader, parse_pool_list, parse_pool_records, reader_tag_candidates
 from core.backend.fmis_core.auth import CurrentUser, require_auth, require_permission
 from core.backend.fmis_core.db import get_pool
 from core.backend.fmis_core.modules_admin import get_reader_settings, is_reader_enabled, require_reader_enabled
 from core.backend.fmis_core.reader_scan import scan_response
+from .reader_groups import plan_group_import
 
 
 DUPLICATE_WINDOW_S = 60.0
@@ -44,6 +47,8 @@ FETCH_RECENT_MAX = 12
 # Schon da: dasselbe Tier wurde in den letzten Stunden (Serverzeit) schon in eine Bank aufgenommen. Die Uhr des Geräts
 # taugt dafür nicht (sie geht oft falsch); Morgen- und Abendmelken liegen weiter auseinander.
 FETCH_SAME_READ_HOURS = 3
+# «Lesungen auf dem Gerät auswählen»: höchstens so viele Gruppen je Abruf.
+FETCH_GROUPS_MAX = 20
 
 
 class SessionState(BaseModel):
@@ -90,6 +95,39 @@ class FetchResult(BaseModel):
     found: int = 0
     # neue Lesungen, die keinen Platz mehr hatten (Bank voll): sie kommen in die nächste Bank, sobald sie offen ist
     waiting: int = 0
+
+
+class DeviceGroup(BaseModel):
+    group_id: str
+    name: str | None = None
+    count: int | None = None
+
+
+class DeviceGroups(BaseModel):
+    groups: list[DeviceGroup]
+
+
+class FetchGroupsBody(BaseModel):
+    session_date: str | None = None
+    capacity: int = 12
+    group_ids: list[str] = []
+
+
+class FetchGroupResult(BaseModel):
+    group_id: str
+    name: str | None = None
+    found: int = 0
+    added: int = 0
+    already_there: int = 0
+
+
+class FetchGroupsResult(BaseModel):
+    groups: list[FetchGroupResult]
+    added: int = 0
+    already_there: int = 0
+    banks_opened: int = 0
+    # gewählte Kennungen, die es am Gerät nicht mehr gibt
+    missing: list[str] = []
 
 
 class _Session:
@@ -346,15 +384,12 @@ def build_reader_router(key: str) -> APIRouter:
         await asyncio.sleep(0.3)  # kurze Chance, einen sofortigen Verbindungsfehler mitzugeben
         return sess.state(active=not sess.task.done())
 
-    @router.post("/reader/session/fetch-recent", response_model=FetchResult)
-    async def fetch_recent(
-        body: FetchBody,
-        user: CurrentUser = Depends(require_permission(f"{key}:milk:write")),
-        _reader_ok: CurrentUser = Depends(require_reader_enabled(key)),
-    ) -> FetchResult:
-        """Die letzten (höchstens 12) Lesungen der letzten Gruppe im Gerätespeicher holen, die in den Bänken des Tages noch
-        fehlen, und in der Reihenfolge des Geräts aufnehmen — als Ergänzung zur Live-Lesung (z.B. nach einem Funkloch).
-        Das Gerät lässt nur eine Verbindung zu: eine laufende Sitzung wird dafür kurz unterbrochen und danach weitergeführt."""
+    @asynccontextmanager
+    async def _device(session_date_text: str | None, capacity: int, started_by: str, *, prepare: bool = True) -> AsyncIterator[tuple[_Session | None, ReaderConnection]]:
+        """Gerät für einen kurzen Abruf benutzen. Das Gerät lässt nur eine Verbindung zu: eine laufende Sitzung wird dafür
+        angehalten und nach dem Abruf (auch bei einem Fehler) wieder gestartet. Ohne laufende Sitzung wird mit `prepare`
+        eine für den Tag vorbereitet (wie zum Aufnehmen nötig), sonst bleibt `sess` None.
+        Fehler des Geräts: 409 (belegt), 502 (nicht erreichbar oder keine Antwort)."""
         sess = _sessions.get(key)
         was_active = bool(sess and sess.task and not sess.task.done())
         if was_active and sess:
@@ -363,18 +398,17 @@ def build_reader_router(key: str) -> APIRouter:
                 await sess.task  # type: ignore[misc]
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
-        else:
-            sess = await _prepare(body.session_date, body.capacity, user.email)
+        elif prepare:
+            sess = await _prepare(session_date_text, capacity, started_by)
             _sessions[key] = sess
+        else:
+            sess = None
         host, port = await get_reader_settings(key)
-        sess.host, sess.port = host, port
+        if sess is not None:
+            sess.host, sess.port = host, port
         try:
             async with acquire_reader(host, port) as conn:
-                groups = [g for g in parse_pool_list(await conn.send_command("XGGROUPS")) if g["count"]]
-                if not groups:
-                    return FetchResult(added=0, already_there=0)
-                last = groups[-1]
-                raw = await conn.send_command("XGGROUP", last["group_id"], timeout=30.0)
+                yield sess, conn
         except ReaderBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except (ReaderError, OSError) as exc:
@@ -383,7 +417,10 @@ def build_reader_router(key: str) -> APIRouter:
             if was_active and sess and not (sess.task and not sess.task.done()):
                 sess.task = asyncio.create_task(_run(sess))
 
-        records = parse_pool_records(raw)[-FETCH_RECENT_MAX:]
+    async def _seen_and_sync_bank(sess: _Session) -> set[str]:
+        """Transponder, die in den letzten FETCH_SAME_READ_HOURS schon in eine Bank aufgenommen wurden («schon da»), und
+        die offene Bank der Sitzung mit der Datenbank abgleichen: auch manuell aufgenommene Plätze zählen, eine inzwischen
+        geschlossene Bank zählt nicht mehr."""
         since = datetime.now(timezone.utc) - timedelta(hours=FETCH_SAME_READ_HOURS)
         async with pool.connection() as conn:
             rows = await (await conn.execute(
@@ -400,7 +437,27 @@ def build_reader_router(key: str) -> APIRouter:
                     sess.slots_in_bank = int(row[1])
                 else:
                     sess.bank_id, sess.slots_in_bank = None, 0
-        seen = {r[0] for r in rows}
+        return {r[0] for r in rows}
+
+    @router.post("/reader/session/fetch-recent", response_model=FetchResult)
+    async def fetch_recent(
+        body: FetchBody,
+        user: CurrentUser = Depends(require_permission(f"{key}:milk:write")),
+        _reader_ok: CurrentUser = Depends(require_reader_enabled(key)),
+    ) -> FetchResult:
+        """Die letzten (höchstens 12) Lesungen der letzten Gruppe im Gerätespeicher holen, die in den Bänken des Tages noch
+        fehlen, und in der Reihenfolge des Geräts aufnehmen — als Ergänzung zur Live-Lesung (z.B. nach einem Funkloch).
+        Das Gerät lässt nur eine Verbindung zu: eine laufende Sitzung wird dafür kurz unterbrochen und danach weitergeführt."""
+        async with _device(body.session_date, body.capacity, user.email) as (sess, conn):
+            groups = [g for g in parse_pool_list(await conn.send_command("XGGROUPS")) if g["count"]]
+            if not groups:
+                return FetchResult(added=0, already_there=0)
+            last = groups[-1]
+            raw = await conn.send_command("XGGROUP", last["group_id"], timeout=30.0)
+        assert sess is not None
+
+        records = parse_pool_records(raw)[-FETCH_RECENT_MAX:]
+        seen = await _seen_and_sync_bank(sess)
         # nur so viele, wie Plätze frei sind: die nächste Bank öffnet die Seite (Knopf «+»), nicht der Abruf
         free = sess.capacity - sess.slots_in_bank if sess.bank_id is not None else sess.capacity
         added = already = waiting = 0
@@ -415,6 +472,64 @@ def build_reader_router(key: str) -> APIRouter:
             seen.add(tag)
             added += 1
         return FetchResult(added=added, already_there=already, group=last["name"], found=len(records), waiting=waiting)
+
+    @router.get("/reader/session/groups", response_model=DeviceGroups)
+    async def device_groups(
+        user: CurrentUser = Depends(require_permission(f"{key}:milk:write")),
+        _reader_ok: CurrentUser = Depends(require_reader_enabled(key)),
+    ) -> DeviceGroups:
+        """Gruppen («Lesungen») im Speicher des Geräts in Gerätereihenfolge (die letzte ist die neueste), auch leere.
+        Eine laufende Sitzung wird dafür kurz unterbrochen und danach weitergeführt; ohne Sitzung wird keine angelegt."""
+        async with _device(None, 12, user.email, prepare=False) as (_sess, conn):
+            raw = await conn.send_command("XGGROUPS")
+        return DeviceGroups(groups=[DeviceGroup(group_id=g["group_id"], name=g["name"], count=g["count"]) for g in parse_pool_list(raw)])
+
+    @router.post("/reader/session/fetch-groups", response_model=FetchGroupsResult)
+    async def fetch_groups(
+        body: FetchGroupsBody,
+        user: CurrentUser = Depends(require_permission(f"{key}:milk:write")),
+        _reader_ok: CurrentUser = Depends(require_reader_enabled(key)),
+    ) -> FetchGroupsResult:
+        """Gewählte Gruppen ganz holen (alle Lesungen) und in Gerätereihenfolge in die Bänke des Tages aufnehmen. Schon
+        Vorhandenes (gleiche Regel wie fetch-recent) und Doppelte werden übersprungen. Die erste Gruppe füllt die offene
+        Bank, jede weitere beginnt in einer neuen Bank, ausser die offene ist leer (siehe reader_groups.py)."""
+        wanted = list(dict.fromkeys(g.strip() for g in body.group_ids if g.strip()))
+        if not wanted:
+            raise HTTPException(status_code=400, detail="Keine Lesung gewählt")
+        if len(wanted) > FETCH_GROUPS_MAX:
+            raise HTTPException(status_code=400, detail=f"Höchstens {FETCH_GROUPS_MAX} Lesungen auf einmal")
+        fetched: list[tuple[dict, list[str]]] = []
+        async with _device(body.session_date, body.capacity, user.email) as (sess, conn):
+            listed = parse_pool_list(await conn.send_command("XGGROUPS"))
+            chosen = set(wanted)
+            for g in listed:  # Gerätereihenfolge, nicht Reihenfolge der Auswahl
+                if g["group_id"] not in chosen:
+                    continue
+                if not g["count"]:
+                    fetched.append((g, []))
+                    continue
+                raw = await conn.send_command("XGGROUP", g["group_id"], timeout=30.0)
+                fetched.append((g, [tag for tag, _device_time in parse_pool_records(raw)]))
+        assert sess is not None
+        listed_ids = {g["group_id"] for g, _tags in fetched}
+        missing = [g for g in wanted if g not in listed_ids]
+
+        seen = await _seen_and_sync_bank(sess)
+        plan = plan_group_import(
+            [(g["group_id"], tags) for g, tags in fetched], seen,
+            sess.slots_in_bank if sess.bank_id is not None else None, sess.capacity,
+        )
+        results: list[FetchGroupResult] = []
+        for (g, _tags), step in zip(fetched, plan.groups):
+            if step.new_bank:
+                await _open_bank(sess)
+            for tag in step.tags:
+                await _record_read(sess, tag)
+            results.append(FetchGroupResult(group_id=g["group_id"], name=g["name"], found=step.found, added=len(step.tags), already_there=step.already_there))
+        return FetchGroupsResult(
+            groups=results, added=sum(r.added for r in results), already_there=sum(r.already_there for r in results),
+            banks_opened=plan.banks_opened, missing=missing,
+        )
 
     @router.post("/reader/session/stop", response_model=SessionState)
     async def session_stop(user: CurrentUser = Depends(require_permission(f"{key}:milk:write"))) -> SessionState:

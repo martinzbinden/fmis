@@ -49,6 +49,28 @@ export interface ReaderStatus {
   detail: string
   /** `detail` ist eine echte Umlaufzeit (sonst Ersatzangabe) */
   isLatency: boolean
+  /** bei Störung: kurzer Grund für die Zeile («nicht erreichbar», «Gerät belegt» …) */
+  reason: string | null
+  /** bei Störung: der lange Fehlertext für die Verbindungsdetails (null = keine Antwort mehr) */
+  error: string | null
+}
+
+/** Kurzer Grund einer Störung für die schmale Zeile; der lange Text gehört in die Verbindungsdetails. */
+export function faultReason(err: string | null | undefined): string {
+  if (!err) return 'keine Antwort'
+  if (isBusy(err)) return 'Gerät belegt'
+  if (isUnreachable(err)) return 'nicht erreichbar'
+  return 'Verbindung fehlgeschlagen'
+}
+
+/** Das Gerät bedient gerade eine andere Verbindung (Antwort 409 des Servers). */
+export function isBusy(err: string): boolean {
+  return /belegt|bereits von einer anderen/i.test(err)
+}
+
+/** Leser nicht erreichbar (ausgeschaltet, anderes WLAN, keine Antwort) statt eines anderen Fehlers. */
+export function isUnreachable(err: string): boolean {
+  return /nicht erreichbar|unreachable|route to host|refused|timed out|keine Antwort innert/i.test(err)
 }
 
 function hhmm(iso: string): string {
@@ -56,19 +78,25 @@ function hhmm(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })
 }
 
-/** Ampel und Texte der Statuszeile. Störung: Fehler des Servers oder keine Keep-alive-Antwort mehr (> 65 s). */
-export function readerStatus(s: SessionState | null, now: number): ReaderStatus {
+/** Ampel und Texte der Statuszeile. Störung: Fehler des Servers oder keine Keep-alive-Antwort mehr (> 65 s).
+ * `fetchError`: letzter fehlgeschlagener Abruf vom Gerät ohne Live-Verbindung («Letzte Lesungen holen», automatischer
+ * Abruf); er zählt nur, solange keine Live-Sitzung läuft. */
+export function readerStatus(s: SessionState | null, now: number, fetchError: string | null = null): ReaderStatus {
   const lastRead = s?.last_read_at ? hhmm(s.last_read_at) : ''
   const fallback = lastRead ? `gelesen ${lastRead}` : '–'
+  const fault = (error: string | null, detail: string, isLatency: boolean): ReaderStatus => ({
+    kind: 'fault', label: 'Leser: Störung', dot: 'bg-red-500', text: 'text-red-700', detail, isLatency, reason: faultReason(error), error,
+  })
   if (!s || !s.active) {
-    // nicht verbunden; ein Fehler der letzten Sitzung bleibt sichtbar
-    if (s?.last_error) return { kind: 'fault', label: 'Leser: Störung', dot: 'bg-red-500', text: 'text-red-700', detail: fallback, isLatency: false }
-    return { kind: 'off', label: 'Leser getrennt', dot: 'bg-gray-300', text: 'text-gray-600', detail: fallback, isLatency: false }
+    // nicht verbunden; ein Fehler der letzten Sitzung oder des letzten Abrufs bleibt sichtbar
+    const error = fetchError ?? s?.last_error ?? null
+    if (error) return fault(error, fallback, false)
+    return { kind: 'off', label: 'Leser getrennt', dot: 'bg-gray-300', text: 'text-gray-600', detail: fallback, isLatency: false, reason: null, error: null }
   }
   const q = quality(s, now)
   const stale = q.color === 'text-red-600'
-  if (s.last_error || stale) return { kind: 'fault', label: 'Leser: Störung', dot: 'bg-red-500', text: 'text-red-700', detail: s.rtt_ms != null ? `${Math.round(s.rtt_ms)} ms` : fallback, isLatency: s.rtt_ms != null }
-  if (!s.handshake) return { kind: 'connecting', label: 'Verbinde…', dot: 'bg-amber-400', text: 'text-amber-700', detail: fallback, isLatency: false }
+  if (s.last_error || stale) return fault(s.last_error, s.rtt_ms != null ? `${Math.round(s.rtt_ms)} ms` : fallback, s.rtt_ms != null)
+  if (!s.handshake) return { kind: 'connecting', label: 'Verbinde…', dot: 'bg-amber-400', text: 'text-amber-700', detail: fallback, isLatency: false, reason: null, error: null }
   const slow = q.color === 'text-amber-600'
   return {
     kind: 'connected',
@@ -77,5 +105,7 @@ export function readerStatus(s: SessionState | null, now: number): ReaderStatus 
     text: slow ? 'text-amber-700' : 'text-green-800',
     detail: s.rtt_ms != null ? `${Math.round(s.rtt_ms)} ms` : fallback,
     isLatency: s.rtt_ms != null,
+    reason: null,
+    error: null,
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readerStatus, type SessionState } from './milkReader'
+import { faultReason, readerStatus, type SessionState } from './milkReader'
 
 const NOW = Date.parse('2026-12-05T06:00:00Z')
 const base: SessionState = {
@@ -33,5 +33,31 @@ describe('readerStatus', () => {
   })
   it('mässige Umlaufzeit: gelb', () => {
     expect(readerStatus({ ...base, rtt_ms: 800 }, NOW).dot).toBe('bg-amber-400')
+  })
+  it('Störung mit kurzem Grund und langem Text für die Details', () => {
+    const long = 'Leser 192.0.2.10:2010 nicht erreichbar ([Errno 113] No route to host)'
+    expect(readerStatus({ ...base, active: false, last_error: long }, NOW)).toMatchObject({ kind: 'fault', reason: 'nicht erreichbar', error: long })
+    expect(readerStatus({ ...base, last_pong_at: '2026-12-05T05:50:00Z' }, NOW)).toMatchObject({ reason: 'keine Antwort', error: null })
+  })
+  it('fehlgeschlagener Abruf ohne Sitzung ist Störung', () => {
+    const r = readerStatus(null, NOW, 'Leser nicht erreichbar oder antwortet nicht (timed out)')
+    expect(r).toMatchObject({ kind: 'fault', reason: 'nicht erreichbar' })
+    expect(r.error).toContain('timed out')
+  })
+  it('fehlgeschlagener Abruf zählt nicht während der Live-Sitzung', () => {
+    expect(readerStatus(base, NOW, 'Lesegerät wird bereits von einer anderen Sitzung verwendet').kind).toBe('connected')
+  })
+  it('ohne Störung kein Grund', () => {
+    expect(readerStatus(base, NOW)).toMatchObject({ reason: null, error: null })
+  })
+})
+
+describe('faultReason', () => {
+  it('kurze Gründe', () => {
+    expect(faultReason(null)).toBe('keine Antwort')
+    expect(faultReason('Lesegerät wird bereits von einer anderen Sitzung verwendet')).toBe('Gerät belegt')
+    expect(faultReason('[Errno 111] Connection refused')).toBe('nicht erreichbar')
+    expect(faultReason('keine Antwort innert 45 s')).toBe('nicht erreichbar')
+    expect(faultReason('TCP verbunden, aber der Leser antwortet nicht auf Befehle')).toBe('Verbindung fehlgeschlagen')
   })
 })

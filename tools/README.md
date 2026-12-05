@@ -19,6 +19,13 @@ Eigenständige Hilfsskripte, kein Teil der laufenden App.
   Leser beim Live-Scannen unaufgefordert eine gelesene Ohrmarke sendet
   (für die Melkliste) — dafür ist dieses Diagnose-Tool gedacht.
 
+- **`apr600_fake.py`** — falsches APR600 für lokale Tests der Milchwägung (Handshake `XGMEMINFO`, `XGGROUPS`,
+  `XGGROUP|<n>` mit drei erfundenen Gruppen: 11, 0 und 12 Lesungen, Transponder passend zu den Testtieren aus
+  `modules/dairy/backend/app/dev_seed.py`; mit `--live SEK` auch Live-Lesungen). Aufruf
+  `python3 tools/apr600_fake.py --port 2010 [--bind 0.0.0.0] [--live 15]`, dann Adresse und Port unter Verwaltung →
+  Module eintragen. Bildet nur nach, was in `core/backend/fmis_core/agrident.py` belegt ist (Docstring im Skript).
+  Test: `python3 -m unittest tools/test_apr600_fake.py` (fragt das Fake mit den echten Client-Funktionen ab).
+
 - **`apr600_tasks.py`** — erzeugt Aufgaben für den Task-Modus des APR600 (Menü «Tasks» am Gerät) als
   Projektdatei für AgriLink, z.B. `python3 tools/apr600_tasks.py alle -o Aufgaben.apr` (Aufgaben «Ablammung» und «Traechtigkeit»). In AgriLink
   «Load Tasks from File…» öffnen (AgriLink prüft die Datei), dann «Upload Task Definitions». Das Format ist
