@@ -677,10 +677,13 @@ function MoveDialog({
         <div className="relative space-y-1">
           <div className="flex gap-2">
             <input
-              type="search" onFocus={filterFocus}
+              type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onFocus={() => setFocused(true)}
+              onFocus={(e) => {
+                setFocused(true)
+                filterFocus(e)
+              }}
               onBlur={() => setTimeout(() => setFocused(false), 150)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter' || !suggestions[0]) return
