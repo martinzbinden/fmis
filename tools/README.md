@@ -96,3 +96,9 @@ Tests: `python3 -m unittest tools/git-hooks/test_pruefung.py`.
 
 Die Prüfung nie mit `--no-verify` umgehen. Ein Fund, der keiner ist: Der Betriebsleiter entscheidet, der Fingerabdruck aus der Meldung
 kommt dann mit Grund in `git-hooks/ausnahmen.txt`.
+
+- **`testinstanz.sh`** — lokale Testinstanz `https://fmis-test.riedackerhof.localhost` für Sichtprüfungen (auch im Browser von
+  Claude Code): eigenes Compose-Projekt `fmis-test`, eigene Datenbank mit Testdaten (`DEV_SEED`), Anmeldung per
+  Testpasswort statt Portal oder Mail-Link. Legt beim ersten Start `.env.test` mit zufälligen Werten an (von git
+  ausgenommen) und liest die gewöhnliche `.env` nicht. Nur auf dem Entwicklungsrechner; `stop` hält an, `leeren`
+  verwirft die Datenbank.
