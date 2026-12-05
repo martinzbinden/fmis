@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AuthUserProvider, useHasPermission } from '@fmis/core/AuthContext'
 import { isLoggedIn, logout, recheckSso } from '@fmis/core/auth'
 import Login from '@fmis/core/Login'
 import VerifyToken from '@fmis/core/VerifyToken'
 import CoreAdmin, { KeinZugriff } from '@fmis/core/Admin'
+import PortalGate, { AFTER_PORTAL_KEY } from '@fmis/core/PortalGate'
+import SessionRenewalBar from '@fmis/core/SessionRenewalBar'
 import Layout from '@fmis/core/Layout'
 import Toaster from '@fmis/core/Toaster'
 import ViewAsBar from '@fmis/core/ViewAsBar'
@@ -74,6 +76,22 @@ function AppShell({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [moduleInfo, setModuleInfo] = useState<ModuleInfo[] | null>(null)
   const [moduleError, setModuleError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const navigate = useNavigate()
+
+  // Rückweg vom Portal (PortalGate «Im Portal bestätigen»): die Rückkehr landet auf /, hier zur gemerkten Seite.
+  // Nur Pfade dieser App (beginnt mit /, nicht mit //), kein fremdes Ziel.
+  useEffect(() => {
+    let target: string | null = null
+    try {
+      target = sessionStorage.getItem(AFTER_PORTAL_KEY)
+      sessionStorage.removeItem(AFTER_PORTAL_KEY)
+    } catch {
+      return
+    }
+    if (target && target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/\\')) navigate(target, { replace: true })
+    // nur einmal beim Start
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -199,7 +217,10 @@ function AppShell({ onLoggedOut }: { onLoggedOut: () => void }) {
         path="/verwaltung/*"
         element={
           <CoreShell onLoggedOut={onLoggedOut}>
-            <CoreAdmin />
+            {/* Verwaltung nur mit frischer Portal-Prüfung (SSO_MAX_AGE_HOURS), sonst 403 vom Server */}
+            <PortalGate>
+              <CoreAdmin />
+            </PortalGate>
           </CoreShell>
         }
       />
@@ -287,6 +308,7 @@ function PageShell({ title, children, onLoggedOut }: { title: string; children: 
           <ProfileMenu onLoggedOut={onLoggedOut} />
         </div>
       </header>
+      <SessionRenewalBar />
       <main className="flex-1">{children}</main>
     </div>
   )

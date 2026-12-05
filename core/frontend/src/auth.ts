@@ -67,6 +67,8 @@ export type AuthConfig = {
   passwordLogin: boolean
   /** Anmeldung am vorgelagerten Portal gegen ein fmis-Token tauschen. */
   sso: boolean
+  /** So viele Stunden darf die letzte Portal-Prüfung (Claim sso_at) für die Verwaltung zurückliegen; 0 = keine Frist. */
+  ssoMaxAgeHours: number
 }
 
 /**
@@ -79,8 +81,13 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
   if (!res.ok) {
     throw new Error(`Konfiguration nicht abrufbar (${res.status})`)
   }
-  const data = (await res.json()) as { password_login?: boolean; sso?: boolean }
-  return { passwordLogin: data.password_login === true, sso: data.sso === true }
+  const data = (await res.json()) as { password_login?: boolean; sso?: boolean; sso_max_age_hours?: number }
+  const hours = Number(data.sso_max_age_hours)
+  return {
+    passwordLogin: data.password_login === true,
+    sso: data.sso === true,
+    ssoMaxAgeHours: Number.isFinite(hours) && hours > 0 ? hours : 0,
+  }
 }
 
 /** Portal-Anmeldung vorhanden, aber FMIS lehnt den Nutzer ab (gesperrt, Gruppe entfernt, wartet). */
@@ -126,8 +133,9 @@ export async function ssoLogin(): Promise<boolean> {
 // Ein FMIS-Token gilt lange (Feld ohne Netz). Damit eine Sperre oder eine
 // entfernte Gruppe im Portal trotzdem bald greift, fragt die App im
 // Hintergrund alle 6 Stunden das Portal erneut (Rolle wird nachgeführt, das
-// Token erneuert). Der Server lässt Portal-Tokens zusätzlich nach 24 Stunden
-// ohne diese Prüfung ablaufen (SSO_MAX_AGE_HOURS).
+// Token erneuert). Die Verwaltung verlangt zusätzlich eine Portal-Prüfung
+// innerhalb von SSO_MAX_AGE_HOURS (24 Stunden), sonst antwortet der Server
+// dort mit 403 (siehe portalFresh, PortalGate.tsx); alles andere läuft weiter.
 const SSO_CHECKED_KEY = 'fmis_sso_checked'
 const SSO_TRIED_KEY = 'fmis_sso_tried'
 export const SSO_RECHECK_MS = 6 * 3600_000
@@ -149,16 +157,94 @@ export function ssoRecheckDue(checkedAt: number | null, triedAt: number | null, 
   return true
 }
 
-/** Nutzer-ID (sub) aus einem JWT, ohne Prüfung — nur um «dieselbe Person» zu erkennen. */
-export function jwtSub(token: string | null): string | null {
+/** Nutzdaten eines JWT, ohne Prüfung der Signatur. */
+function jwtPayload(token: string | null): Record<string, unknown> | null {
   try {
     const part = token?.split('.')[1]
     if (!part) return null
     const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'))
-    const sub = (JSON.parse(json) as { sub?: unknown }).sub
-    return typeof sub === 'string' ? sub : null
+    const data = JSON.parse(json) as unknown
+    return data && typeof data === 'object' ? (data as Record<string, unknown>) : null
   } catch {
     return null
+  }
+}
+
+/** Nutzer-ID (sub) aus einem JWT, ohne Prüfung — nur um «dieselbe Person» zu erkennen. */
+export function jwtSub(token: string | null): string | null {
+  const sub = jwtPayload(token)?.sub
+  return typeof sub === 'string' ? sub : null
+}
+
+/**
+ * Ist die letzte Portal-Prüfung des Tokens frisch genug für die Verwaltung?
+ * Dieselbe Regel wie im Backend (session_claims.portal_fresh): ohne Portal
+ * oder ohne Frist immer; sonst nur mit Claim sso_at, höchstens
+ * ssoMaxAgeHours alt und nicht in der Zukunft. (rein, getestet)
+ */
+export function portalFresh(
+  token: string | null,
+  config: Pick<AuthConfig, 'sso' | 'ssoMaxAgeHours'>,
+  now = Date.now(),
+): boolean {
+  if (!config.sso || !(config.ssoMaxAgeHours > 0)) return true
+  const ssoAt = jwtPayload(token)?.sso_at
+  if (typeof ssoAt !== 'number' || !Number.isFinite(ssoAt)) return false
+  const age = now / 1000 - ssoAt
+  return age >= 0 && age <= config.ssoMaxAgeHours * 3600
+}
+
+// --- Anmeldung erneuern -----------------------------------------------------
+// Das Token gilt 420 Tage (SESSION_TTL_DAYS); ab renew_at (365 Tage,
+// SESSION_RENEW_AFTER_DAYS) blendet die App «Anmeldung erneuern» ein.
+/** Ältere Tokens ohne renew_at: Erinnerung, sobald höchstens so viele Tage bleiben. */
+export const RENEW_FALLBACK_DAYS = 55
+const DAY_MS = 86_400_000
+
+/** Ist die Erinnerung fällig, und wie viele ganze Tage gilt das Token noch? (rein, getestet) */
+export function sessionRenewal(token: string | null, now = Date.now()): { due: boolean; daysLeft: number | null } {
+  const data = jwtPayload(token)
+  const exp = typeof data?.exp === 'number' && Number.isFinite(data.exp) ? data.exp * 1000 : null
+  if (exp == null) return { due: false, daysLeft: null }
+  const daysLeft = Math.max(0, Math.floor((exp - now) / DAY_MS))
+  const renewAt = typeof data?.renew_at === 'number' && Number.isFinite(data.renew_at) ? data.renew_at * 1000 : null
+  const due = renewAt != null ? now >= renewAt : exp - now <= RENEW_FALLBACK_DAYS * DAY_MS
+  return { due, daysLeft }
+}
+
+/**
+ * Anmeldung von Hand erneuern (Knopf in SessionRenewalBar). Mit Portal: Token
+ * still tauschen, sonst 'portal' (der Aufrufer navigiert zu PORTAL_ENTRY_PATH).
+ * Ohne Portal: neuen Login-Link an die bekannte Adresse schicken. Meldet
+ * Fehler nur zurück, meldet hier nie ab.
+ */
+export async function renewSession(): Promise<'renewed' | 'portal' | 'mail' | 'failed'> {
+  try {
+    const config = await fetchAuthConfig()
+    if (config.sso) {
+      const token = await ssoExchange()
+      if (!token) {
+        // nach der Rückkehr vom Portal soll recheckSso sofort laufen
+        try {
+          localStorage.removeItem(SSO_CHECKED_KEY)
+          localStorage.removeItem(SSO_TRIED_KEY)
+        } catch {
+          // egal
+        }
+        return 'portal'
+      }
+      if (jwtSub(token) !== jwtSub(getToken())) return 'failed'
+      localStorage.setItem(TOKEN_KEY, token)
+      markSsoChecked()
+      window.dispatchEvent(new Event('fmis:auth-refreshed'))
+      return 'renewed'
+    }
+    const email = getCurrentUserEmail()
+    if (!email) return 'failed'
+    await requestMagicLink(email)
+    return 'mail'
+  } catch {
+    return 'failed'
   }
 }
 

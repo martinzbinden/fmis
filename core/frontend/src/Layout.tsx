@@ -19,6 +19,7 @@ import { LockButton } from './StallLock'
 import { useStallMode } from './stallMode'
 import { recordRecent, type FunctionEntry } from './search'
 import AppIcon from './AppIcon'
+import SessionRenewalBar from './SessionRenewalBar'
 
 export default function Layout({
   children,
@@ -168,6 +169,8 @@ export default function Layout({
           <ProfileMenu onLoggedOut={onLoggedOut} onHistory={canViewHistory && history ? () => openPanel('verlauf') : undefined} />
         </div>
       </header>
+      {/* «Anmeldung läuft in N Tagen ab» (auth.ts sessionRenewal), im Fluss unter der Kopfzeile */}
+      <SessionRenewalBar sidebar />
       {canViewHistory && history && (
         <SidePanel panel="verlauf" title="Verlauf" icon="verlauf">
           {/* die Verlaufsseite bringt ihren eigenen Titel und Rand mit: hier trägt das Fenster den Titel */}

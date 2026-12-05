@@ -131,6 +131,7 @@ body[data-header-hidden] .follow-header {
 
 /* Suchfeld im Vollbild (core/SearchOverlay.tsx): Kopf- und Fusszeile der App nicht darüber zeigen */
 html[data-search-overlay] [data-app-header],
+html[data-search-overlay] [data-renewal-bar],
 html[data-search-overlay] [data-app-footer] {
   visibility: hidden;
 }

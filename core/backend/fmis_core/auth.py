@@ -15,10 +15,13 @@ from pydantic import BaseModel, EmailStr
 
 from .db import get_pool
 from .email import send_magic_link
+from .session_claims import portal_fresh, session_claims
 
 JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret-change-in-production")
 JWT_ALGORITHM = "HS256"
-SESSION_TTL_DAYS = int(os.environ.get("SESSION_TTL_DAYS", "365"))
+SESSION_TTL_DAYS = int(os.environ.get("SESSION_TTL_DAYS", "420"))
+# Ab diesem Alter (Tage) blendet die App «Anmeldung erneuern» ein (Claim renew_at).
+SESSION_RENEW_AFTER_DAYS = int(os.environ.get("SESSION_RENEW_AFTER_DAYS", "365"))
 # Der Login-Link selbst ist persistent (kann z.B. als Homescreen-Shortcut
 # gespeichert und beliebig oft geklickt werden), nicht nur ein kurzlebiger
 # Einmal-Code — verwendet dieselbe Gültigkeitsdauer wie die Session.
@@ -54,11 +57,20 @@ SSO_EMAIL_HEADER = os.environ.get("SSO_EMAIL_HEADER", "Remote-Email").strip()
 SSO_TRAEFIK_HOST = os.environ.get("SSO_TRAEFIK_HOST", "traefik").strip()
 # Gruppen des Portal-Nutzers (kommagetrennt), ebenfalls von Authelia über Traefik.
 SSO_GROUPS_HEADER = os.environ.get("SSO_GROUPS_HEADER", "Remote-Groups").strip()
-# Mit /auth/sso ausgestellte Tokens gelten nur so lange ohne erneute Portal-Prüfung
-# (die App prüft im Hintergrund alle 6 Stunden und erneuert das Token). Wer in
-# Authelia gesperrt oder aus der Gruppe genommen wird, verliert FMIS so spätestens
-# nach dieser Frist. 0 = keine Frist.
+# Frist der Portal-Prüfung für die VERWALTUNG (Benutzer, Rollen, Module, Mail, Freigabe —
+# PORTAL_FRESH_PERMISSIONS): Solche Anfragen brauchen ein Token, dessen letzte Portal-Prüfung
+# (Claim sso_at, gesetzt von /auth/sso) höchstens so alt ist. Die App prüft im Hintergrund alle
+# 6 Stunden und erneuert das Token, solange eine Portal-Sitzung besteht. 0 = keine Frist.
+#
+# Seit 2026-12-05 gilt die Frist NICHT mehr für die alltäglichen Funktionen (Entscheid Betreiber:
+# Dauertoken, kein tägliches Portal): Dort trägt das Token bis exp (SESSION_TTL_DAYS). Wer im
+# Portal gesperrt oder aus der Gruppe genommen wird, verliert die Verwaltung nach dieser Frist,
+# den Rest aber erst, wenn die App das Portal wieder erreicht (403 von /auth/sso meldet ab) oder
+# ein Admin das Konto in FMIS sperrt (wirkt sofort, require_auth liest den Status bei jeder Anfrage).
 SSO_MAX_AGE_HOURS = int(os.environ.get("SSO_MAX_AGE_HOURS", "24"))
+PORTAL_FRESH_PERMISSIONS = frozenset({"core:users:manage", "core:modules:manage"})
+# Die App erkennt daran «im Portal bestätigen» (statt «keine Berechtigung»)
+PORTAL_REQUIRED_HEADERS = {"X-Fmis-Portal": "required"}
 _traefik = {"ips": set(), "bis": 0.0}
 
 
@@ -98,6 +110,8 @@ class VerifyResponse(BaseModel):
 class AuthConfigResponse(BaseModel):
     password_login: bool
     sso: bool
+    # Frist der Portal-Prüfung für die Verwaltung in Stunden (0 = keine); nur mit sso von Belang
+    sso_max_age_hours: int = 0
 
 
 class MeResponse(BaseModel):
@@ -112,6 +126,8 @@ class CurrentUser:
     email: str
     role: str | None
     permissions: set[str]
+    # Letzte Portal-Prüfung des Tokens innerhalb SSO_MAX_AGE_HOURS (ohne Portal immer True)
+    portal_fresh: bool = True
 
 
 def _hash_token(token: str) -> str:
@@ -119,10 +135,7 @@ def _hash_token(token: str) -> str:
 
 
 def _issue_session_jwt(user_id: str, sso: bool = False) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
-    claims: dict = {"sub": str(user_id), "exp": expire}
-    if sso:
-        claims["sso_at"] = int(time.time())  # Zeitpunkt der letzten Portal-Prüfung
+    claims = session_claims(user_id, datetime.now(timezone.utc), SESSION_TTL_DAYS, SESSION_RENEW_AFTER_DAYS, sso)
     return jwt.encode(claims, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
@@ -271,7 +284,11 @@ async def auth_config() -> AuthConfigResponse:
     hinter einem Portal; wo es den Weg nicht gibt, soll die Oberfläche ihn gar
     nicht erst anzeigen. Verrät nichts Vertrauliches — nur, welche Wege offen
     sind."""
-    return AuthConfigResponse(password_login=bool(TEST_LOGIN_PASSWORD), sso=SSO_ENABLED)
+    return AuthConfigResponse(
+        password_login=bool(TEST_LOGIN_PASSWORD),
+        sso=SSO_ENABLED,
+        sso_max_age_hours=SSO_MAX_AGE_HOURS if SSO_ENABLED else 0,
+    )
 
 
 @router.get("/auth/portal")
@@ -400,15 +417,9 @@ async def require_auth(
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Ungültiges oder abgelaufenes Token")
 
-    sso_at = payload.get("sso_at")
-    if sso_at is not None and SSO_MAX_AGE_HOURS > 0:
-        try:
-            stale = time.time() - float(sso_at) > SSO_MAX_AGE_HOURS * 3600
-        except (TypeError, ValueError):
-            stale = True
-        if stale:
-            # Die App holt dann über das Portal ein neues Token (Login.tsx → /auth/sso)
-            raise HTTPException(status_code=401, detail="Portal-Anmeldung muss erneuert werden")
+    # Kein 401 mehr bei alter Portal-Prüfung: Das Token trägt die alltäglichen Funktionen bis exp.
+    # Nur die Verwaltung verlangt eine frische Prüfung (require_permission, ensure_portal_fresh).
+    fresh = portal_fresh(payload.get("sso_at"), time.time(), SSO_ENABLED, SSO_MAX_AGE_HOURS)
 
     user_id = payload.get("sub")
     # Rolle/Status werden bei JEDEM Request frisch geladen (kein Claim im JWT) —
@@ -431,13 +442,28 @@ async def require_auth(
         raise HTTPException(status_code=401, detail="Konto nicht aktiv")
 
     email, _status, role_name, permissions = row
-    return CurrentUser(id=user_id, email=email, role=role_name, permissions=set(permissions or []))
+    return CurrentUser(
+        id=user_id, email=email, role=role_name, permissions=set(permissions or []), portal_fresh=fresh
+    )
+
+
+def ensure_portal_fresh(user: CurrentUser) -> None:
+    """Verwaltung nur mit frischer Portal-Prüfung (SSO_MAX_AGE_HOURS). Für Stellen, die ein
+    Verwaltungsrecht von Hand prüfen statt über require_permission (z.B. mailbox.py)."""
+    if not user.portal_fresh:
+        raise HTTPException(
+            status_code=403,
+            detail="Für die Verwaltung braucht es eine Bestätigung im Portal (letzte Prüfung zu alt).",
+            headers=PORTAL_REQUIRED_HEADERS,
+        )
 
 
 def require_permission(permission: str):
     async def checker(user: CurrentUser = Depends(require_auth)) -> CurrentUser:
         if permission not in user.permissions:
             raise HTTPException(status_code=403, detail=f"Fehlende Berechtigung: {permission}")
+        if permission in PORTAL_FRESH_PERMISSIONS:
+            ensure_portal_fresh(user)
         return user
 
     return checker

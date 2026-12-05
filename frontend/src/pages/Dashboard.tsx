@@ -10,6 +10,7 @@ import ProfileMenu from '@fmis/core/ProfileMenu'
 import { refreshMyLinks, useMyLinks } from '@fmis/core/myLinks'
 import type { ModuleDescriptor, ModuleGroup, QuickLink } from '@fmis/core/ModuleDescriptor'
 import AppIcon from '@fmis/core/AppIcon'
+import SessionRenewalBar from '@fmis/core/SessionRenewalBar'
 import { PanelButton } from '@fmis/core/SidePanel'
 import { usePanelBesideContent } from '@fmis/core/panelMode'
 
@@ -72,6 +73,7 @@ export default function Dashboard({
           <ProfileMenu onLoggedOut={onLoggedOut} />
         </div>
       </header>
+      <SessionRenewalBar />
 
       <main className="mx-auto w-full max-w-md flex-1 p-4">
         <div className="mb-4">

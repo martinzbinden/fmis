@@ -28,7 +28,8 @@ services:
     environment:
       DATABASE_URL: postgresql://fmis:${POSTGRES_PASSWORD}@postgres:5432/fmis
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET muss in .env gesetzt sein}
-      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-365}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-420}
+      SESSION_RENEW_AFTER_DAYS: ${SESSION_RENEW_AFTER_DAYS:-365}
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:?INITIAL_ADMIN_EMAIL muss in .env gesetzt sein}
       PUBLIC_URL: ${PUBLIC_URL:?PUBLIC_URL muss in .env gesetzt sein, z.B. https://fmis.riedackerhof.ch}
       SMTP_HOST: ${SMTP_HOST}
@@ -48,6 +49,8 @@ services:
       # tatsächlich hinter der ForwardAuth-Middleware hängt — sonst wäre der
       # Kopf Remote-Email frei erfindbar. Siehe fmis_core/auth.py.
       SSO_ENABLED: ${SSO_ENABLED:-}
+      # Frist der Portal-Prüfung für die Verwaltung in Stunden (auth.py), 0 = keine
+      SSO_MAX_AGE_HOURS: ${SSO_MAX_AGE_HOURS:-24}
       # NUR für Test-/Entwicklungsumgebungen setzen — leer lassen in Produktion!
       # Aktiviert POST /auth/password-login (Admin-Login ohne Magic-Link).
       TEST_LOGIN_PASSWORD: ${TEST_LOGIN_PASSWORD:-}

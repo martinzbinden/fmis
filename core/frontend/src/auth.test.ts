@@ -55,3 +55,84 @@ describe('Portal-Prüfung', () => {
     expect(jwtSub(null)).toBeNull()
   })
 })
+
+describe('sessionRenewal', () => {
+  const DAY = 86_400_000
+  const now = Date.UTC(2026, 11, 5, 12, 0, 0)
+  const b64url = (s: string) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const jwt = (payload: Record<string, unknown>) =>
+    `${b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${b64url(JSON.stringify(payload))}.signatur`
+  const sec = (ms: number) => Math.floor(ms / 1000)
+
+  it('mit renew_at: fällig ab renew_at, Tage bis exp', async () => {
+    const { sessionRenewal } = await import('./auth')
+    const token = jwt({ sub: 'u1', exp: sec(now + 55 * DAY + 3600_000), renew_at: sec(now + 1000) })
+    expect(sessionRenewal(token, now)).toEqual({ due: false, daysLeft: 55 })
+    expect(sessionRenewal(token, now + 1000)).toEqual({ due: true, daysLeft: 55 })
+  })
+
+  it('mit renew_at: frisches Token ist nicht fällig, auch wenn wenig Zeit bleibt', async () => {
+    const { sessionRenewal } = await import('./auth')
+    const token = jwt({ sub: 'u1', exp: sec(now + 10 * DAY), renew_at: sec(now + 5 * DAY) })
+    expect(sessionRenewal(token, now)).toEqual({ due: false, daysLeft: 10 })
+  })
+
+  it('ohne renew_at: fällig ab 55 Tagen vor exp', async () => {
+    const { sessionRenewal } = await import('./auth')
+    const token = jwt({ sub: 'u1', exp: sec(now + 55 * DAY) })
+    expect(sessionRenewal(token, now - 1000)).toEqual({ due: false, daysLeft: 55 })
+    expect(sessionRenewal(token, now)).toEqual({ due: true, daysLeft: 55 })
+    expect(sessionRenewal(token, now + 54.5 * DAY)).toEqual({ due: true, daysLeft: 0 })
+  })
+
+  it('abgelaufen: fällig, 0 Tage, nie negativ', async () => {
+    const { sessionRenewal } = await import('./auth')
+    const token = jwt({ sub: 'u1', exp: sec(now - 3 * DAY) })
+    expect(sessionRenewal(token, now)).toEqual({ due: true, daysLeft: 0 })
+  })
+
+  it('ohne exp oder kaputtes Token: nie fällig', async () => {
+    const { sessionRenewal } = await import('./auth')
+    expect(sessionRenewal(null, now)).toEqual({ due: false, daysLeft: null })
+    expect(sessionRenewal('kaputt', now)).toEqual({ due: false, daysLeft: null })
+    expect(sessionRenewal('a.%%%.c', now)).toEqual({ due: false, daysLeft: null })
+    expect(sessionRenewal(jwt({ sub: 'u1', renew_at: sec(now - DAY) }), now)).toEqual({ due: false, daysLeft: null })
+    expect(sessionRenewal(jwt({ sub: 'u1', exp: 'morgen' }), now)).toEqual({ due: false, daysLeft: null })
+  })
+})
+
+describe('portalFresh', () => {
+  const now = Date.UTC(2026, 11, 5, 12, 0, 0)
+  const s = now / 1000
+  const b64url = (v: string) => btoa(v).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const jwt = (payload: Record<string, unknown>) => `${b64url('{"alg":"HS256"}')}.${b64url(JSON.stringify(payload))}.x`
+  const portal = { sso: true, ssoMaxAgeHours: 24 }
+
+  it('ohne Portal oder mit Frist 0 immer frisch', async () => {
+    const { portalFresh } = await import('./auth')
+    expect(portalFresh(null, { sso: false, ssoMaxAgeHours: 24 }, now)).toBe(true)
+    expect(portalFresh(jwt({ sub: 'u1' }), { sso: true, ssoMaxAgeHours: 0 }, now)).toBe(true)
+    expect(portalFresh(jwt({ sub: 'u1', sso_at: s - 999 * 3600 }), { sso: true, ssoMaxAgeHours: 0 }, now)).toBe(true)
+  })
+
+  it('innerhalb der Frist, genau an der Grenze, danach', async () => {
+    const { portalFresh } = await import('./auth')
+    expect(portalFresh(jwt({ sub: 'u1', sso_at: s }), portal, now)).toBe(true)
+    expect(portalFresh(jwt({ sub: 'u1', sso_at: s - 3600 }), portal, now)).toBe(true)
+    expect(portalFresh(jwt({ sub: 'u1', sso_at: s - 24 * 3600 }), portal, now)).toBe(true)
+    expect(portalFresh(jwt({ sub: 'u1', sso_at: s - 24 * 3600 - 1 }), portal, now)).toBe(false)
+  })
+
+  it('ohne sso_at (Mail-Link) oder kaputtes Token mit Portal nicht frisch', async () => {
+    const { portalFresh } = await import('./auth')
+    expect(portalFresh(jwt({ sub: 'u1' }), portal, now)).toBe(false)
+    expect(portalFresh(jwt({ sub: 'u1', sso_at: 'gestern' }), portal, now)).toBe(false)
+    expect(portalFresh(null, portal, now)).toBe(false)
+    expect(portalFresh('kaputt', portal, now)).toBe(false)
+  })
+
+  it('sso_at in der Zukunft zählt nicht', async () => {
+    const { portalFresh } = await import('./auth')
+    expect(portalFresh(jwt({ sub: 'u1', sso_at: s + 60 }), portal, now)).toBe(false)
+  })
+})

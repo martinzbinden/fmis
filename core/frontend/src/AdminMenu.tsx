@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { fetchUserView, listUsers, type AdminUser } from './admin'
+import { fetchUserView, listUsers, PortalRequiredError, type AdminUser } from './admin'
 import { useAuthUser, useRealPermission, useRealUser } from './AuthContext'
 import { notifyError, errorText } from './toast'
 import { startViewAs, useViewAs } from './viewAs'
@@ -35,6 +35,8 @@ export default function AdminMenuEntries({ close, stall }: { close: () => void; 
   const navigate = useNavigate()
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  // «Ansicht wechseln» gehört zur Verwaltung: ohne frische Portal-Prüfung antwortet der Server mit 403
+  const [needsPortal, setNeedsPortal] = useState(false)
   const pageSettings = usePageSettingsEntry()
   const entries = adminEntries({ pageSettings: !!pageSettings, canModules, canUsers, canViewAs, stall })
   const loadUsers = entries.includes('ansicht')
@@ -45,7 +47,12 @@ export default function AdminMenuEntries({ close, stall }: { close: () => void; 
     let alive = true
     listUsers()
       .then((u) => alive && setUsers(u))
-      .catch((e) => alive && notifyError(errorText(e)))
+      .catch((e) => {
+        if (!alive) return
+        // kein Fehlerhinweis bei jedem Öffnen des Menüs: nur der Eintrag unten
+        if (e instanceof PortalRequiredError) setNeedsPortal(true)
+        else notifyError(errorText(e))
+      })
     return () => {
       alive = false
     }
@@ -91,7 +98,12 @@ export default function AdminMenuEntries({ close, stall }: { close: () => void; 
         <>
           <div className="mt-1 border-t px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Ansicht wechseln</div>
           {view && <div className="px-3 pb-1 text-xs text-red-700">Gerade: {view.email} — zurück über den roten Balken</div>}
-          {users == null && <div className="px-3 py-2 text-xs text-gray-500">Lädt…</div>}
+          {needsPortal && (
+            <MenuItem onSelect={() => (close(), navigate('/verwaltung/benutzer'))}>
+              <span aria-hidden>🔒</span> Zuerst im Portal bestätigen
+            </MenuItem>
+          )}
+          {users == null && !needsPortal && <div className="px-3 py-2 text-xs text-gray-500">Lädt…</div>}
           {users != null && candidates.length === 0 && <div className="px-3 py-2 text-xs text-gray-500">Keine anderen aktiven Nutzer.</div>}
           {candidates.map((u) => (
             <MenuItem key={u.id} disabled={busy != null} onSelect={() => void viewAs(u)}>

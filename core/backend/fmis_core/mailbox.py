@@ -28,7 +28,7 @@ from typing import Any, Awaitable, Callable
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .auth import CurrentUser, require_auth
+from .auth import CurrentUser, ensure_portal_fresh, require_auth
 from .db import get_pool
 
 # uvicorn.error: erscheint im Server-Log (docker logs), anders als eigene Logger auf Stufe INFO
@@ -212,6 +212,7 @@ async def periodic() -> None:
 def _need(user: CurrentUser) -> None:
     if ADMIN not in user.permissions:
         raise HTTPException(status_code=403, detail="Keine Berechtigung")
+    ensure_portal_fresh(user)
 
 
 class Settings(BaseModel):

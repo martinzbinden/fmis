@@ -66,10 +66,20 @@ function authHeaders(): Record<string, string> {
   return { Authorization: `Bearer ${getToken()}` }
 }
 
+/** Die Verwaltung verlangt eine frische Portal-Prüfung (403 mit Kopf X-Fmis-Portal, auth.py ensure_portal_fresh). */
+export class PortalRequiredError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PortalRequiredError'
+  }
+}
+
 async function handle<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { detail?: string } | null
-    throw new Error(body?.detail ?? `Fehler ${res.status}`)
+    const text = body?.detail ?? `Fehler ${res.status}`
+    if (res.status === 403 && res.headers.get('X-Fmis-Portal') === 'required') throw new PortalRequiredError(text)
+    throw new Error(text)
   }
   return (await res.json()) as T
 }
