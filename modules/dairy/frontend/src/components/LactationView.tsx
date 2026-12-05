@@ -48,6 +48,7 @@ import { CLASS_COLOR, HerdDimChart, HerdScatter, LactationCurveChart, MiniCurve,
 import { herdSnapshot, weighingDays } from '../lib/herdSnapshot'
 import TrendBadge from './TrendBadge'
 import { trendsByAnimal } from '../lib/lactationTrend'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 /** Lebenstagleistung je aktivem weiblichem Tier — dieselbe Rechnung wie
  * Ausmerzliste und Lämmer-Selektion (lib/herdPerformance.ts, Herdenvergleich
@@ -442,7 +443,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
         <div className="flex flex-wrap items-center gap-2">
           {!only && (
             <input
-              type="search"
+              type="search" onFocus={filterFocus}
               placeholder="Suche: Laufnummer, Name, Ohrmarke"
               value={filter.search}
               onChange={(e) => setFilter({ search: e.target.value })}

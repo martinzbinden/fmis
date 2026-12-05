@@ -10,6 +10,7 @@ import { useSyncStatus } from './useSyncStatus'
 import type { ModuleDescriptor, NavItem } from './ModuleDescriptor'
 import { FOOTER_SLOT_ID } from './FooterBar'
 import UndoBar from './UndoBar'
+import { useAppWakeLock } from './wakeLock'
 import { NAV_EVENT, navIsActive, resolveNav } from './navItems'
 import { SearchButton } from './GlobalSearch'
 import { openPanel, togglePanel, useOpenPanel } from './headerPanel'
@@ -44,10 +45,12 @@ export default function Layout({
   historyPermission: string
   sync: ModuleDescriptor['sync']
   onLoggedOut: () => void
-  /** Verlauf des Moduls (Route «verlauf»), erscheint im Seitenfenster 📜 */
+  /** Verlauf des Moduls (Route «verlauf»), erscheint im Seitenfenster (Symbol «verlauf») */
   history?: ReactNode
 }) {
   const canViewHistory = useHasPermission(historyPermission)
+  // Bildschirm anlassen (Einstellung je Person im Profil, wakeLock.ts)
+  useAppWakeLock()
   const canImport = useHasPermission('core:import:write')
   const { status, error, pending } = useSyncStatus(sync)
   useScrollTopOnNavigate()
@@ -158,7 +161,7 @@ export default function Layout({
           {canViewHistory && history && !stall && (
             // Seitenfenster wie Status, Import und Benachrichtigungen; nochmals antippen schliesst
             <PanelButton panel="verlauf" label="Verlauf" className="hidden sm:grid">
-              📜
+              <AppIcon icon="verlauf" size={30} />
             </PanelButton>
           )}
           {!stall && <NotificationBell />}
@@ -166,7 +169,7 @@ export default function Layout({
         </div>
       </header>
       {canViewHistory && history && (
-        <SidePanel panel="verlauf" title="Verlauf">
+        <SidePanel panel="verlauf" title="Verlauf" icon="verlauf">
           {/* die Verlaufsseite bringt ihren eigenen Titel und Rand mit: hier trägt das Fenster den Titel */}
           <div className="-m-4 [&>div>h1:first-child]:sr-only [&>div]:pb-4">{history}</div>
         </SidePanel>
@@ -177,9 +180,9 @@ export default function Layout({
         {children}
       </main>
 
-      <div className="fixed bottom-0 left-0 right-0 z-20 lg:left-52">
-        {/* «Gespeichert · Rückgängig» nach jeder Eingabe (core/undo.ts) */}
-        <UndoBar />
+      <div data-app-footer className="fixed bottom-0 left-0 right-0 z-20 lg:left-52">
+        {/* schmale schwarze Leiste «Gespeichert – … · Rückgängig · Verlauf» nach jeder Änderung (core/undo.ts, undoBarState.ts) */}
+        <UndoBar moduleKey={moduleKey} onHistory={canViewHistory && history ? () => openPanel('verlauf') : undefined} />
         {/* Platz für laufende Zwischenstände über dem Menü (core/FooterBar.tsx) */}
         <div id={FOOTER_SLOT_ID} />
         <nav

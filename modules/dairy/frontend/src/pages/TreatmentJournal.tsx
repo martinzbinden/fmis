@@ -17,6 +17,7 @@ import { deleteTemplate, importTreatments, loadTreatmentContext, saveTemplate, t
 import { DEFAULT_WITHDRAWAL_FACTOR, parseCownect, parseItems, suggestTemplates, withdrawalUntil, type TemplateSuggestion } from '../lib/treatments'
 import type { AnimalJournalEntry, TemplateItem, TreatmentTemplate } from '../types'
 import { errorText } from '@fmis/core/toast'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 type Row = AnimalJournalEntry & { a_name: string | null; a_lauf_nr: string | null; a_ear_tag: string | null }
 interface Case {
@@ -401,7 +402,7 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
           ))}
           <option value="alle">alle</option>
         </select>
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tier, Befund, Präparat" aria-label="Suchen: Tier, Befund, Präparat" className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm" />
+        <input type="search" onFocus={filterFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tier, Befund, Präparat" aria-label="Suchen: Tier, Befund, Präparat" className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm" />
         <span className="text-xs text-gray-500">{shown.length} Fälle</span>
       </div>
 

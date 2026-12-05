@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import Modal from './Modal'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 export interface PickParcel {
   id: string
@@ -154,7 +155,7 @@ export default function ParcelPicker({
             <div className="space-y-2">
               <input
                 autoFocus
-                type="search"
+                type="search" onFocus={filterFocus}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Suchen: Name, Kultur, Betrieb"

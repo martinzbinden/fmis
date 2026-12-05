@@ -8,6 +8,7 @@ import { loadSireOptions, sireLabel, type SireOption } from '../lib/sires'
 import { speciesOf, speciesTerms } from '../lib/species'
 import { InbreedingBadge } from './AnimalDetail'
 import type { Animal } from '../types'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 async function loadData(pg: PGlite) {
   const [females, sires, inbreeding] = await Promise.all([
@@ -95,7 +96,7 @@ export default function MatingPlanner({ moduleKey }: { moduleKey: string }) {
           </button>
         </div>
         <input
-          type="search"
+          type="search" onFocus={filterFocus}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder={`${terms.plural} filtern (Laufnummer, Name, Ohrmarke)`}

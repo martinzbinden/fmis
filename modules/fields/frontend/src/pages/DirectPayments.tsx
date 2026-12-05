@@ -24,6 +24,7 @@ import {
   type DpStored,
 } from '../lib/directPayments'
 import { cropLabel } from '../lib/rotationRules'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 const HANG_LABEL = ['18–35 %', 'über 35–50 %', 'über 50 %']
 
@@ -300,7 +301,7 @@ export default function DirectPayments() {
         <div className="flex flex-wrap items-center gap-2 px-3 py-2">
           <h2 className="mr-auto text-sm font-semibold text-gray-700">Je Parzelle</h2>
           <input
-            type="search"
+            type="search" onFocus={filterFocus}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Flurname suchen"

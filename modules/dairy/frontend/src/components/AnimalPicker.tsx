@@ -9,6 +9,8 @@ import { animalLabel, shortEarTag } from '@fmis/core/earTag'
 import AnimalOption from '@fmis/core/AnimalOption'
 import { matchRead, useTagReader } from '@fmis/core/tagReader'
 import TagReaderButton from '@fmis/core/TagReaderButton'
+import SearchOverlay from '@fmis/core/SearchOverlay'
+import { useSearchOverlay } from '@fmis/core/searchFocus'
 
 /** Tierauswahl per Laufnummer, Name oder Ohrmarke — für die Erfassungs-
  * formulare. Mit `multiple` mehrere Tiere (z.B. eine Belegperiode für die
@@ -37,6 +39,8 @@ export default function AnimalPicker({
   const [listOpen, setListOpen] = useState(false)
   // Zahlentastatur (Laufnummer, Ohrmarke); «ABC» für die Suche nach Namen
   const [abc, setAbc] = useState(false)
+  // Handy: Feld ganz oben, Treffer bis zur Tastatur (core/SearchOverlay.tsx)
+  const overlay = useSearchOverlay()
   const byId = useMemo(() => new Map(animals.map((a) => [a.id, a])), [animals])
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -57,6 +61,8 @@ export default function AnimalPicker({
   function pick(id: string) {
     onChange(multiple ? [...selected, id] : [id])
     setQuery('')
+    // einzelne Wahl beendet die Suche; bei mehreren bleibt sie offen, bis «←» (nächste Lesung/Tier gleich dazu)
+    if (!multiple) overlay.close()
   }
 
   const label = (a: Animal) => `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${animalLabel(a)}`
@@ -104,8 +110,8 @@ export default function AnimalPicker({
         </div>
       )}
       {(multiple || selected.length === 0) && (
-        <>
-          <div className="flex gap-2">
+        <SearchOverlay control={overlay} label="Tiersuche" field={
+          <div className="flex min-w-0 flex-1 gap-2">
           <input
             type="search"
             value={query}
@@ -140,8 +146,11 @@ export default function AnimalPicker({
             ☰ Liste
           </button>
           </div>
+        }>
+          {overlay.active && multiple && selected.length > 0 && <p className="mb-2 text-sm font-semibold text-brand-900">{selected.length} gewählt – «←» oben schliesst die Suche</p>}
           {listOpen && (
             <AnimalListPanel
+              tall={overlay.active}
               animals={animals}
               selected={selected}
               onPick={(id) => {
@@ -165,7 +174,7 @@ export default function AnimalPicker({
               ))}
             </ul>
           )}
-        </>
+        </SearchOverlay>
       )}
     </div>
   )
@@ -182,7 +191,21 @@ function loadSort(): AnimalSort {
 
 /** Alle Tiere als Liste, sortiert z.B. nach zuletzt abgelammt oder zuletzt
  * behandelt — wenn man die Nummer nicht weiss («die, die gestern gelammt hat»). */
-export function AnimalListPanel({ animals, selected, onPick }: { animals: Animal[]; selected: string[]; onPick: (id: string) => void }) {
+export function AnimalListPanel({
+  animals,
+  selected,
+  onPick,
+  maxHeight,
+  tall = false,
+}: {
+  animals: Animal[]
+  selected: string[]
+  onPick: (id: string) => void
+  /** Höhe der ganzen Liste in px (füllt die Anzeige, z.B. Tier-Info); sonst 20 rem */
+  maxHeight?: number
+  /** keine eigene Höhengrenze (steht schon in einer scrollenden Fläche, z.B. im Vollbild-Suchfeld) */
+  tall?: boolean
+}) {
   const species = speciesOf(useLocation().pathname.split('/')[1] ?? '')
   const { data: facts } = useQuery(loadAnimalFacts)
   const [sort, setSort] = useState<AnimalSort>(loadSort)
@@ -201,8 +224,8 @@ export function AnimalListPanel({ animals, selected, onPick }: { animals: Animal
   }
 
   return (
-    <div className="mt-2 rounded-lg border border-gray-200 bg-white">
-      <div className="flex flex-wrap gap-1.5 border-b p-2" role="radiogroup" aria-label="Sortierung">
+    <div className="mt-2 flex flex-col rounded-lg border border-gray-200 bg-white" style={maxHeight != null && !tall ? { maxHeight } : undefined}>
+      <div className="flex shrink-0 flex-wrap gap-1.5 border-b p-2" role="radiogroup" aria-label="Sortierung">
         {ANIMAL_SORTS.map((k) => (
           <button
             key={k}
@@ -217,7 +240,7 @@ export function AnimalListPanel({ animals, selected, onPick }: { animals: Animal
         ))}
       </div>
       {!facts && sort !== 'nr' && <p className="px-3 py-2 text-sm text-gray-600">Lädt …</p>}
-      <ul className="max-h-80 divide-y overflow-y-auto">
+      <ul className={`min-h-0 divide-y ${tall ? '' : maxHeight != null ? 'flex-1 overflow-y-auto' : 'max-h-80 overflow-y-auto'}`}>
         {list.slice(0, limit).map((a) => {
           const d = sortDate(a, facts, sort)
           return (

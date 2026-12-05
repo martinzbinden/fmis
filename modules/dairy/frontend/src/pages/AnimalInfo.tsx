@@ -7,6 +7,8 @@ import { animalKey, shortEarTag } from '@fmis/core/earTag'
 import AnimalOption from '@fmis/core/AnimalOption'
 import { matchRead, useTagReader } from '@fmis/core/tagReader'
 import TagReaderButton from '@fmis/core/TagReaderButton'
+import SearchOverlay from '@fmis/core/SearchOverlay'
+import { useFillHeight, useSearchOverlay } from '@fmis/core/searchFocus'
 import { useQuery } from '../hooks/useQuery'
 import { WatchlistPicker } from '../components/AnimalWarnings'
 import AnimalTimeline from '../components/AnimalTimeline'
@@ -123,6 +125,12 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
   const [listOpen, setListOpen] = useState(false)
   const [listMsg, setListMsg] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  // Handy: Suchfeld ganz oben, Treffer bis zur Tastatur (core/SearchOverlay.tsx)
+  const overlay = useSearchOverlay()
+  const closeOverlay = overlay.close
+  // Tierliste (☰) füllt die Anzeige bis zum festen Fussbereich; im Vollbild-Suchfeld scrollt die Fläche selbst,
+  // eingebettet (Stall, eigenes Blatt mit Höhengrenze) bleibt es bei der festen Höhe
+  const fill = useFillHeight(listOpen && !embedded && !overlay.active)
   const animals = useMemo(() => data?.animals ?? [], [data])
   // aktive Tiere zuerst (gleiche Endziffern bei abgegangenen Tieren)
   // Nummer (Laufnummer, Ende der Ohrmarke), Name und Geburtsdatum, auch kombiniert: «Berta», «12.3.2021», «12.3.», «3.2021»
@@ -143,6 +151,7 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
     setChangingGroup(false)
     setListMsg(null)
     input.current?.blur()
+    closeOverlay()
   }
 
   const reader = useTagReader({
@@ -166,7 +175,8 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
   return (
     <div className={`mx-auto flex max-w-lg flex-col gap-2 p-3 ${embedded ? '' : 'pb-24'}`}>
       {!embedded && !ctx && <h1 className="sr-only">Tier-Info</h1>}
-      <div className="flex items-start gap-2">
+      <SearchOverlay control={overlay} label="Tier-Info Suche" className="space-y-2" bodyClassName="space-y-2 empty:hidden" field={
+      <div className="flex min-w-0 flex-1 items-start gap-2">
         <div className="min-w-0 flex-1">
           <input
             ref={input}
@@ -204,8 +214,12 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
           <TagReaderButton reader={reader} />
         </div>
       </div>
+      }>
       {listOpen && (
+        <div ref={fill.ref}>
         <AnimalListPanel
+          tall={overlay.active}
+          maxHeight={fill.height}
           animals={animals.filter((a) => a.status === 'aktiv')}
           selected={[]}
           onPick={(animalId) => {
@@ -214,9 +228,10 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
             setListOpen(false)
           }}
         />
+        </div>
       )}
       {query.trim() && matches.length > 0 && !(matches.length === 1 && matches[0].id === id) && (
-        <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border-2 border-gray-300 bg-white">
+        <ul className={`divide-y rounded-lg border-2 border-gray-300 bg-white ${overlay.active ? '' : 'max-h-64 overflow-y-auto'}`}>
           {matches.length > 4 && <li className="px-3 py-1 text-xs text-gray-600">{matches.length} Tiere passen</li>}
           {matches.map((a) => (
             <li key={a.id}>
@@ -228,6 +243,7 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
         </ul>
       )}
       {query.trim() && matches.length === 0 && <p className="text-sm text-gray-700">Kein Tier für «{query.trim()}».</p>}
+      </SearchOverlay>
 
       {!data && <p className="text-center text-gray-500">Lädt…</p>}
       {data && !ctx && wantCapture && <p className="rounded-lg border-2 border-brand-700 bg-white p-3 text-sm font-medium text-brand-900">Zuerst das Tier wählen, dann öffnet sich «＋ Erfassen» (Gewicht, CH-TAX und mehr).</p>}

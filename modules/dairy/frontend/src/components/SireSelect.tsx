@@ -1,5 +1,7 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import AnimalOption from '@fmis/core/AnimalOption'
+import SearchOverlay from '@fmis/core/SearchOverlay'
+import { useSearchOverlay } from '@fmis/core/searchFocus'
 import { animalKey } from '@fmis/core/earTag'
 import { fmtDate } from '../lib/format'
 import type { SireOption } from '../lib/sires'
@@ -39,7 +41,15 @@ export default function SireSelect({
     const qt = q.replace(/[.\s]/g, '')
     return options.filter((o) => (o.lauf_nr ?? '').toLowerCase().startsWith(q) || (o.name ?? '').toLowerCase().includes(q) || o.ear_tag.toLowerCase().replace(/[.\s]/g, '').includes(qt))
   }, [options, query])
+  // Handy: Suchfeld ganz oben, Treffer bis zur Tastatur (core/SearchOverlay.tsx)
+  const overlay = useSearchOverlay()
+  const { activate, close: closeOverlay } = overlay
+  useEffect(() => {
+    if (open) activate()
+    else closeOverlay()
+  }, [open, activate, closeOverlay])
   function choose(o: SireOption) {
+    overlay.close()
     setOther(false)
     setOpen(false)
     setQuery('')
@@ -72,9 +82,8 @@ export default function SireSelect({
             </span>
           </button>
           {open && (
-            <div className="border-t border-gray-200 p-2">
-              {options.length > 0 && (
-                <input
+            <SearchOverlay control={overlay} label={label} className="border-t border-gray-200 p-2" field={
+                              <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -87,10 +96,10 @@ export default function SireSelect({
                   autoFocus
                   placeholder="Suchen: Nummer, Name, Ohrmarke"
                   aria-label={`${label} suchen`}
-                  className="mb-2 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base"
+                  className={`min-w-0 rounded-lg border border-gray-300 px-3 py-2.5 text-base ${overlay.active ? 'flex-1' : 'mb-2 w-full'}`}
                 />
-              )}
-              <ul className="max-h-64 divide-y overflow-y-auto" role="listbox" aria-label={label}>
+            }>
+              <ul className={`divide-y ${overlay.active ? '' : 'max-h-64 overflow-y-auto'}`} role="listbox" aria-label={label}>
                 {shown.map((o) => {
                   const active = !other && known?.key === o.key
                   return (
@@ -115,7 +124,7 @@ export default function SireSelect({
                 })}
                 {shown.length === 0 && <li className="px-2 py-2 text-sm text-gray-600">Kein Tier mit «{query.trim()}».</li>}
               </ul>
-            </div>
+            </SearchOverlay>
           )}
         </div>
       )}

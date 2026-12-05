@@ -23,6 +23,8 @@ import {
   type SearchScope,
 } from './search'
 import AppIcon from './AppIcon'
+import SearchOverlay from './SearchOverlay'
+import { useSearchOverlay } from './searchFocus'
 import {
   expandSearchGroup,
   hasResultsFor,
@@ -105,6 +107,8 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
   const setCaptures = updateSearchCaptures
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  // Handy: Suchfeld im Vollbild ganz oben, Treffer bis zur Tastatur (SearchOverlay.tsx)
+  const overlay = useSearchOverlay()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const here = moduleOfPath(pathname)
@@ -200,8 +204,14 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
   }
 
   return (
-    <div className="space-y-3">
+    <SearchOverlay
+      control={overlay}
+      label="Suche"
+      className="space-y-3"
+      bodyClassName="space-y-3"
+      field={
       <form
+        className="min-w-0 flex-1"
         onSubmit={(e) => {
           e.preventDefault()
           if (first) go(first)
@@ -222,6 +232,8 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
           className="min-h-14 w-full min-w-0 rounded-xl border-2 border-gray-300 px-4 text-lg"
         />
       </form>
+      }
+    >
       <TagReaderButton reader={reader} />
 
       {/* Bereich: eine Zeile, seitlich scrollbar */}
@@ -344,7 +356,7 @@ function SearchBody({ modules }: { modules: ModuleDescriptor[] }) {
           )
         })
       )}
-    </div>
+    </SearchOverlay>
   )
 }
 

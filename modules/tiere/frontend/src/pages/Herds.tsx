@@ -21,6 +21,7 @@ import ReaderGroupImport from '../components/ReaderGroupImport'
 import type { HerdGroup, HerdLocation, HerdSpecies, HerdStay, LaufhofMode, LocationKind, StaySlot } from '../types'
 import { errorText, notifySuccess } from '@fmis/core/toast'
 import SelectAllBox from '@fmis/core/SelectAllBox'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 const SPECIES_ICON: Record<HerdSpecies, string> = { schafe: '🐑', rinder: '🐄' }
 const SPECIES_LABEL: Record<HerdSpecies, string> = { schafe: 'Schafe', rinder: 'Rinder' }
@@ -675,7 +676,7 @@ function MoveDialog({
         <div className="relative space-y-1">
           <div className="flex gap-2">
             <input
-              type="search"
+              type="search" onFocus={filterFocus}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onFocus={() => setFocused(true)}

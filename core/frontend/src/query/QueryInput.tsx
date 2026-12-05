@@ -1,3 +1,4 @@
+import { scrollFieldToTop } from '../searchFocus'
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import Modal from '../Modal'
 import { currentPart, describeCondition, suggest, type ParsedQuery, type QueryField, type Suggestion } from './engine'
@@ -70,7 +71,11 @@ export default function QueryInput<R, C>({
             onChange(e.target.value)
             setActive(-1)
           }}
-          onFocus={() => setFocus(true)}
+          onFocus={(e) => {
+            setFocus(true)
+            // Handy: Feld unter die Kopfzeile, die Treffer (Liste der Seite) behalten den Platz über der Tastatur
+            scrollFieldToTop(e.currentTarget)
+          }}
           onBlur={() => setTimeout(() => setFocus(false), 150)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') setFocus(false)
