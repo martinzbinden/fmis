@@ -11,7 +11,7 @@ import { getCurrentUserEmail } from '@fmis/core/auth'
 import { upsertRow } from '../db/write'
 import { useQuery } from '../hooks/useQuery'
 import { inTransaction } from '../db/transaction'
-import { addSibling, assignEarTag, checkEarTag, daysSince, loadPendingOffspring, markDied, MARKING_DAYS, setOffspringSex, type LitterMember, type PendingOffspring } from '../lib/earTagPending'
+import { addSibling, assignEarTag, checkEarTag, daysSince, loadPendingOffspring, loadPendingWeights, markDied, saveWeightOnly, type PendingWeight, MARKING_DAYS, setOffspringSex, type LitterMember, type PendingOffspring } from '../lib/earTagPending'
 import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
 import EarTagSuggestions from '../components/EarTagSuggestions'
 import { undoAction } from '@fmis/core/undo'
@@ -23,8 +23,8 @@ import type { Animal } from '../types'
 import { errorText } from '@fmis/core/toast'
 
 async function loadData(pg: PGlite, requestedId: string | null) {
-  const [pending, animals, stock] = await Promise.all([loadPendingOffspring(pg, requestedId), pg.query<Animal>('select * from animals where deleted_at is null'), loadTagStock(pg)])
-  return { pending, animals: animals.rows, stock }
+  const [pending, animals, stock, weights] = await Promise.all([loadPendingOffspring(pg, requestedId), pg.query<Animal>('select * from animals where deleted_at is null'), loadTagStock(pg), loadPendingWeights(pg)])
+  return { pending, animals: animals.rows, stock, weights }
 }
 
 /** Lebende Nachkommen ohne Ohrmarke (bei der Geburt als «später» erfasst) nachtragen. */
@@ -115,6 +115,7 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
           nr={i + 1}
           key={p.id}
           p={p}
+          weights={data?.weights.get(p.id) ?? []}
           dam={byId.get(p.dam_id)}
           idByKey={idByKey}
           moduleKey={moduleKey}
@@ -139,6 +140,7 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
 function PendingCard({
   nr,
   p,
+  weights,
   dam,
   idByKey,
   moduleKey,
@@ -157,6 +159,8 @@ function PendingCard({
 }: {
   nr: number
   p: PendingOffspring
+  /** schon gespeicherte Gewichte dieses Lamms (ohne Ohrmarke), älteste zuerst */
+  weights: PendingWeight[]
   dam: Animal | undefined
   /** Tier-ID je Ohrmarken-Schlüssel (Link auf markierte Geschwister) */
   idByKey: Map<string, string>
@@ -231,6 +235,22 @@ function PendingCard({
     }
   }
 
+  // Gewicht ohne Ohrmarke speichern; bis 1 Tag nach der Geburt gilt es als Geburtsgewicht (Datum = Geburtstag)
+  async function saveWeightAlone() {
+    const kg = Number(weight)
+    if (!(kg > 0)) return setError('Gewicht eingeben.')
+    setBusy(true)
+    setError(null)
+    try {
+      await undoAction(`Gewicht ${young} ${nr}: ${Math.round(kg * 10) / 10} kg`, () => saveWeightOnly(db, p.id, kg, age <= 1 ? p.birth_date : today, getCurrentUserEmail()))
+      setWeight('')
+    } catch (err) {
+      setError(errorText(err, 'Speichern fehlgeschlagen'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function died() {
     setBusy(true)
     setError(null)
@@ -296,10 +316,23 @@ function PendingCard({
           Speichern
         </button>
       </div>
-      <label className="flex items-center gap-2 text-sm text-gray-700">
-        <span className="shrink-0">Gewicht kg (optional)</span>
-        <input value={weight} onChange={(e) => setWeight(e.target.value.replace(',', '.'))} inputMode="decimal" placeholder="z.B. 4.8" aria-label={`Gewicht ${young} ${nr}`} className="w-24 rounded-lg border border-gray-300 px-2 py-2 text-right" />
-      </label>
+      <div className="flex items-center gap-2 text-sm text-gray-700">
+        <span className="shrink-0">Gewicht kg</span>
+        <input value={weight} onChange={(e) => setWeight(e.target.value.replace(',', '.'))} inputMode="decimal" placeholder="z.B. 4.8" aria-label={`Gewicht ${young} ${nr}`} className="min-h-11 w-20 rounded-lg border border-gray-300 px-2 text-right" />
+        <button type="button" onClick={() => void saveWeightAlone()} disabled={busy || !(Number(weight) > 0)} className="min-h-11 min-w-0 flex-1 rounded-lg border-2 border-brand-700 px-2 text-sm font-semibold text-brand-700 disabled:opacity-50" title="Gewicht ohne Ohrmarke speichern; die Marke kann später folgen">
+          nur Gewicht speichern
+        </button>
+      </div>
+      {weights.length > 0 && (
+        <p className="text-sm text-gray-800">
+          {weights.map((w, i) => (
+            <span key={i}>
+              {i > 0 && ' · '}
+              {w.date === p.birth_date ? 'Geburtsgewicht' : 'Gewicht'} {w.kg} kg{w.date === p.birth_date ? '' : ` am ${fmtDate(w.date)}`}
+            </span>
+          ))}
+        </p>
+      )}
       <EarTagSuggestions free={free} slots={slots} index={nr - 1} value={earTag} onPick={setEarTag} label={`${young} ${nr}`} />
       {check && 'error' in check && <p className="text-sm text-red-600">{check.error}</p>}
       {check && 'existing' in check && check.existing && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildLambs, nursingByDam, unmarkedLabel, type LambInput } from './lambs'
+import { buildLambs, gainAt, nursingByDam, unmarkedLabel, type LambInput } from './lambs'
 
 const TODAY = '2026-11-08'
 const base = (): LambInput => ({
@@ -88,5 +88,21 @@ describe('provisorische Nummer', () => {
     expect(litterIndexOf('CH99990001|2026-11-15|CH99990002', 2)).toBe(2)
     expect(litterIndexOf(null, 1)).toBe(1)
     expect(provisionalNr('101', 2)).toBe('101-2')
+  })
+})
+
+describe('Wägung am Geburtstag ohne Ohrmarke', () => {
+  it('zählt als Geburtsgewicht statt der Schätzung und ist Grundlage der Tageszunahme', () => {
+    const input = base()
+    input.weights = [
+      { offspring_id: 'o3', animal_id: null, weigh_date: '2026-11-01', weight_kg: 4.2 },
+      { offspring_id: 'o3', animal_id: null, weigh_date: '2026-11-08', weight_kg: 5.6 },
+    ]
+    // erfasstes Geburtsgewicht am Nachkommen hat Vorrang
+    expect(buildLambs(input, TODAY).find((l) => l.key === 'o3')).toMatchObject({ birthWeight: 3.5 })
+    input.offspring.find((o) => o.id === 'o3')!.birth_weight_kg = null
+    const l = buildLambs(input, TODAY).find((x) => x.key === 'o3')!
+    expect(l).toMatchObject({ birthWeight: 4.2, birthEstimate: null, gainPerDay: 200, gainEstimated: null })
+    expect(gainAt(l, '2026-11-08', 5.6)).toMatchObject({ basis: 'geburt', fromKg: 4.2, gain: 200 })
   })
 })

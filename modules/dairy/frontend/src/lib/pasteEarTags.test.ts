@@ -60,6 +60,7 @@ beforeAll(async () => {
     create table pedigree (id uuid primary key, animal_key text, ear_tag text, sire_key text, dam_key text, breed_code text, name text,
       birth_date date, sex text, source text, deleted_at timestamptz);
     create table lamb_selection (id uuid primary key, animal_key text, offspring_id uuid, purpose text, leaning text, deleted_at timestamptz);
+    create table animal_weights (id uuid primary key, animal_id uuid, offspring_id uuid, weigh_date date not null, weight_kg numeric(5,1) not null, notes text, created_by text, updated_at timestamptz not null default now(), deleted_at timestamptz);
     create table animal_journal (id uuid primary key, animal_id uuid, offspring_id uuid, ear_tag text, entry_date date, last_date date,
       release_milk_date date, release_meat_date date, corrects_id uuid, deleted_at timestamptz);
   `)

@@ -202,7 +202,45 @@ export async function assignEarTag(
     result = { animalId: await addOffspringAnimal(pg, ensurePedigree, { earTag, key, sex: input.sex, birth_date: p.birth_date, dam, sireKey: p.sire_key }), created: true }
   }
   await adoptJournal(pg, p.id, result.animalId, earTag)
+  await adoptWeights(pg, p.id, result.animalId)
   return result
+}
+
+/** Gewichte, die vor der Ohrmarke nur für das Lamm (offspring_id) erfasst wurden, gehen ans Tier: Es wird nur
+ * `animal_id` ergänzt; Datum, Gewicht und Notiz bleiben unverändert. */
+export async function adoptWeights(pg: PGlite, offspringId: string, animalId: string): Promise<number> {
+  const { rows } = await pg.query<Record<string, unknown>>('select * from animal_weights where offspring_id = $1 and animal_id is null and deleted_at is null', [offspringId])
+  for (const r of rows) await upsertRow(pg, 'animal_weights', { ...r, id: String(r.id), animal_id: animalId, weigh_date: isoDate(r.weigh_date), weight_kg: num(r.weight_kg) } as never)
+  return rows.length
+}
+
+export interface PendingWeight {
+  date: string
+  kg: number
+}
+
+/** Gewichte der Lämmer ohne Ohrmarke (nur offspring_id), je Nachkomme, älteste zuerst. */
+export async function loadPendingWeights(pg: PGlite): Promise<Map<string, PendingWeight[]>> {
+  const { rows } = await pg.query<Record<string, unknown>>(
+    'select offspring_id, weigh_date, weight_kg from animal_weights where offspring_id is not null and animal_id is null and deleted_at is null order by weigh_date, updated_at',
+  )
+  const m = new Map<string, PendingWeight[]>()
+  for (const r of rows) m.set(String(r.offspring_id), [...(m.get(String(r.offspring_id)) ?? []), { date: isoDate(r.weigh_date)!, kg: num(r.weight_kg)! }])
+  return m
+}
+
+/** Gewicht eines Lamms ohne Ohrmarke speichern (nur offspring_id). Bestehende Gewichte bleiben. */
+export async function saveWeightOnly(pg: PGlite, offspringId: string, kg: number, date: string, createdBy: string | null): Promise<void> {
+  if (!(kg > 0)) throw new Error('Gewicht eingeben.')
+  await upsertRow(pg, 'animal_weights', {
+    id: crypto.randomUUID(),
+    animal_id: null,
+    offspring_id: offspringId,
+    weigh_date: date,
+    weight_kg: Math.round(kg * 10) / 10,
+    notes: 'ohne Ohrmarke',
+    created_by: createdBy,
+  })
 }
 
 /** Einträge, die vor der Ohrmarke für das Lamm erfasst wurden (schema/0028), gehen ans Tier —

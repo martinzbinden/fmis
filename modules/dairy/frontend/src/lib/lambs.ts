@@ -168,10 +168,12 @@ export function buildLambs(input: LambInput, today: string, fallbackBirthKg?: nu
 
   const out: Lamb[] = []
   const seen = new Set<string>()
-  const add = (l: Omit<Lamb, 'ageDays' | 'weights' | 'gainPerDay' | 'birthEstimate' | 'gainEstimated' | 'weanDate' | 'nursing' | 'bucketFrom' | 'suckling'>) => {
-    const ageDays = daysBetween(l.birthDate, today)
+  const add = (l0: Omit<Lamb, 'ageDays' | 'weights' | 'gainPerDay' | 'birthEstimate' | 'gainEstimated' | 'weanDate' | 'nursing' | 'bucketFrom' | 'suckling'>) => {
+    const ageDays = daysBetween(l0.birthDate, today)
     if (ageDays < 0 || ageDays > LAMB_MAX_DAYS) return
-    const weights = weighings(l.offspringId, l.animalId)
+    const weights = weighings(l0.offspringId, l0.animalId)
+    // Ohne Geburtsgewicht am Wurf gilt eine Wägung am Geburtstag (auch ohne Ohrmarke erfasst) als Geburtsgewicht
+    const l = l0.birthWeight == null ? { ...l0, birthWeight: weights.find((w) => w.date === l0.birthDate)?.kg ?? null } : l0
     const first = l.birthWeight != null ? { date: l.birthDate, kg: l.birthWeight } : weights[0]
     const last = weights[weights.length - 1]
     const days = first && last ? daysBetween(first.date, last.date) : 0

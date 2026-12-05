@@ -27,13 +27,20 @@ import type { JournalCategory } from '../types'
 
 type Action = '' | 'absetzen' | 'eimer' | 'waegen' | 'muetter' | 'fuetterung' | 'behandlung' | 'beobachtung'
 const ACTIONS: { key: Exclude<Action, ''>; icon: string; label: string }[] = [
+  { key: 'waegen', icon: '⚖️', label: 'Wägen' },
+  { key: 'fuetterung', icon: '🍼', label: 'Schoppen / Fütterung' },
+  { key: 'behandlung', icon: '💉', label: 'Drenchen / Behandlung' },
   { key: 'absetzen', icon: '✂️', label: 'Absetzen' },
   { key: 'eimer', icon: '🪣', label: 'Eimer / bei der Mutter' },
-  { key: 'waegen', icon: '⚖️', label: 'Wägen' },
-  { key: 'muetter', icon: '🔖', label: 'Mütter auf Merkliste' },
-  { key: 'fuetterung', icon: '🍼', label: 'Schoppen / Fütterung' },
-  { key: 'behandlung', icon: '💉', label: 'Behandlung (Drenchen, Bolus …)' },
   { key: 'beobachtung', icon: '👁️', label: 'Beobachtung' },
+  { key: 'muetter', icon: '🔖', label: 'Mütter auf Merkliste' },
+]
+/** Reihenfolge der Liste: jüngste zuoberst ist die Vorgabe (Stall: die Neugeborenen zuerst) */
+type Sort = 'jung' | 'alt' | 'nr'
+const SORTS: { key: Sort; label: string }[] = [
+  { key: 'jung', label: 'Jüngste zuerst' },
+  { key: 'alt', label: 'Älteste zuerst' },
+  { key: 'nr', label: 'Nummer' },
 ]
 const JOURNAL: Partial<Record<Action, JournalCategory>> = { fuetterung: 'fuetterung', behandlung: 'behandlung', beobachtung: 'beobachtung' }
 type Status = 'alle' | 'saugend' | 'abgesetzt'
@@ -88,6 +95,9 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   const [group, setGroup] = useState('')
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [sort, setSort] = useState<Sort>('jung')
+  // Lämmer aus dem Link (?tier=, ?mutter=) bleiben sichtbar, auch wenn ein Filter sie sonst ausblendet
+  const [pinned, setPinned] = useState<Set<string>>(new Set())
   // beim Absetzen nachfragen, wenn die Zuchtauswahl noch offen ist
   const [openChoice, setOpenChoice] = useState<OpenBirth[] | null>(null)
 
@@ -97,14 +107,17 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
     if (preselected || !data) return
     const dams = new Set((params.get('mutter') ?? '').split(',').filter(Boolean))
     const tiere = new Set((params.get('tier') ?? '').split(',').filter(Boolean))
-    setSelected(new Set(lambs.filter((l) => (dams.size && l.damId && dams.has(l.damId) && l.nursing) || (tiere.size && ((l.animalId && tiere.has(l.animalId)) || tiere.has(l.key)))).map((l) => l.key)))
+    const keys = new Set(lambs.filter((l) => (dams.size && l.damId && dams.has(l.damId) && l.nursing) || (tiere.size && ((l.animalId && tiere.has(l.animalId)) || tiere.has(l.key)))).map((l) => l.key))
+    setSelected(keys)
+    setPinned(keys)
     setPreselected(true)
   }, [data, lambs, params, preselected])
 
   const eligible = (l: Lamb) => (action === 'absetzen' || action === 'eimer' ? l.nursing : true)
   const visible = lambs.filter(
     (l) =>
-      eligible(l) &&
+      pinned.has(l.key) ||
+      (eligible(l) &&
       (status === 'alle' || (status === 'saugend' ? l.nursing : !l.nursing)) &&
       (!dueOnly || l.ageDays >= WEAN_FROM_DAYS) &&
       (!sex || l.sex === sex) &&
@@ -115,7 +128,13 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
           .join(' ')
           .toLowerCase()
           .replace(/[.\s]/g, '')
-          .includes(search.toLowerCase().replace(/[.\s]/g, ''))),
+          .includes(search.toLowerCase().replace(/[.\s]/g, '')))),
+  )
+  const byNr = (l: Lamb) => l.lauf_nr ?? l.earTag ?? ''
+  visible.sort((a, b) =>
+    sort === 'nr'
+      ? byNr(a).localeCompare(byNr(b), 'de', { numeric: true }) || b.birthDate.localeCompare(a.birthDate)
+      : (sort === 'jung' ? -1 : 1) * (a.birthDate.localeCompare(b.birthDate) || (a.reportedAt ?? '').localeCompare(b.reportedAt ?? '') || a.litterIndex - b.litterIndex),
   )
   const chosen = visible.filter((l) => selected.has(l.key))
   const groupNames = [...new Set(groupOf.values())].sort()
@@ -138,6 +157,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   const [weighDay, setWeighDay] = useState(today)
 
   const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm ${on ? 'border-brand-700 bg-brand-700 font-semibold text-white' : 'border-gray-300 bg-white text-gray-800'}`
+  const big = (on: boolean) => `flex min-h-16 flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 py-2 ${on ? 'border-brand-700 bg-brand-700 font-semibold text-white' : 'border-gray-300 bg-white text-gray-800'}`
   const due = lambs.filter((l) => l.nursing && l.ageDays >= WEAN_FROM_DAYS).length
 
   return (
@@ -149,11 +169,19 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
         </span>
       </div>
 
-      <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm">
-        <div className="text-sm font-medium text-gray-800">Aktion</div>
+      <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm" aria-label="Tätigkeit">
+        <div className="text-sm font-medium text-gray-800">Was machst du? Tätigkeit wählen</div>
+        <div className="grid grid-cols-3 gap-2">
+          {ACTIONS.slice(0, 3).map((a) => (
+            <button key={a.key} type="button" aria-pressed={action === a.key} onClick={() => chooseAction(action === a.key ? '' : a.key)} className={`${big(action === a.key)} flex-col text-center`}>
+              <span className="text-2xl leading-none">{a.icon}</span>
+              <span className="text-sm leading-tight">{a.label}</span>
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap gap-1.5">
-          {ACTIONS.map((a) => (
-            <button key={a.key} type="button" onClick={() => chooseAction(action === a.key ? '' : a.key)} className={chip(action === a.key)}>
+          {ACTIONS.slice(3).map((a) => (
+            <button key={a.key} type="button" aria-pressed={action === a.key} onClick={() => chooseAction(action === a.key ? '' : a.key)} className={chip(action === a.key)}>
               {a.icon} {a.label}
             </button>
           ))}
@@ -179,6 +207,13 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suche: Nummer, Ohrmarke, Mutter" aria-label="Lämmer suchen: Nummer, Ohrmarke, Mutter" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base" />
+          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Reihenfolge" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm">
+            {SORTS.map((o) => (
+              <option key={o.key} value={o.key}>
+                {o.label}
+              </option>
+            ))}
+          </select>
           {groupNames.length > 0 && (
             <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Tiergruppe" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm">
               <option value="">alle Tiergruppen</option>
@@ -412,7 +447,7 @@ function WeanPanel({
           {chosenLambs.map((l) => (
             <li key={l.key} className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate">{label(l)}</span>
-              <NumberInput min={0} step={0.1} value={kg[l.key] ?? ''} placeholder="kg" onChange={(e) => setKg((k) => ({ ...k, [l.key]: e.target.value }))} className="min-h-11 w-24 rounded-lg border border-gray-300 px-2 text-right" aria-label={`Gewicht ${label(l)}`} />
+              <NumberInput min={0} step={0.1} value={kg[l.key] ?? ''} placeholder="kg" onChange={(e) => setKg((k) => ({ ...k, [l.key]: e.target.value }))} className="min-h-11 w-20 shrink-0 rounded-lg border border-gray-300 px-2 text-right" aria-label={`Gewicht ${label(l)}`} />
             </li>
           ))}
         </ul>
@@ -504,7 +539,7 @@ function WeighPanel({ lambs: chosenLambs, onDone }: { lambs: Row[]; onDone: (dat
         {chosenLambs.map((l) => (
           <li key={l.key} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">{label(l)}</span>
-            <NumberInput min={0} step={0.1} value={kg[l.key] ?? ''} placeholder="kg" onChange={(e) => setKg((k) => ({ ...k, [l.key]: e.target.value }))} className="min-h-11 w-24 rounded-lg border border-gray-300 px-2 text-right" aria-label={`Gewicht ${label(l)}`} />
+            <NumberInput min={0} step={0.1} value={kg[l.key] ?? ''} placeholder="kg" onChange={(e) => setKg((k) => ({ ...k, [l.key]: e.target.value }))} className="min-h-11 w-20 shrink-0 rounded-lg border border-gray-300 px-2 text-right" aria-label={`Gewicht ${label(l)}`} />
           </li>
         ))}
       </ul>
