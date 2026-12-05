@@ -12,6 +12,7 @@ import { inTransaction } from '../db/transaction'
 import AnimalPicker from '../components/AnimalPicker'
 import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
 import BirthCard from '../components/BirthCard'
+import BirthGroupSuggestion from '../components/BirthGroupSuggestion'
 import EarTagSuggestions from '../components/EarTagSuggestions'
 import AnimalWarnings from '../components/AnimalWarnings'
 import { animalWarnings, eventsOf, loadAnimalEvents } from '../lib/animalWarnings'
@@ -90,7 +91,9 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
   const [offspring, setOffspring] = useState<OffspringInput[]>([{ ...EMPTY_OFFSPRING }])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState<{ birthId: string; damId: string; count: number; later: number } | null>(null)
+  const [done, setDone] = useState<{ birthId: string; damId: string; count: number; later: number; date: string; animalIds: string[] } | null>(null)
+  // Gruppenkarte nach der Geburt weggeklickt
+  const [groupHidden, setGroupHidden] = useState(false)
   // Entscheid einer früheren Geburt aus der Liste geöffnet
   const [openBirth, setOpenBirth] = useState<string | null>(null)
   // frühere Geburt bearbeiten (Datum, Vater, weiteres Jungtier …)
@@ -182,9 +185,10 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
     try {
       const n = offspring.length
       const result = await undoAction(`${word.event} ${animalLabel(dam)}, ${n} ${n === 1 ? word.young : word.youngPl}`, () => inTransaction(db, (tx) => recordBirth(tx, input)))
-      setDone({ birthId: result.birthId, damId: dam.id, count: result.newAnimalIds.length, later: offspring.filter((o) => o.fate === 'lebend' && o.tag_later && !o.ear_tag.trim()).length })
+      setDone({ birthId: result.birthId, damId: dam.id, count: result.newAnimalIds.length, later: offspring.filter((o) => o.fate === 'lebend' && o.tag_later && !o.ear_tag.trim()).length, date, animalIds: result.newAnimalIds })
       // Zuchtauswahl (und Ursache bei toten Jungtieren) gleich im Dialog
       setOpenBirth(result.birthId)
+      setGroupHidden(false)
       setDamIds([])
       setOffspring([{ ...EMPTY_OFFSPRING }])
       setNotes('')
@@ -235,6 +239,18 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
             .
           </div>
         </div>
+      )}
+      {done && !groupHidden && (
+        <BirthGroupSuggestion
+          key={done.birthId}
+          moduleKey={moduleKey}
+          sheep={species === 'sheep'}
+          damId={done.damId}
+          date={done.date}
+          offspringIds={done.animalIds}
+          untagged={done.later}
+          onHide={() => setGroupHidden(true)}
+        />
       )}
       {openBirth && <BreedingChoiceDialog moduleKey={moduleKey} births={[{ birthId: openBirth }]} title="Zuchtauswahl" onClose={() => setOpenBirth(null)} />}
 

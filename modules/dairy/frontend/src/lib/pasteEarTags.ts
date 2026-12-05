@@ -12,6 +12,8 @@ import { animalKey, shortEarTag } from '@fmis/core/earTag'
 import { inTransaction } from '../db/transaction'
 import { assignEarTag, checkEarTag, loadPendingOffspring, type PendingOffspring } from './earTagPending'
 import { fmtDate, isoDate } from './format'
+import { notifyInfo } from '@fmis/core/toast'
+import { placeLambsInDamGroup, type LambForGroup } from './lambToDamGroup'
 import { provisionalNr } from './lambs'
 import { speciesOf } from './species'
 import type { Animal } from '../types'
@@ -253,10 +255,15 @@ export async function loadEarTagContext(db: PGlite, keys: string[]): Promise<Ear
 /** Schreibt die bestätigten Zuteilungen über assignEarTag, alle in einer Transaktion.
  * Was inzwischen schon eine Ohrmarke hat, wird übersprungen (nie überschrieben). */
 export async function applyEarTags(db: PGlite, rows: CheckedRow[]): Promise<number> {
+  return (await writeEarTags(db, rows)).n
+}
+
+async function writeEarTags(db: PGlite, rows: CheckedRow[]): Promise<{ n: number; lambs: LambForGroup[] }> {
   const values = rows.map((r) => r.value as EarTagValue | null).filter((v): v is EarTagValue => v != null)
   return inTransaction(db, async (tx) => {
     const pending = new Map((await loadPendingOffspring(tx)).map((p) => [p.id, p]))
     let n = 0
+    const lambs: LambForGroup[] = []
     for (const v of values) {
       const p = pending.get(v.offspring_id)
       if (!p) continue
@@ -269,12 +276,25 @@ export async function applyEarTags(db: PGlite, rows: CheckedRow[]): Promise<numb
       const { rows: animals } = await tx.query<Animal>('select * from animals where deleted_at is null')
       const dam = animals.find((a) => a.id === v.dam_id)
       if (!dam) throw new Error('Muttertier nicht gefunden.')
-      await assignEarTag(tx, p, { earTag: v.ear_tag, sex: v.sex }, dam, animals)
+      const res = await assignEarTag(tx, p, { earTag: v.ear_tag, sex: v.sex }, dam, animals)
+      lambs.push({ animalId: res.animalId, damId: dam.id, offspringId: p.id })
       pending.delete(p.id)
       n++
     }
-    return n
+    return { n, lambs }
   })
+}
+
+/** Wie applyEarTags, danach (einmal je Stapel, nach der Transaktion, best effort) die Tiere in die Gruppe der Mutter. */
+async function applyEarTagsWithGroups(db: PGlite, moduleKey: string, rows: CheckedRow[]): Promise<number> {
+  const { n, lambs } = await writeEarTags(db, rows)
+  const placed = await placeLambsInDamGroup(db, moduleKey, lambs)
+  if (placed.size > 0) {
+    const byGroup = new Map<string, number>()
+    for (const name of placed.values()) byGroup.set(name, (byGroup.get(name) ?? 0) + 1)
+    notifyInfo(`In die Gruppe der Mutter gekommen: ${[...byGroup].map(([name, c]) => `${c} nach «${name}»`).join(', ')}`)
+  }
+  return n
 }
 
 export function earTagPasteImporter(moduleKey: string): PasteImporter {
@@ -295,6 +315,6 @@ export function earTagPasteImporter(moduleKey: string): PasteImporter {
       const keys = rows.map((r) => animalKey(readText(r.ohrmarke))).filter((k): k is string => !!k)
       return checkEarTagRows(rows, await loadEarTagContext(db, keys), young)
     },
-    apply: applyEarTags,
+    apply: (db, rows) => applyEarTagsWithGroups(db, moduleKey, rows),
   }
 }

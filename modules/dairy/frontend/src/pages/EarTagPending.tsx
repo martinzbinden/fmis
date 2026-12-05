@@ -16,6 +16,7 @@ import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
 import EarTagSuggestions from '../components/EarTagSuggestions'
 import { undoAction } from '@fmis/core/undo'
 import { loadTagStock } from '../lib/earTagStock'
+import { placeLambsInDamGroup } from '../lib/lambToDamGroup'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import type { Animal } from '../types'
@@ -42,7 +43,7 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
     }
     return m
   }, [data])
-  const [saved, setSaved] = useState<{ earTag: string; animalId: string; created: boolean }[]>([])
+  const [saved, setSaved] = useState<{ earTag: string; animalId: string; created: boolean; group?: string }[]>([])
   // Eingaben aller Karten: eine Marke, die eine Karte schon hat, schlägt keine andere mehr vor
   const [typed, setTyped] = useState<Record<string, string>>({})
   const today = localTodayIso()
@@ -83,6 +84,7 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
                 {shortEarTag(s.earTag)}
               </Link>
               {!s.created && ' (schon im Bestand, verknüpft)'}
+              {s.group && ` – kommt in Gruppe «${s.group}» der Mutter`}
             </span>
           ))}
           <div className="mt-1 text-xs text-green-800">Die Meldung an die TVD bleibt wie bisher separat.</div>
@@ -172,7 +174,7 @@ function PendingCard({
   active: boolean
   onActivate: () => void
   scanned: { earTag: string; n: number } | null
-  onSaved: (s: { earTag: string; animalId: string; created: boolean }) => void
+  onSaved: (s: { earTag: string; animalId: string; created: boolean; group?: string }) => void
 }) {
   const db = useDb()
   const [earTag, setEarTag] = useState('')
@@ -220,7 +222,9 @@ function PendingCard({
         }
         return res
       })
-      onSaved({ earTag, ...r })
+      // nach der Transaktion, best effort: ein Fehler lässt die Ohrmarke bestehen
+      const group = (await placeLambsInDamGroup(db, moduleKey, [{ animalId: r.animalId, damId: dam.id, offspringId: p.id }])).get(r.animalId)
+      onSaved({ earTag, ...r, group })
     } catch (err) {
       setError(errorText(err, 'Speichern fehlgeschlagen'))
       setBusy(false)
