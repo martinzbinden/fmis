@@ -3,8 +3,6 @@ import PhotoThumbs from '../components/PhotoThumbs'
 import PhotoStrip from '@fmis/core/PhotoStrip'
 import { useWorkPhotos } from '../lib/workPhotos'
 import { loadDamYoung, loadProvisionalYoung } from '../lib/provisional'
-// Pendenz als Folgearbeit im Arbeitsplan (Modul Betrieb), erst bei Bedarf geladen
-const FollowUpDialog = lazy(() => import('@fmis/betrieb/components/FollowUpDialog'))
 import { loadPhotos, uploadPendingPhotos, type JournalPhoto } from '../lib/photos'
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
@@ -42,6 +40,9 @@ import { daysBetween, fmtAge, fmtDate, isoDate, localTodayIso, num, todayIso } f
 import { speciesOf, speciesTerms } from '../lib/species'
 import { loadLambs } from '../lib/lambs'
 import { AUTO_LIST_MAX_DAYS, birthOfAnimal } from '../lib/breedingChoice'
+
+// Pendenz als Folgearbeit im Arbeitsplan (Modul Betrieb), erst bei Bedarf geladen
+const FollowUpDialog = lazy(() => import('@fmis/betrieb/components/FollowUpDialog'))
 // lazy: BirthFollowUp nutzt InbreedingBadge aus dieser Datei
 const BirthFollowUp = lazy(() => import('../components/BirthFollowUp'))
 import type { AnimalJournalEntry, LactationSummary } from '../types'
