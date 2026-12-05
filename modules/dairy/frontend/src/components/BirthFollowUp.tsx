@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { animalLabel, shortEarTag } from '@fmis/core/earTag'
+import { animalKey } from '@fmis/core/earTag'
+import AnimalTag, { TvdNr } from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { useDb } from '@fmis/core/DbContext'
 import { errorText } from '@fmis/core/toast'
 import { useQuery } from '../hooks/useQuery'
@@ -72,6 +73,8 @@ export default function BirthFollowUp({
   const young = species === 'sheep' ? 'Lamm' : 'Kalb'
   const today = localTodayIso()
   const { data, error } = useQuery((pg) => loadFollowUpLambs(pg, birthId, today), [birthId])
+  // Jungtiere im Bestand (Laufnummer, Name, Link zur Tier-Info) nach Ohrmarken-Schlüssel
+  const { data: stock } = useQuery(async (pg) => new Map((await pg.query<{ id: string; ear_tag: string; lauf_nr: string | null; name: string | null }>('select id, ear_tag, lauf_nr, name from animals where deleted_at is null')).rows.map((a) => [animalKey(a.ear_tag), a])), [])
   // Der Herdenvergleich dauert; einmal rechnen, damit die Knöpfe bei jedem Tipp sofort reagieren
   const [parents, setParents] = useState<FollowUpParents | null | undefined>(undefined)
   useEffect(() => {
@@ -90,7 +93,7 @@ export default function BirthFollowUp({
       {title && <h2 className="text-sm font-semibold text-gray-700">{title}</h2>}
       {parents === undefined && <p className="text-gray-600">Lade Daten zu den Eltern …</p>}
       {parents === null && <p className="text-gray-600">Daten zu den Eltern nicht verfügbar.</p>}
-      {parents && <Parents p={parents} />}
+      {parents && <Parents p={parents} moduleKey={moduleKey} />}
       {data?.lambs.length === 0 && <p className="text-gray-600">Keine Nachkommen erfasst.</p>}
       {data?.lambs.map((lamb, i) =>
         only && !only.includes(lamb.id) ? null : lamb.dead ? (
@@ -108,6 +111,8 @@ export default function BirthFollowUp({
             lamb={lamb}
             nr={i + 1}
             young={young}
+            moduleKey={moduleKey}
+            animal={lamb.ear_tag ? stock?.get(animalKey(lamb.ear_tag)) : undefined}
             recommendation={parents ? recommendLamb({ sex: lamb.sex, ...parents.basis }) : null}
             draft={draft && onDraft ? { value: draft.choices[lamb.id], has: lamb.id in draft.choices, set: (v) => onDraft((d) => ({ ...d, choices: { ...d.choices, [lamb.id]: v } })) } : undefined}
           />
@@ -117,7 +122,7 @@ export default function BirthFollowUp({
   )
 }
 
-function Parents({ p: { dam, sire, inbreeding } }: { p: FollowUpParents }) {
+function Parents({ p: { dam, sire, inbreeding }, moduleKey }: { p: FollowUpParents; moduleKey: string }) {
   const p = dam.performance
   const scc = p?.scc_geo ?? null
   return (
@@ -125,14 +130,7 @@ function Parents({ p: { dam, sire, inbreeding } }: { p: FollowUpParents }) {
       <section className="space-y-0.5">
         <h3 className="font-semibold text-gray-900">
           Mutter{' '}
-          {dam.id ? (
-            <Link to={`../tiere/${dam.id}`} relative="path" className="text-brand-700">
-              {dam.lauf_nr ? `${dam.lauf_nr} · ` : ''}
-              {animalLabel({ ear_tag: dam.ear_tag ?? '', name: dam.name })}
-            </Link>
-          ) : (
-            'unbekannt'
-          )}
+          {dam.id ? <AnimalTag animal={dam} to={tierInfoPath(moduleKey, dam.id)} className="align-bottom text-brand-700" /> : 'unbekannt'}
         </h3>
         {p ? (
           <p className="text-gray-800">
@@ -155,13 +153,10 @@ function Parents({ p: { dam, sire, inbreeding } }: { p: FollowUpParents }) {
         <h3 className="font-semibold text-gray-900">
           Vater{' '}
           {sire.ear_tag ? (
-            sire.id ? (
-              <Link to={`../tiere/${sire.id}`} relative="path" className="text-brand-700">
-                {sire.name || shortEarTag(sire.ear_tag)}
-              </Link>
-            ) : (
-              sire.name || shortEarTag(sire.ear_tag)
-            )
+            <>
+              <TvdNr earTag={sire.ear_tag} to={sire.id ? tierInfoPath(moduleKey, sire.id) : null} className="text-brand-700" />
+              {sire.name && <span className="ml-1.5">{sire.name}</span>}
+            </>
           ) : (
             'unbekannt'
           )}
@@ -183,12 +178,17 @@ function LiveLamb({
   lamb,
   nr,
   young,
+  moduleKey,
+  animal,
   recommendation: rec,
   draft,
 }: {
   lamb: FollowUpLamb
   nr: number
   young: string
+  moduleKey: string
+  /** das Jungtier im Bestand, falls schon angelegt */
+  animal?: { id: string; lauf_nr: string | null; name: string | null }
   recommendation: Recommendation | null
   draft?: { value: Preselection | null | undefined; has: boolean; set: (v: Preselection | null) => void }
 }) {
@@ -213,7 +213,9 @@ function LiveLamb({
       <h3 className="font-semibold text-gray-900">
         {sexSign(lamb.sex)}
         {young} {nr}
-        <span className="ml-1 font-normal text-gray-600">{lamb.ear_tag ? shortEarTag(lamb.ear_tag) : 'Ohrmarke offen'}</span>
+        <span className="ml-1 font-normal text-gray-600">
+          {lamb.ear_tag ? <AnimalTag animal={{ ear_tag: lamb.ear_tag, lauf_nr: animal?.lauf_nr, name: animal?.name }} to={animal ? tierInfoPath(moduleKey, animal.id) : null} className="align-bottom" /> : 'Ohrmarke offen'}
+        </span>
       </h3>
       {rec && (
         <p className="text-gray-800">

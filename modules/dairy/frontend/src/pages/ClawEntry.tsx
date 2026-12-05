@@ -5,7 +5,9 @@ import type { PGlite } from '@electric-sql/pglite'
 import { getCurrentUserEmail } from '@fmis/core/auth'
 import AnimalOption from '@fmis/core/AnimalOption'
 import { useDb } from '@fmis/core/DbContext'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { notifyError, notifySuccess, errorText } from '@fmis/core/toast'
 import { matchRead, useTagReader } from '@fmis/core/tagReader'
 import TagReaderButton from '@fmis/core/TagReaderButton'
@@ -84,7 +86,11 @@ function writeRound(k: string, r: Round | null) {
     // nur bis zum Neuladen
   }
 }
-const label = (a: Animal | undefined) => (a ? `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)}${a.name ? ` ${a.name}` : ''}` : 'unbekanntes Tier')
+const label = (a: Animal | undefined) => (a ? animalText(a) : 'unbekanntes Tier')
+/** Tier auf der Seite: Laufnr + TVD (mit Link zur Tier-Info, ausser in Knöpfen) + Name. */
+function Tier({ a, moduleKey, link = true }: { a: Animal | undefined; moduleKey: string; link?: boolean }) {
+  return a ? <AnimalTag animal={a} to={link ? tierInfoPath(moduleKey, a.id) : undefined} /> : <>unbekanntes Tier</>
+}
 const EMPTY_MH: Record<Foot, number | null> = { VL: null, VR: null, HL: null, HR: null }
 
 /** Klauengesundheit erfassen: Durchgang (Datum, Klauenpfleger/in), dann je Tier Befunde,
@@ -336,16 +342,20 @@ export default function ClawEntry({ moduleKey }: { moduleKey: string }) {
           {list.map((e) => {
             const bad = lesions(e).length > 0 || isLame(e, species)
             return (
-              <li key={e.id}>
-                <Link to={`/${moduleKey}/tiere/${e.animal_id}#klauen`} className="flex min-h-12 items-center gap-2 px-3 py-1.5 active:bg-gray-50">
+              <li key={e.id} className="relative">
+                {/* überdeckter Link: die ganze Zeile führt zu den Klauen, die TVD-Nummer liegt darüber */}
+                <Link to={`/${moduleKey}/tiere/${e.animal_id}#klauen`} aria-label={`${label(byId.get(e.animal_id))}, Klauen öffnen`} className="absolute inset-0" />
+                <div className="flex min-h-12 items-center gap-2 px-3 py-1.5 active:bg-gray-50">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-gray-900">{label(byId.get(e.animal_id))}</span>
+                    <span className="block font-medium text-gray-900">
+                      <Tier a={byId.get(e.animal_id)} moduleKey={moduleKey} />
+                    </span>
                     <span className={`block text-sm ${bad ? 'font-medium text-red-800' : 'text-gray-600'}`}>{examSummary(e, species)}</span>
                   </span>
                   <span className="text-gray-500" aria-hidden>
                     ›
                   </span>
-                </Link>
+                </div>
               </li>
             )
           })}
@@ -479,9 +489,9 @@ export default function ClawEntry({ moduleKey }: { moduleKey: string }) {
                 const s = status.get(a.id)!
                 return (
                   <li key={a.id} className="flex items-baseline justify-between gap-2 py-1.5">
-                    <Link to={`../tiere/${a.id}`} relative="path" className="font-medium text-brand-700">
-                      {label(a)}
-                    </Link>
+                    <span className="min-w-0 font-medium">
+                      <Tier a={a} moduleKey={moduleKey} />
+                    </span>
                     <span className="text-right text-xs text-gray-700">
                       {fmtDate(s.last.exam_date)}: {examSummary(s.last, species)}
                     </span>
@@ -589,7 +599,9 @@ export default function ClawEntry({ moduleKey }: { moduleKey: string }) {
           {animal && (
             <div className="space-y-3">
               <div className="rounded-lg bg-gray-900 px-3 py-2 text-white">
-                <div className="text-xl font-bold">{label(animal)}</div>
+                <div className="text-xl font-bold">
+                  <Tier a={animal} moduleKey={moduleKey} />
+                </div>
                 <div className="text-sm text-gray-200">
                   {viaReader ? '📡 vom Lesegerät · ' : ''}
                   {editId
@@ -759,7 +771,9 @@ export default function ClawEntry({ moduleKey }: { moduleKey: string }) {
           {flash && <p className="rounded-lg bg-green-100 px-3 py-2 text-sm font-semibold text-green-900">✓ {flash}</p>}
           {after && (
             <div>
-              <div className="text-sm font-semibold text-gray-900">{label(byId.get(after.animalId))}</div>
+              <div className="text-sm font-semibold text-gray-900">
+                <Tier a={byId.get(after.animalId)} moduleKey={moduleKey} />
+              </div>
               <AnimalWarnings animalIds={[after.animalId]} warnings={after.warnings} />
             </div>
           )}
@@ -779,7 +793,9 @@ export default function ClawEntry({ moduleKey }: { moduleKey: string }) {
               }}
               className="flex min-h-12 w-full items-center gap-2 px-3 py-1 text-left"
             >
-              <span className="min-w-0 flex-1 truncate">{label(byId.get(e.animal_id))}</span>
+              <span className="min-w-0 flex-1">
+                <Tier a={byId.get(e.animal_id)} moduleKey={moduleKey} link={false} />
+              </span>
               {e.source === 'reader' && <span aria-label="vom Lesegerät">📡</span>}
               <span className={`text-right text-sm ${(worstMh(e) ?? 0) >= 3 ? 'font-semibold text-red-700' : 'text-gray-700'}`}>{examSummary(e, species)}</span>
             </button>

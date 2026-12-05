@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { animalLabel, shortEarTag } from '@fmis/core/earTag'
+import AnimalTag, { TvdNr } from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import NumberInput from '@fmis/core/NumberInput'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
 import { useQuery } from '../hooks/useQuery'
@@ -12,6 +13,7 @@ import { speciesOf } from '../lib/species'
 import { loadSettings } from './LambSelection'
 import { useProviandePrices } from '../lib/proviandePrices'
 import PageTitle from '@fmis/core/PageTitle'
+import AnimalCard, { CardStat } from '../components/AnimalCard'
 
 const settingsKey = (moduleKey: string) => `${moduleKey}_slaughter_lambs`
 
@@ -56,6 +58,8 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
   const [onlyReady, setOnlyReady] = useState(false)
   const { data, loading } = useQuery((pg) => loadLambSelection(pg, species, today), [species, today])
   const sireTrait = SIRE_TRAIT[species]
+  // Laufnummern der Lämmer im Bestand (die Selektionsdaten führen sie nicht)
+  const lauf = useQuery(async (pg) => new Map((await pg.query<{ id: string; lauf_nr: string | null }>('select id, lauf_nr from animals where deleted_at is null')).rows.map((a) => [a.id, a.lauf_nr])), []).data
 
   function update(next: SlaughterSettings) {
     setSettings(next)
@@ -94,6 +98,22 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
     { label: 'über 105', rs: ready.filter((r) => r.index != null && r.index > 105) },
     { label: 'ohne Index', rs: ready.filter((r) => r.index == null) },
   ].filter((b) => b.rs.length > 0)
+
+  // Zeileninhalt, gemeinsam für Tabelle (ab sm) und Karten (Handy)
+  const lambTagEl = (r: Row) => <AnimalTag animal={{ ear_tag: r.ear_tag, name: r.name, lauf_nr: r.animal_id ? lauf?.get(r.animal_id) : null }} to={r.animal_id ? tierInfoPath(moduleKey, r.animal_id) : null} />
+  const sexText = (r: Row) => (r.sex === 'w' ? '♀' : r.sex === 'm' ? '♂' : '')
+  const damTagEl = (r: Row, className: string) =>
+    r.dam ? <AnimalTag animal={r.dam} to={tierInfoPath(moduleKey, r.dam.id)} className={className} /> : r.dam_key ? <TvdNr earTag={r.dam_key} className={className} /> : '?'
+  const idxTone = (r: Row) => (r.index == null ? 'text-gray-500' : r.index < 95 ? 'text-rose-700' : r.index > 105 ? 'text-green-700' : 'text-gray-900')
+  const indexText = (r: Row) => (r.index != null ? r.index.toLocaleString('de-CH', { minimumFractionDigits: 1 }) : '–')
+  const lambUntilEl = (r: Row) => (
+    <>
+      {fmtDate(r.value.lambUntil)}
+      <span className="block text-xs text-gray-500">noch {r.value.daysLeftAsLamb} T. nach Termin</span>
+    </>
+  )
+  const revenueEl = (r: Row) => (r.value.revenue != null ? chf(r.value.revenue) : <span className="text-xs text-gray-500">reif ab {fmtDate(r.value.readyFrom)}</span>)
+  const purposeEl = (r: Row) => (r.purpose === 'zucht' ? '⭐ Zucht' : r.purpose === 'mast' ? 'Mast' : <span className="text-gray-500">offen</span>)
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4 pb-24">
@@ -214,7 +234,63 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
       )}
 
       {data && (
-        <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
+        <ul className="space-y-3 sm:hidden print:hidden">
+          {visible.map((r) => {
+            const v = r.value
+            return (
+              <AnimalCard
+                key={r.key}
+                head={
+                  <>
+                    <span className="inline-flex min-h-11 min-w-0 max-w-full items-center font-semibold text-gray-900">{lambTagEl(r)}</span>
+                    <div className="text-xs text-gray-500">
+                      {[sexText(r), `${months(v.ageDays)} Mt. am Termin`].filter(Boolean).join(' · ')}
+                    </div>
+                  </>
+                }
+                aside={
+                  <>
+                    <span className="block text-xs text-brand-800">Index</span>
+                    <span className={`block text-lg font-bold leading-tight tabular-nums ${idxTone(r)}`}>{indexText(r)}</span>
+                  </>
+                }
+                parents={
+                  <>
+                    <div className="flex min-h-11 min-w-0 items-center gap-1.5">
+                      <span className="shrink-0 text-xs text-gray-500">Mutter</span>
+                      {damTagEl(r, 'text-gray-900')}
+                    </div>
+                    <div className="flex min-h-11 min-w-0 items-center gap-1.5">
+                      <span className="shrink-0 text-xs text-gray-500">Vater</span>
+                      {r.sire_key ? <TvdNr earTag={r.sire_key} to={`/${moduleKey}/stammbaum/${encodeURIComponent(r.sire_key)}`} /> : '–'}
+                    </div>
+                  </>
+                }
+                stats={
+                  <>
+                    <CardStat label="Erlös am Termin">{revenueEl(r)}</CardStat>
+                    <CardStat label="Lamm bis">
+                      <span className={v.daysLeftAsLamb < 30 ? 'font-semibold text-amber-800' : ''}>{lambUntilEl(r)}</span>
+                    </CardStat>
+                    <CardStat label={`Vater ${sireTrait.label}`}>{r.sire_value ?? '–'}</CardStat>
+                    <CardStat label="Entscheid">{purposeEl(r)}</CardStat>
+                  </>
+                }
+                more={
+                  <>
+                    <CardStat label="geboren">{fmtDate(r.birth_date)}</CardStat>
+                    <CardStat label="später als Schaf">{chf(v.revenueAsSheep)}</CardStat>
+                  </>
+                }
+              />
+            )
+          })}
+          {visible.length === 0 && <li className="rounded-lg bg-white p-3 text-sm text-gray-700 shadow-sm">Keine Lämmer für diesen Termin.</li>}
+        </ul>
+      )}
+
+      {data && (
+        <div className="hidden overflow-x-auto rounded-lg bg-white shadow-sm sm:block print:block">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="border-b-2 border-gray-300 text-left text-xs text-gray-600">
@@ -231,39 +307,25 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
             <tbody>
               {visible.map((r) => {
                 const v = r.value
-                const idxTone = r.index == null ? 'text-gray-500' : r.index < 95 ? 'text-rose-700' : r.index > 105 ? 'text-green-700' : 'text-gray-900'
                 return (
                   <tr key={r.key} className="border-b border-gray-100 last:border-0">
                     <td className="px-2 py-1.5">
-                      {r.animal_id ? (
-                        <Link to={`../../tiere/${r.animal_id}`} relative="path" className="-my-1.5 inline-flex min-h-10 items-center font-medium text-gray-900">
-                          {animalLabel(r)}
-                        </Link>
-                      ) : (
-                        <span className="font-medium text-gray-900">{animalLabel(r)}</span>
-                      )}
-                      <span className="ml-1 text-gray-600">{r.sex === 'w' ? '♀' : r.sex === 'm' ? '♂' : ''}</span>
-                      <span className="block text-xs text-gray-500">
-                        Mutter {r.dam ? (r.dam.lauf_nr ?? shortEarTag(r.dam.ear_tag)) : shortEarTag(r.dam_key) || '?'}
+                      <span className="-my-1.5 inline-flex min-h-10 items-center font-medium text-gray-900">{lambTagEl(r)}</span>
+                      <span className="ml-1 text-gray-600">{sexText(r)}</span>
+                      <span className="flex items-baseline gap-1 text-xs text-gray-500">
+                        Mutter {damTagEl(r, 'text-gray-700')}
                       </span>
                     </td>
                     <td className="px-2 py-1.5 tabular-nums">
                       {months(v.ageDays)} Mt.
                       <span className="block text-xs text-gray-500">geb. {fmtDate(r.birth_date)}</span>
                     </td>
-                    <td className={`px-2 py-1.5 tabular-nums ${v.daysLeftAsLamb < 30 ? 'font-semibold text-amber-800' : ''}`}>
-                      {fmtDate(v.lambUntil)}
-                      <span className="block text-xs text-gray-500">noch {v.daysLeftAsLamb} T. nach Termin</span>
-                    </td>
-                    <td className={`bg-brand-50 px-2 py-1.5 text-right font-bold tabular-nums ${idxTone}`}>
-                      {r.index != null ? r.index.toLocaleString('de-CH', { minimumFractionDigits: 1 }) : '–'}
-                    </td>
+                    <td className={`px-2 py-1.5 tabular-nums ${v.daysLeftAsLamb < 30 ? 'font-semibold text-amber-800' : ''}`}>{lambUntilEl(r)}</td>
+                    <td className={`bg-brand-50 px-2 py-1.5 text-right font-bold tabular-nums ${idxTone(r)}`}>{indexText(r)}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{r.sire_value ?? '–'}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">
-                      {v.revenue != null ? chf(v.revenue) : <span className="text-xs text-gray-500">reif ab {fmtDate(v.readyFrom)}</span>}
-                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">{revenueEl(r)}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums text-gray-600">{chf(v.revenueAsSheep)}</td>
-                    <td className="px-2 py-1.5">{r.purpose === 'zucht' ? '⭐ Zucht' : r.purpose === 'mast' ? 'Mast' : <span className="text-gray-500">offen</span>}</td>
+                    <td className="px-2 py-1.5">{purposeEl(r)}</td>
                   </tr>
                 )
               })}

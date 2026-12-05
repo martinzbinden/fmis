@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { animalKey, shortEarTag } from '@fmis/core/earTag'
+import { animalKey } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
 import { openImport } from '@fmis/core/importModal'
 import Modal from '@fmis/core/Modal'
 import { errorText, notifyError } from '@fmis/core/toast'
@@ -175,7 +176,7 @@ export default function Slaughterings() {
 
       {shown.length > 0 && (
         <section className="rounded-lg bg-white p-3 shadow-sm">
-          <button type="button" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll} className="text-sm font-semibold text-brand-700">
+          <button type="button" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll} className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700">
             {showAll ? '▾' : '▸'} Einzelne Tiere ({shown.length})
           </button>
           {showAll && (
@@ -254,7 +255,7 @@ function RecordRow({
   mastId: string | undefined
   onEdit: () => void
 }) {
-  const tag = r.ear_tag ? shortEarTag(r.animal_key ?? r.ear_tag) : '–'
+  const tag = r.ear_tag ? <TvdNr earTag={r.animal_key ?? r.ear_tag} className={mastId ? 'underline underline-offset-2' : ''} /> : '–'
   return (
     <tr>
       <td className="py-1 pr-2 tabular-nums">{fmtDate(r.slaughter_date)}</td>
@@ -322,7 +323,7 @@ function StillActiveHint({ list }: { list: StillActive[] }) {
           <ul className="list-inside list-disc">
             {list.map((a) => (
               <li key={a.animal_id}>
-                {shortEarTag(a.ear_tag)} · {fmtDate(a.slaughter_date)}
+                <TvdNr earTag={a.ear_tag} to={`/livestock/tiere/${a.animal_id}`} /> · {fmtDate(a.slaughter_date)}
               </li>
             ))}
           </ul>

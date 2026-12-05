@@ -27,7 +27,7 @@ function Tabs({ ctx, compact }: { ctx: Ctx; compact: boolean }) {
             role="tab"
             aria-selected={on}
             replace
-            className={`content-center rounded-md text-center text-sm ${compact ? 'min-h-9 px-2.5' : 'min-h-11 flex-1 px-2'} ${on ? 'bg-white font-semibold text-gray-900 shadow-sm' : 'text-gray-700'}`}
+            className={`content-center rounded-md text-center text-sm ${compact ? 'min-h-11 px-2.5 sm:min-h-9' : 'min-h-11 flex-1 px-2'} ${on ? 'bg-white font-semibold text-gray-900 shadow-sm' : 'text-gray-700'}`}
           >
             {v.label}
           </Link>

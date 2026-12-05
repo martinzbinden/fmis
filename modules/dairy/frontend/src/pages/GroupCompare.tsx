@@ -4,7 +4,9 @@ import type { PGlite } from '@electric-sql/pglite'
 import { herdLocator, refreshHerdData } from '@fmis/core/animals'
 import { useHasPermission } from '@fmis/core/AuthContext'
 import { useDb } from '@fmis/core/DbContext'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalText } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import NumberInput from '@fmis/core/NumberInput'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
 import { notifyError, errorText } from '@fmis/core/toast'
@@ -85,7 +87,7 @@ function performanceLink(g: Group): string {
   return `../leistung?${new URLSearchParams({ tiere: g.ids.join(','), gruppe: g.name })}`
 }
 const COLORS = ['border-sky-600 bg-sky-600', 'border-amber-600 bg-amber-600', 'border-violet-600 bg-violet-600', 'border-teal-700 bg-teal-700']
-const label = (a: Animal) => `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)}`
+const label = (a: Animal) => animalText(a)
 
 /** Gruppen: Liste der festen Gruppen, Tiergruppen (Modul Tiere) und Merklisten; ein Tipp zeigt
  * die Tiere einer Gruppe mit Aktionen (?gruppe=…), «Vergleichen» die Mittelwerte mehrerer
@@ -229,7 +231,7 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
           aria-label="Gruppe oder Merkliste öffnen"
           value={tabGroup?.key ?? ''}
           onChange={(e) => (e.target.value ? open(e.target.value) : setParams({}))}
-          className="min-h-9 min-w-0 flex-1 truncate rounded-lg border-2 border-gray-300 bg-white px-2 text-sm font-medium text-gray-900 sm:max-w-xs"
+          className="min-h-11 min-w-0 flex-1 truncate rounded-lg border-2 border-gray-300 bg-white px-2 text-sm font-medium text-gray-900 sm:min-h-9 sm:max-w-xs"
         >
           <option value="">Alle Gruppen</option>
           {KINDS.map(([kind, title]) => {
@@ -245,7 +247,7 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
             )
           })}
         </select>
-        <button type="button" onClick={() => setShowSettings((v) => !v)} aria-label="Preise" title="Preise und Schlachtgewichte für den Erlös" className="min-h-9 shrink-0 rounded-lg border border-gray-300 px-2.5 text-sm text-gray-700">
+        <button type="button" onClick={() => setShowSettings((v) => !v)} aria-label="Preise" title="Preise und Schlachtgewichte für den Erlös" className="min-h-11 min-w-11 shrink-0 rounded-lg border border-gray-300 px-2.5 text-sm text-gray-700 sm:min-h-9">
           ⚙️<span className="hidden sm:inline"> Preise</span>
         </button>
       </div>
@@ -523,9 +525,9 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
                       </td>
                     )}
                     <td className="whitespace-nowrap px-1.5 py-1.5">
-                      <Link to={`../tiere/${a.id}`} relative="path" className="font-medium text-brand-700">
-                        {label(a)}
-                      </Link>
+                      <span className="inline-flex max-w-[15rem] items-baseline align-bottom font-medium text-gray-900">
+                        <AnimalTag animal={a} to={tierInfoPath(moduleKey, a.id)} />
+                      </span>
                       {m.pregnant && <span title="trächtig gemeldet"> 🤰</span>}
                       {m.lame && <span title="lahm"> 🐾</span>}
                       {data!.nursing.has(a.id) && <span title="saugende Junge"> 🍼{data!.nursing.get(a.id)}</span>}

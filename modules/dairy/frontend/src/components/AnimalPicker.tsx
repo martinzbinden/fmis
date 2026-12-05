@@ -5,7 +5,7 @@ import { useQuery } from '../hooks/useQuery'
 import { ANIMAL_SORTS, loadAnimalFacts, sortAnimals, sortDate, sortLabel, type AnimalSort } from '../lib/animalSort'
 import { fmtDate } from '../lib/format'
 import { speciesOf } from '../lib/species'
-import { animalLabel, shortEarTag } from '@fmis/core/earTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
 import AnimalOption from '@fmis/core/AnimalOption'
 import { matchRead, useTagReader } from '@fmis/core/tagReader'
 import TagReaderButton from '@fmis/core/TagReaderButton'
@@ -65,7 +65,7 @@ export default function AnimalPicker({
     if (!multiple) overlay.close()
   }
 
-  const label = (a: Animal) => `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${animalLabel(a)}`
+  const label = (a: Animal) => animalText(a)
 
   const reader = useTagReader({
     moduleKey: readerModule ?? '',

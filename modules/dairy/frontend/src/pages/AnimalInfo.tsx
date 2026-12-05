@@ -4,6 +4,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { useDb } from '@fmis/core/DbContext'
 import { errorText } from '@fmis/core/toast'
 import { animalKey, shortEarTag } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
 import AnimalOption from '@fmis/core/AnimalOption'
 import { matchRead, useTagReader } from '@fmis/core/tagReader'
 import TagReaderButton from '@fmis/core/TagReaderButton'
@@ -12,7 +13,10 @@ import { useFillHeight, useSearchOverlay } from '@fmis/core/searchFocus'
 import { useQuery } from '../hooks/useQuery'
 import { WatchlistPicker } from '../components/AnimalWarnings'
 import AnimalTimeline from '../components/AnimalTimeline'
-import { loadPedigreeData } from '../components/PedigreeTree'
+import { DescendantList, loadPedigreeData, PedigreeName } from '../components/PedigreeTree'
+import { tierInfoPath } from '../lib/animalLinks'
+import { descendantsOf, herdByKeyOf, litterOf, provisionalNumbers, type RelBirth } from '../lib/relatives'
+import type { DamYoung } from '../lib/provisional'
 import { eventsOf, loadAnimalEvents } from '../lib/animalWarnings'
 import { cullingReasons, fmtCells } from '../lib/culling'
 import { useCullingThresholds } from '../lib/cullingSettings'
@@ -21,7 +25,7 @@ import GroupJump from '../components/GroupJump'
 import CaptureMenu from '../components/CaptureMenu'
 import GroupChangePicker from '../components/GroupChangePicker'
 import { useHasPermission } from '@fmis/core/AuthContext'
-import { animalProvider } from '@fmis/core/animals'
+import { animalLink, animalProvider } from '@fmis/core/animals'
 import { fmtInbreeding, inbreedingClass } from '../lib/inbreeding'
 import { rankLambs } from '../lib/lambSelection'
 import { loadLambSelection } from '../lib/lambSelectionData'
@@ -42,13 +46,19 @@ import type { Animal, AnimalJournalEntry } from '../types'
 async function loadInfo(pg: PGlite, species: 'cattle' | 'sheep', moduleKey: string) {
   const today = localTodayIso()
   const sel = await loadLambSelection(pg, species, today)
-  const [pedigree, events, journal, claws] = await Promise.all([
+  const [pedigree, events, journal, claws, young, mast] = await Promise.all([
     loadPedigreeData(pg, sel.context, species),
     loadAnimalEvents(pg),
     pg.query<AnimalJournalEntry>(
       "select * from animal_journal where deleted_at is null and (category in ('krankheit', 'behandlung') or withdrawal_milk_days is not null or withdrawal_meat_days is not null) order by entry_date desc",
     ),
     loadClawExams(pg),
+    // alle Jungtiere aus Geburten: provisorische Nummer der noch nicht markierten (Nummer im Wurf zählt alle)
+    pg.query<Record<string, unknown>>(
+      `select o.id, o.birth_id, o.import_key, o.sex, o.stillborn, o.died_24h, o.died_on, o.ear_tag, b.dam_id
+       from birth_offspring o join births b on b.id = o.birth_id where o.deleted_at is null and b.deleted_at is null`,
+    ),
+    loadMast(species),
   ])
   const lambs = rankLambs({
     candidates: sel.candidates,
@@ -74,8 +84,28 @@ async function loadInfo(pg: PGlite, species: 'cattle' | 'sheep', moduleKey: stri
     if (!e.animal_id) continue
     journalByAnimal.set(e.animal_id, [...(journalByAnimal.get(e.animal_id) ?? []), e])
   }
+  const youngRows: (DamYoung & { dam_id: string })[] = young.rows.map((o) => ({
+    id: String(o.id),
+    birth_id: String(o.birth_id),
+    dam_id: String(o.dam_id),
+    import_key: o.import_key == null ? null : String(o.import_key),
+    sex: (o.sex as 'w' | 'm' | null) ?? null,
+    stillborn: Boolean(o.stillborn),
+    died_24h: Boolean(o.died_24h),
+    died_on: isoDate(o.died_on),
+    ear_tag: o.ear_tag == null ? null : String(o.ear_tag),
+  }))
+  // Geburten aller Mütter (für Nachkommen eines Vaters und Wurfgeschwister)
+  const births: RelBirth[] = [...sel.context.values()].flatMap((c) => c.births.map((b) => ({ ...b, dam_id: c.animal.id })))
   return {
     today,
+    births,
+    herdByKey: herdByKeyOf([...sel.context.values()].map((c) => c.animal)),
+    provNr: provisionalNumbers(youngRows, (damId) => {
+      const d = sel.context.get(damId)?.animal
+      return d ? (d.lauf_nr ?? shortEarTag(d.ear_tag)) : null
+    }),
+    mast,
     context: sel.context,
     animals: [...sel.context.values()].map((c) => c.animal),
     lambByAnimal: new Map(lambs.filter((l) => l.animal_id).map((l) => [l.animal_id!, l])),
@@ -88,6 +118,20 @@ async function loadInfo(pg: PGlite, species: 'cattle' | 'sheep', moduleKey: stri
   }
 }
 
+/** Masttiere im Mastplaner (nur Schafe, nur wenn das Modul aktiv ist): Schlüssel → Ziel ihrer Tierseite. */
+async function loadMast(species: 'cattle' | 'sheep'): Promise<Map<string, string>> {
+  const p = species === 'sheep' ? animalProvider('livestock') : undefined
+  if (!p) return new Map()
+  const list = await p.listAnimals().catch(() => [])
+  const out = new Map<string, string>()
+  for (const a of list) {
+    const k = animalKey(a.ear_tag)
+    const to = animalLink(a)
+    if (k && to) out.set(k, to)
+  }
+  return out
+}
+
 const DAY = 86_400_000
 const daysAgo = (iso: string, today: string) => Math.round((Date.parse(today) - Date.parse(iso)) / DAY)
 const nameOf = (a: Pick<Animal, 'lauf_nr' | 'ear_tag' | 'name'>) => `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)}${a.name ? ` ${a.name}` : ''}`
@@ -96,7 +140,7 @@ const nameOf = (a: Pick<Animal, 'lauf_nr' | 'ear_tag' | 'name'>) => `${a.lauf_nr
  * (für das Handy, ohne Scrollen). */
 export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey: string; embedded?: boolean }) {
   const species = speciesOf(moduleKey)
-  const word = species === 'sheep' ? { birth: 'Ablammung', mating: 'Belegung', sire: 'Widder' } : { birth: 'Abkalbung', mating: 'Besamung', sire: 'Stier' }
+  const word = species === 'sheep' ? { birth: 'Ablammung', mating: 'Belegung', sire: 'Widder', youngPl: 'Lämmer' } : { birth: 'Abkalbung', mating: 'Besamung', sire: 'Stier', youngPl: 'Kälber' }
   const { data } = useQuery((pg) => loadInfo(pg, species, moduleKey), [species, moduleKey])
   const { thresholds } = useCullingThresholds(moduleKey, species)
   const [query, setQuery] = useState('')
@@ -113,6 +157,25 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
       },
       { replace: true },
     )
+  // Link zur Tier-Info eines anderen Tiers (Eltern, Nachkommen): eingebettet (Stall) nur ?tier= wechseln, damit das
+  // Blatt offen bleibt; sonst die Tier-Info-Seite (neuer Verlaufseintrag, «Zurück» führt zum vorigen Tier)
+  const infoLink = (animalId: string) => {
+    if (!embedded) return tierInfoPath(moduleKey, animalId)
+    const next = new URLSearchParams(params)
+    next.set('tier', animalId)
+    next.delete('erfassen')
+    return `?${next.toString()}`
+  }
+  const root = useRef<HTMLDivElement>(null)
+  const lastId = useRef(id)
+  useEffect(() => {
+    // nach einem Link zu einem verwandten Tier oben beginnen; eingebettet scrollt das Blatt des Stalls (Elternelement)
+    if (lastId.current && id && lastId.current !== id) {
+      if (!embedded) window.scrollTo(0, 0)
+      else if (root.current?.parentElement) root.current.parentElement.scrollTop = 0
+    }
+    lastId.current = id
+  }, [id, embedded])
   const [picking, setPicking] = useState(false)
   // ?erfassen=1 (Suche/Menü «Gewicht / Klassieren CH-TAX»): mit Tier gleich das Erfassen-Menü öffnen,
   // ohne Tier zuerst das Suchfeld (das Menü öffnet dann beim gewählten Tier)
@@ -173,7 +236,7 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
   }, [])
 
   return (
-    <div className={`mx-auto flex max-w-lg flex-col gap-2 p-3 ${embedded ? '' : 'pb-24'}`}>
+    <div ref={root} className={`mx-auto flex max-w-lg flex-col gap-2 p-3 ${embedded ? '' : 'pb-24'}`}>
       {!embedded && !ctx && <h1 className="sr-only">Tier-Info</h1>}
       <SearchOverlay control={overlay} label="Tier-Info Suche" className="space-y-2" bodyClassName="space-y-2 empty:hidden" field={
       <div className="flex min-w-0 flex-1 items-start gap-2">
@@ -253,11 +316,22 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
         const a = ctx.animal
         const today = data.today
         const key = animalKey(a.ear_tag) ?? a.ear_tag
-        const node = data.pedigree.pedigreeByKey.get(key)
-        const sire = node?.sire_key ? data.pedigree.pedigreeByKey.get(node.sire_key) : undefined
-        const damId = node?.dam_key ? data.pedigree.herdIdByKey.get(node.dam_key) : undefined
-        const dam = damId ? data.context.get(damId)?.animal : undefined
-        const damNode = node?.dam_key ? data.pedigree.pedigreeByKey.get(node.dam_key) : undefined
+        const { pedigreeByKey } = data.pedigree
+        const node = pedigreeByKey.get(key)
+        // Geburt, aus der das Tier stammt: Eltern, falls der Stammbaum (noch) fehlt, und Wurfgeschwister
+        const litter = litterOf(key, data.births, data.herdByKey)
+        const sireKey = node?.sire_key ?? litter?.birth.sire_key ?? animalKey(litter?.birth.sire_ear_tag) ?? null
+        const sire = sireKey ? pedigreeByKey.get(sireKey) : undefined
+        const damKey = node?.dam_key ?? (litter ? animalKey(data.context.get(litter.birth.dam_id)?.animal.ear_tag) : null)
+        const descendants = descendantsOf({ animalId: a.id, key, births: data.births, pedigree: pedigreeByKey.values(), herdByKey: data.herdByKey })
+        // Elterntier: im Bestand mit Tier-Info, sonst Stammbaum-Ansicht (falls dort bekannt), sonst nur die Nummer
+        const parent = (k: string | null, fallback: { ear_tag: string | null; name?: string | null } | null) => {
+          if (!k) return '?'
+          const herd = data.herdByKey.get(k)
+          const pn = pedigreeByKey.get(k)
+          if (herd || pn) return <PedigreeName node={pn ?? { ear_tag: herd!.ear_tag, name: herd!.name }} herd={herd} to={herd ? infoLink(herd.id) : `/${moduleKey}/stammbaum/${encodeURIComponent(k)}`} />
+          return <AnimalTag animal={fallback ?? { ear_tag: k }} />
+        }
         const f = data.pedigree.inbreeding.inbreeding(key)
         const lamb = data.lambByAnimal.get(a.id)
         const p = ctx.performance
@@ -283,7 +357,9 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
           <article className="space-y-2">
             <header className={`rounded-lg px-3 py-2 text-white ${inactive ? 'bg-gray-500' : 'bg-gray-900'}`}>
               <div className="flex items-baseline justify-between gap-2">
-                <h1 className="truncate text-xl font-bold">{nameOf(a)}</h1>
+                <h1 className="min-w-0 text-xl font-bold">
+                  <AnimalTag animal={a} />
+                </h1>
                 <span className="shrink-0 text-lg">{a.sex === 'm' ? '♂' : '♀'}</span>
               </div>
               <div className="text-sm text-gray-200">
@@ -322,8 +398,12 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
 
             <div className="grid grid-cols-2 gap-1.5">
               <Tile label="Abstammung" to={`../tiere/${a.id}#abstammung`}>
-                <Line>V {sire ? (sire.name ?? shortEarTag(sire.ear_tag)) : '?'}{sire?.bv ? ` (${sire.bv.label} ${sire.bv.value})` : ''}</Line>
-                <Line>M {dam ? nameOf(dam) : damNode ? shortEarTag(damNode.ear_tag) : '?'}</Line>
+                {/* Vater und Mutter je mit eigenem Link (Tier-Info bzw. Stammbaum), über dem Link der Kachel */}
+                <Line className="py-0.5">
+                  V {parent(sireKey, litter ? { ear_tag: litter.birth.sire_ear_tag, name: litter.birth.sire_name } : null)}
+                  {sire?.bv ? ` (${sire.bv.label} ${sire.bv.value})` : ''}
+                </Line>
+                <Line className="py-0.5">M {parent(damKey, null)}</Line>
                 {f > 0 && <Line className={inbreedingClass(f) === 'high' || inbreedingClass(f) === 'medium' ? 'text-red-700' : ''}>Inzucht {fmtInbreeding(f)}</Line>}
               </Tile>
               <Tile label={lamb && !p?.idx_performance ? 'Index (Abstammung)' : 'Index Leistung / Zellzahl'} to={lamb && !p?.idx_performance ? `../selektion?tier=${a.id}` : `../tiere/${a.id}#kennzahlen`}>
@@ -416,6 +496,21 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
                 )}
               </Tile>
             </div>
+
+            {descendants.length > 0 && (
+              <section className="rounded-lg bg-white px-2.5 py-1.5 shadow-sm">
+                <h2 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                  {word.youngPl} · {descendants.length}
+                </h2>
+                <DescendantList key={a.id} list={descendants} moduleKey={moduleKey} infoLink={infoLink} provNr={data.provNr} mast={data.mast} label={`${word.youngPl} von ${nameOf(a)}`} />
+              </section>
+            )}
+            {litter && litter.siblings.length > 0 && (
+              <section className="rounded-lg bg-white px-2.5 py-1.5 shadow-sm">
+                <h2 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Geschwister im Wurf · {fmtDate(litter.birth.birth_date)}</h2>
+                <DescendantList key={a.id} list={litter.siblings} moduleKey={moduleKey} infoLink={infoLink} provNr={data.provNr} mast={data.mast} label={`Geschwister von ${nameOf(a)}`} />
+              </section>
+            )}
 
             {/* Jungtier ohne eigene Laktation: Zuchtauswahl gleich hier (lib/lambSelectionData.ts) */}
             {lamb && !ctx.lactationNumber && !inactive && (
@@ -520,22 +615,29 @@ function InfoChoice({ moduleKey, animalId, lambKey, sel, rec, today }: { moduleK
   )
 }
 
-/** Kachel; mit `to` führt ein Tipp zu den Details (Abschnitt im Tierdetail, Liste beim Tier). */
+/** Kachel; mit `to` führt ein Tipp zu den Details (Abschnitt im Tierdetail, Liste beim Tier). Der Link sitzt auf dem
+ * Titel und überdeckt die ganze Kachel (after:inset-0); Links darin (z.B. Eltern in «Abstammung») liegen mit
+ * `relative z-10` darüber, ohne verschachtelte <a>. */
 function Tile({ label, to, children }: { label: string; to?: string; children: ReactNode }) {
-  const body = (
+  const title = (
     <>
-      <h2 className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-        <span className="truncate">{label}</span>
-        {to && <span className="shrink-0 text-sm leading-none text-brand-700">›</span>}
-      </h2>
-      {children}
+      <span className="truncate">{label}</span>
+      {to && <span className="shrink-0 text-sm leading-none text-brand-700">›</span>}
     </>
   )
-  if (!to) return <section className="min-w-0 rounded-lg bg-white px-2.5 py-1.5 shadow-sm">{body}</section>
   return (
-    <Link to={to} relative="path" className="block min-w-0 rounded-lg bg-white px-2.5 py-1.5 shadow-sm active:bg-gray-50">
-      {body}
-    </Link>
+    <section className={`min-w-0 rounded-lg bg-white px-2.5 py-1.5 shadow-sm ${to ? 'relative has-[>h2>a:active]:bg-gray-50' : ''}`}>
+      <h2 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+        {to ? (
+          <Link to={to} relative="path" className="flex items-center justify-between gap-1 after:absolute after:inset-0 after:rounded-lg">
+            {title}
+          </Link>
+        ) : (
+          <span className="flex items-center justify-between gap-1">{title}</span>
+        )}
+      </h2>
+      {children}
+    </section>
   )
 }
 

@@ -143,7 +143,7 @@ export function createDairyModule(key: string, title: string): ModuleDescriptor 
       { path: 'begleitdokument', element: capture('begleitdokument', <Begleitdokument moduleKey={key} />) },
       { path: 'belegung', element: capture('belegung', <MatingEntry moduleKey={key} />) },
       { path: 'traechtigkeit', element: capture('traechtigkeit', <PregnancyEntry moduleKey={key} />) },
-      { path: 'traechtigkeit/vergleich', element: <PregnancyCompare /> },
+      { path: 'traechtigkeit/vergleich', element: <PregnancyCompare moduleKey={key} /> },
       { path: 'tierinfo', element: <AnimalInfo moduleKey={key} /> },
       { path: 'merklisten', element: <Watchlists moduleKey={key} /> },
       { path: 'klauen', element: capture('klauen', <ClawEntry moduleKey={key} />) },

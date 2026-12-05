@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { useDb } from '@fmis/core/DbContext'
-import { animalLabel } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { notifyError, notifySuccess, errorText } from '@fmis/core/toast'
 import { useQuery } from '../hooks/useQuery'
 import AnimalPicker from '../components/AnimalPicker'
@@ -26,7 +27,11 @@ async function loadData(pg: PGlite) {
 }
 
 const sexText = (sex: string | null) => (sex === 'w' ? '♀ weiblich' : sex === 'm' ? '♂ männlich' : 'Geschlecht ?')
-const tierLabel = (a: Animal | undefined) => (a ? `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${animalLabel(a)}` : 'unbekanntes Tier')
+/** Tier einer Zeile: Nummern und Name, TVD-Nummer als Link zur Tier-Info (unbekanntes Tier: Hinweis) */
+function TierTag({ moduleKey, animal, className = '' }: { moduleKey: string; animal: Animal | undefined; className?: string }) {
+  if (!animal) return <span className={className}>unbekanntes Tier</span>
+  return <AnimalTag animal={animal} to={tierInfoPath(moduleKey, animal.id)} className={className} />
+}
 
 /** Merklisten: frei benannte Listen von Tieren (z.B. «Ausmerzen prüfen»). Tiere kommen von
  * Hand, per Lesegerät oder aus einer Warnung bei der Erfassung dazu. */
@@ -134,9 +139,7 @@ export default function Watchlists({ moduleKey }: { moduleKey: string }) {
                       {es.length === 0 && <li className="py-2 text-gray-500">Keine Tiere.</li>}
                       {es.map((e) => (
                         <li key={e.id} className="py-1.5">
-                          <Link to={`/${moduleKey}/tiere/${e.animal_id}`} className="inline-flex min-h-10 items-center font-medium text-brand-800">
-                            {tierLabel(byId.get(e.animal_id))}
-                          </Link>
+                          <TierTag moduleKey={moduleKey} animal={byId.get(e.animal_id)} className="min-h-10 font-medium text-brand-800" />
                           {e.done_at && <span className="ml-2 text-xs text-gray-500">✓ erledigt {fmtDate(e.done_at)}</span>}
                           {e.reason && <span className="block text-xs text-gray-600">{e.reason}</span>}
                         </li>
@@ -244,9 +247,7 @@ function ListCard({
             {[...openEntries, ...(showDone ? done : [])].map((e) => (
               <li key={e.id} className={`flex items-start gap-2 py-1.5 ${e.done_at ? 'opacity-60' : ''}`}>
                 <div className="min-w-0 flex-1">
-                  <Link to={`/${moduleKey}/tiere/${e.animal_id}`} className={`font-medium text-brand-700 ${e.done_at ? 'line-through' : ''}`}>
-                    {tierLabel(byId.get(e.animal_id))}
-                  </Link>
+                  <TierTag moduleKey={moduleKey} animal={byId.get(e.animal_id)} className={`font-medium text-brand-700 ${e.done_at ? 'line-through' : ''}`} />
                   {/* für Entscheide (z.B. Schlachtgruppe): Geschlecht und Alter */}
                   {byId.get(e.animal_id) && (
                     <span className="ml-1.5 whitespace-nowrap text-xs text-gray-500">
@@ -391,8 +392,9 @@ function AutoListCard({ moduleKey, ids, byId }: { moduleKey: string; ids: string
           <ul className="divide-y">
             {animals.map((a) => (
               <li key={a.id} className="py-1.5">
-                <Link to={`/${moduleKey}/tiere/${a.id}#zuchtauswahl`} className="font-medium text-brand-700">
-                  {tierLabel(a)}
+                <TierTag moduleKey={moduleKey} animal={a} className="font-medium text-brand-700" />
+                <Link to={`/${moduleKey}/tiere/${a.id}#zuchtauswahl`} className="ml-1.5 inline-flex min-h-10 items-center text-xs text-brand-700">
+                  Zuchtauswahl ›
                 </Link>
                 <span className="ml-1.5 whitespace-nowrap text-xs text-gray-500">
                   {sexText(a.sex)} · {fmtAge(a.birth_date, today)}

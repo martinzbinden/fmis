@@ -155,7 +155,7 @@ describe('Tier + Erfassung in einem Begriff', () => {
 
   it('Nummer vorne oder hinten, Name, Suchwörter', async () => {
     const h = await animalCaptureHits('101 behandlung', src)
-    expect(h[0]).toMatchObject({ group: 'erfassen', title: 'Behandlung / Medikament · 101 Testblume', to: '/herde/journal?tier=a1&art=behandlung' })
+    expect(h[0]).toMatchObject({ group: 'erfassen', title: 'Behandlung / Medikament · 101 · CH1200000101 Testblume', to: '/herde/journal?tier=a1&art=behandlung' })
     expect(h[0].rank).toBeLessThan(0)
     expect((await animalCaptureHits('behandlung 101', src))[0].to).toBe('/herde/journal?tier=a1&art=behandlung')
     expect((await animalCaptureHits('testblume klauen', src)).map((x) => x.to)).toEqual(['/herde/klauen?tier=a1'])

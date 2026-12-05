@@ -26,7 +26,9 @@ import {
   type LifetimeYield,
   type RowSort,
 } from '../lib/lactationView'
-import { animalLabel } from '@fmis/core/earTag'
+import { animalText } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import {
   analyzeLactations,
   bandFor,
@@ -223,7 +225,8 @@ function LevelBars({ animal }: { animal: AnimalLactations }) {
   )
 }
 
-function LactationTable({ rows, showAnimal, calvingLabel, sort }: {
+function LactationTable({ rows, moduleKey, showAnimal, calvingLabel, sort }: {
+  moduleKey: string
   rows: LactationRow[]
   showAnimal: boolean
   calvingLabel: string
@@ -264,10 +267,7 @@ function LactationTable({ rows, showAnimal, calvingLabel, sort }: {
           <tr key={l.lactation_id} className={`border-b last:border-0 ${isRunning(l) ? 'bg-green-50/50' : ''}`}>
             {showAnimal && (
               <td className="whitespace-nowrap px-2 py-1.5 font-medium text-gray-800">
-                <Link to={`../tiere/${l.animal_id}`} relative="path" className="hover:text-brand-700">
-                  {l.lauf_nr && <span className="mr-1 rounded bg-gray-100 px-1 text-xs font-bold">{l.lauf_nr}</span>}
-                  {animalLabel(l)}
-                </Link>
+                <AnimalTag animal={l} to={tierInfoPath(moduleKey, l.animal_id)} className="max-w-[16rem]" />
               </td>
             )}
             <td className="px-2 py-1.5 text-right text-gray-600">{l.lactation_number}</td>
@@ -389,7 +389,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
         .filter((a) => a.rated?.level != null && a.rated.persistence != null && a.rated.klass)
         .map((a) => ({
           animal_id: a.animal_id,
-          label: `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${a.label}`,
+          label: animalText({ ...a.latest, lauf_nr: a.lauf_nr }),
           lactation_number: a.rated!.lactation_number,
           running: isRunning(a.rated!),
           level: a.rated!.level!,
@@ -407,7 +407,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
   const dimRef = useMemo(() => (dimMetric === metric ? curveData.ref : buildHerdReference(data?.tests ?? [], dimMetric)), [data, dimMetric, metric, curveData])
   const dimPoints = useMemo<DimPoint[]>(() => {
     if (!snapshotDate) return []
-    const shown = new Map(animals.map((a) => [a.animal_id, `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${a.label}`]))
+    const shown = new Map(animals.map((a) => [a.animal_id, animalText({ ...a.latest, lauf_nr: a.lauf_nr })]))
     return herdSnapshot(data?.tests ?? [], snapshotDate, dimMetric, dimRef)
       .filter((p) => shown.has(p.animal_id))
       .map((p) => ({ ...p, label: shown.get(p.animal_id)! }))
@@ -690,9 +690,10 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
                 >
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-gray-800">
-                      {a.lauf_nr && <span className="mr-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-sm font-bold">{a.lauf_nr}</span>}
-                      {a.label}
-                      {a.animal_status !== 'aktiv' && <span className="ml-1.5 text-xs font-normal text-gray-500">{a.animal_status}</span>}
+                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                        <AnimalTag animal={{ ...a.latest, lauf_nr: a.lauf_nr }} />
+                        {a.animal_status !== 'aktiv' && <span className="text-xs font-normal text-gray-500">{a.animal_status}</span>}
+                      </span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-gray-500">
                       <span>
@@ -788,7 +789,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
                         runningNumber={isRunning(a.latest) ? a.latest.lactation_number : null}
                       />
                     )}
-                    <LactationTable rows={a.lactations} showAnimal={false} calvingLabel={calvingLabel} />
+                    <LactationTable rows={a.lactations} moduleKey={moduleKey} showAnimal={false} calvingLabel={calvingLabel} />
                     <Link to={`../tiere/${a.animal_id}`} relative="path" className="link-btn ml-2 text-xs text-brand-700">
                       Zum Tier →
                     </Link>
@@ -804,6 +805,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
         <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
           <LactationTable
             rows={sortedRows}
+            moduleKey={moduleKey}
             showAnimal
             calvingLabel={calvingLabel}
             sort={{

@@ -9,7 +9,7 @@
 // werden. Ohne Anmeldung gilt ein allgemeiner Rückfall aus den Spalten der
 // Zeile (name, ear_tag, title, date …).
 
-import { shortEarTag } from './earTag'
+import { animalText, shortEarTag } from './earTag'
 import { TABLE_LABELS, type UndoChange, type UndoKind, type UndoPart } from './undo'
 
 type Row = Record<string, unknown>
@@ -231,7 +231,7 @@ export function genericWho(row: Row): string {
   const str = (v: unknown) => (v == null || v === '' ? null : String(v))
   const name = NAME_KEYS.map((k) => str(row[k])).find(Boolean) ?? null
   const tag = str(row.ear_tag)
-  const base = [str(row.lauf_nr), tag ? shortEarTag(tag) : null, name ? shorten(name) : null].filter(Boolean).join(' · ')
+  const base = animalText({ lauf_nr: str(row.lauf_nr), ear_tag: tag, name: name ? shorten(name) : null })
   // Geburtsdatum o.ä. nur, wenn sonst nichts Sprechendes da ist
   const dateKey = DATE_KEYS.find((k) => str(row[k])) ?? (base ? undefined : Object.keys(row).find((k) => k.endsWith('_date') && str(row[k])))
   const date = dateKey ? formatUndoValue(dateKey, row[dateKey]) : null

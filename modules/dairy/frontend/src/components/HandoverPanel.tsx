@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { subscribeDataChanged } from '@fmis/betrieb/db/write'
 import { loadOpenCountForAnimal, type HandoverTarget } from '@fmis/betrieb/lib/handover'
 import ShiftHandover from '@fmis/betrieb/components/ShiftHandover'
+import { animalText } from '@fmis/core/earTag'
 import AnimalPicker from './AnimalPicker'
 import { useQuery } from '../hooks/useQuery'
 import { asPickerAnimal, isProvisional, loadProvisionalYoung, offspringIdOf } from '../lib/provisional'
@@ -31,7 +32,7 @@ export default function HandoverPanel({ moduleKey, sheep }: { moduleKey: string;
         return [{ kind: 'jungtier', module: moduleKey, id: offspringIdOf(id), label: y?.nr ?? '?' }]
       }
       const a = pick?.animals.find((x) => x.id === id)
-      return a ? [{ kind: 'tier', module: moduleKey, id: a.id, label: [a.lauf_nr, a.name].filter(Boolean).join(' ') || a.ear_tag }] : []
+      return a ? [{ kind: 'tier', module: moduleKey, id: a.id, label: animalText(a) }] : []
     })
   const idsOf = (ts: HandoverTarget[]) => ts.map((t) => (t.kind === 'jungtier' ? `o:${t.id}` : 'id' in t ? t.id : '')).filter(Boolean)
 

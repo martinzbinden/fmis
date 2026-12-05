@@ -8,6 +8,7 @@ import { upsertRows } from '../db/write'
 import { todayIso } from '../lib/format'
 import type { MedicationReference } from '../types'
 import { shortEarTag } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
 import NumberInput from '@fmis/core/NumberInput'
 import { groupOptionLabel, loadGroupOptions } from '../lib/groups'
 import PageTitle from '@fmis/core/PageTitle'
@@ -204,7 +205,7 @@ export default function MedicationEntry() {
                           onChange={() => toggleMember(m.animal_id)}
                           className="h-5 w-5"
                         />
-                        <span className="text-gray-800">{shortEarTag(m.ear_tag)}</span>
+                        <TvdNr earTag={m.ear_tag} to={`/livestock/tiere/${m.animal_id}`} className="text-gray-800" />
                       </label>
                     </li>
                   ))}
@@ -260,7 +261,7 @@ export default function MedicationEntry() {
               Absetzfrist aus Referenz übernommen ({matchedReference.default_withdrawal_days} Tage)
             </p>
           )}
-          <Link to="/livestock/medikamente/referenz" className="mt-1 inline-block text-xs text-brand-700">
+          <Link to="/livestock/medikamente/referenz" className="mt-1 inline-flex min-h-11 items-center text-xs text-brand-700">
             Referenz verwalten →
           </Link>
         </Field>

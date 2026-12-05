@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { animalProvider } from '@fmis/core/animals'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalText } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
+import { LambTag } from '../components/LambTag'
 import { useDb } from '@fmis/core/DbContext'
 import FooterBar, { FOOTER_SLOT_ID } from '@fmis/core/FooterBar'
 import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
@@ -410,7 +413,7 @@ function HintCard({ hint, data, rules, today, moduleKey, sheep, tier, onFocus }:
 
 function ItemRow({ item, data, today, checked, onToggle, focused, onFocus }: { item: HintItem; data: StallData; today: string; checked: boolean; onToggle: () => void; focused: boolean; onFocus: (id: string | null) => void }) {
   const l = item.lamb
-  const title = l ? lambTitle(l, data.damLabel) : `${item.animal!.lauf_nr ? `${item.animal!.lauf_nr} · ` : ''}${shortEarTag(item.animal!.ear_tag)}${item.animal!.name ? ` ${item.animal!.name}` : ''}`
+  const title = l ? lambTitle(l, data.damLabel) : animalText(item.animal!)
   const state = dueState(item.due, today)
   const animalId = l?.animalId ?? item.animal?.id ?? null
   return (
@@ -419,7 +422,7 @@ function ItemRow({ item, data, today, checked, onToggle, focused, onFocus }: { i
         <input type="checkbox" checked={checked} onChange={onToggle} className="h-5 w-5 accent-brand-700" aria-label={`${title} wählen`} />
       </label>
       <button type="button" onClick={() => onFocus(animalId)} disabled={!animalId} className="min-h-12 min-w-0 flex-1 py-1 pr-3 text-left disabled:cursor-default">
-        <span className="block truncate font-medium text-gray-900">{title}</span>
+        <span className="block min-w-0 font-medium text-gray-900">{l ? <LambTag lamb={l} title={title} moduleKey="" link={false} className="block truncate" /> : <AnimalTag animal={item.animal!} />}</span>
         <span className={`block text-sm ${state === 'ueberfaellig' ? 'font-semibold text-red-700' : 'text-gray-600'}`}>
           {l ? `${l.ageDays} T.${l.litter > 1 ? ` · Wurf ${l.litter}` : ''} · ` : ''}
           {item.expected ? `erw. ${fmtDate(item.expected)} · ` : ''}
@@ -456,7 +459,9 @@ function FeedingPlan({ plan, data, today, tier, onFocus, sheep }: { plan: Return
               <li key={l.key} className={tier && l.animalId === tier ? 'bg-brand-50' : ''}>
                 <button type="button" onClick={() => onFocus(l.animalId)} disabled={!l.animalId} className="flex min-h-12 w-full items-center gap-2 px-4 py-1 text-left disabled:cursor-default">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-gray-900">{lambTitle(l, data.damLabel)}</span>
+                    <span className="block min-w-0 font-medium text-gray-900">
+                      <LambTag lamb={l} title={lambTitle(l, data.damLabel)} moduleKey="" link={false} className="block truncate" />
+                    </span>
                     <span className="block text-sm text-gray-600">
                       {l.ageDays} T.{l.litter > 1 ? ` · Wurf ${l.litter}` : ''}
                       {l.weights.length ? ` · ${l.weights[l.weights.length - 1].kg} kg` : ''}
@@ -489,7 +494,6 @@ function Melken({ data, milk, today, tier, onFocus }: { data: StallData; milk: M
   const [onlyBan, setOnlyBan] = useState(false)
   const rows = useMemo(() => (milk ? sortMilkRows(milk, sort).filter((r) => !onlyBan || r.banUntil) : []), [milk, sort, onlyBan])
   const sum = useMemo(() => summarize(milk ?? []), [milk])
-  const name = (a: { lauf_nr: string | null; ear_tag: string; name: string | null }) => `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)}${a.name ? ` ${a.name}` : ''}`
   return (
     <div className="space-y-3">
       <section className="space-y-2">
@@ -503,7 +507,9 @@ function Melken({ data, milk, today, tier, onFocus }: { data: StallData; milk: M
                 <button type="button" onClick={() => onFocus(a.id)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
                   <span aria-hidden>🚫</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-medium text-red-800">{name(a)}</span>
+                    <span className="block min-w-0 font-medium text-red-800">
+                      <AnimalTag animal={a} />
+                    </span>
                     <span className="block text-sm text-gray-600">nicht abliefern bis und mit {fmtDate(a.until)} · {dueText(a.until, today)}</span>
                   </span>
                 </button>
@@ -550,9 +556,9 @@ function Melken({ data, milk, today, tier, onFocus }: { data: StallData; milk: M
                 <li key={r.animal.id} className={tier === r.animal.id ? 'bg-brand-50' : ''}>
                   <button type="button" onClick={() => onFocus(r.animal.id)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
                     <span className="min-w-0 flex-1">
-                      <span className={`block truncate font-medium ${r.banUntil ? 'text-red-800' : 'text-gray-900'}`}>
-                        {r.banUntil && <span aria-hidden>🚫 </span>}
-                        {name(r.animal)}
+                      <span className={`flex min-w-0 items-baseline gap-1.5 font-medium ${r.banUntil ? 'text-red-800' : 'text-gray-900'}`}>
+                        {r.banUntil && <span aria-hidden>🚫</span>}
+                        <AnimalTag animal={r.animal} />
                       </span>
                       <span className="block text-sm text-gray-600">
                         {r.dim != null ? `Tag ${r.dim} · ` : ''}
@@ -639,7 +645,9 @@ function Tierarzt({ data, vet, today, moduleKey, view, onView, onFocus, tier }: 
                   <li key={c.animal.id} className={tier === c.animal.id ? 'bg-brand-50' : ''}>
                     <button type="button" onClick={() => onFocus(c.animal.id)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium text-gray-900">{`${c.animal.lauf_nr ? `${c.animal.lauf_nr} · ` : ''}${shortEarTag(c.animal.ear_tag)}${c.animal.name ? ` ${c.animal.name}` : ''}`}</span>
+                        <span className="block min-w-0 font-medium text-gray-900">
+                          <AnimalTag animal={c.animal} />
+                        </span>
                         <span className="block text-sm text-gray-600">
                           belegt {fmtDate(c.serviceDate)} · Tag {c.daysSince} ({Math.floor(c.daysSince / 7)} Wo.){c.unsure ? ' · zuletzt unsicher' : ''}
                         </span>
@@ -679,21 +687,22 @@ function Tierarzt({ data, vet, today, moduleKey, view, onView, onFocus, tier }: 
             ) : (
               <ul className="divide-y rounded-xl bg-white shadow-sm">
                 {r.map((x) => (
-                  <li key={x.id} className="flex items-center">
-                    <Link {...mod(`tiere/${x.animal_id}#journal`)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 pl-4 active:bg-gray-50">
+                  <li key={x.id} className="relative flex items-center">
+                    {/* überdeckter Link aufs Journal; die TVD-Nummer liegt als eigener Link darüber */}
+                    <Link {...mod(`tiere/${x.animal_id}#journal`)} aria-label={`${animalText(x)}: ${x.title}`} className="absolute inset-0 active:bg-gray-900/5" />
+                    <div className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 pl-4">
                       <span className="min-w-0 flex-1">
                         <span className={`block font-medium ${x.due_date < today ? 'text-red-800' : 'text-gray-900'}`}>
-                          {x.lauf_nr ? `${x.lauf_nr} · ` : ''}
-                          {shortEarTag(x.ear_tag)}: {x.title}
+                          <AnimalTag animal={x} to={tierInfoPath(moduleKey, x.animal_id)} />: {x.title}
                         </span>
                         <span className="block text-sm text-gray-600">{fmtDate(x.due_date)} · {dueText(x.due_date, today)}</span>
                       </span>
-                    </Link>
+                    </div>
                     <button
                       type="button"
                       onClick={() => void undoAction(`Pendenz erledigt: ${x.title}`, () => completeReminder(db, x.id)).catch((e) => notifyError(errorText(e)))}
-                      className="mx-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg border-2 border-green-700 text-lg font-bold text-green-800 active:bg-green-50"
-                      aria-label={`${x.title} erledigt`}
+                      className="relative z-10 mx-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg border-2 border-green-700 text-lg font-bold text-green-800 active:bg-green-50"
+                      aria-label={`${animalText(x)}: ${x.title} erledigt`}
                     >
                       ✓
                     </button>
@@ -709,7 +718,9 @@ function Tierarzt({ data, vet, today, moduleKey, view, onView, onFocus, tier }: 
               <ul className="divide-y rounded-xl bg-white shadow-sm">
                 {data.today.withdrawals.map((a) => (
                   <li key={a.id} className="min-h-12 px-4 py-2">
-                    <span className="block font-medium text-red-800">{`${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)}`}</span>
+                    <span className="block font-medium text-red-800">
+                      <AnimalTag animal={a} to={tierInfoPath(moduleKey, a.id)} />
+                    </span>
                     <span className="block text-sm text-gray-600">bis und mit {fmtDate(a.until)}</span>
                   </li>
                 ))}

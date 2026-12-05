@@ -11,7 +11,9 @@ import { importOwnLambs, loadOwnMastLambs, type OwnLamb } from '../lib/ownLambs'
 import { useDb } from '@fmis/core/DbContext'
 import { fmtKg, fmtAge, num } from '../lib/format'
 import type { AnimalStatus } from '../types'
-import { shortEarTag } from '@fmis/core/earTag'
+import AnimalTag, { TvdNr } from '@fmis/core/AnimalTag'
+import { animalKey } from '@fmis/core/earTag'
+import { animalLink, animalsByKey, type AnimalRef } from '@fmis/core/animals'
 import { localTodayIso } from '@fmis/core/dates'
 import { errorText } from '@fmis/core/toast'
 import PageTitle from '@fmis/core/PageTitle'
@@ -77,6 +79,13 @@ function ImportLink() {
   )
 }
 
+/** Tier nur mit Nummer: mit Laufnummer, Name und Link zur Tier-Info, wenn es in einem Tiermodul (Milchschafe) bekannt ist. */
+function TagOf({ tag, known, name = true, className = '' }: { tag: string; known: Map<string, AnimalRef>; name?: boolean; className?: string }) {
+  const a = known.get(animalKey(tag) ?? '')
+  if (!a) return <TvdNr earTag={tag} className={className} />
+  return <AnimalTag animal={a} to={animalLink(a)} name={name} className={className} />
+}
+
 /** Mast-Entscheide aus der Lämmer-Selektion der Milchschafe übernehmen
  * (lib/ownLambs.ts). */
 function OwnLambsForm({ onDone }: { onDone: () => void }) {
@@ -91,6 +100,11 @@ function OwnLambsForm({ onDone }: { onDone: () => void }) {
   const [entryDate, setEntryDate] = useState(today())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const [known, setKnown] = useState<Map<string, AnimalRef>>(new Map())
+  useEffect(() => {
+    void animalsByKey().then(setKnown)
+  }, [])
 
   useEffect(() => {
     void loadOwnMastLambs(db).then((l) => {
@@ -147,10 +161,15 @@ function OwnLambsForm({ onDone }: { onDone: () => void }) {
               <li key={l.ear_tag}>
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={selected.has(l.ear_tag)} onChange={() => toggle(l.ear_tag)} />
-                  <span className="font-semibold">{shortEarTag(l.ear_tag)}</span>
-                  <span className="text-gray-500">
+                  <TagOf tag={l.ear_tag} known={known} name={false} className="shrink-0" />
+                  <span className="min-w-0 text-gray-500">
                     {l.sex === 'w' ? '♀' : '♂'} · {fmtAge(l.birth_date)}
-                    {l.dam_ear_tag ? ` · Mutter ${shortEarTag(l.dam_ear_tag)}` : ''}
+                    {l.dam_ear_tag && (
+                      <>
+                        {' · Mutter '}
+                        <TagOf tag={l.dam_ear_tag} known={known} className="text-gray-700" />
+                      </>
+                    )}
                   </span>
                 </label>
               </li>
@@ -282,7 +301,9 @@ export default function Animals() {
               className="flex items-center justify-between rounded-lg bg-white p-3 shadow-sm active:bg-gray-50"
             >
               <div>
-                <div className="font-semibold text-gray-800">{shortEarTag(a.ear_tag)}</div>
+                <div className="font-semibold text-gray-800">
+                  <TvdNr earTag={a.ear_tag} className="underline underline-offset-2" />
+                </div>
                 <div className="text-xs text-gray-500">
                   {fmtAge(a.birth_date)}
                   {a.group_name ? ` · ${a.group_name}` : ''}

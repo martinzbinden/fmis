@@ -1,7 +1,8 @@
 import TrendBadge from '../components/TrendBadge'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { animalLabel, shortEarTag } from '@fmis/core/earTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
+import AnimalTag, { TvdNr } from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { useDb } from '@fmis/core/DbContext'
 import { useQuery } from '../hooks/useQuery'
 import { useJumpTarget, useJumpTo } from '../hooks/useJumpTo'
@@ -19,6 +20,7 @@ import { useMilkFeedSettings } from '../lib/milkFeed'
 import { DEFAULT_LAMB_VALUE, LAMB_VALUE_FIELDS, lambValue, lambValueTip, loadLambValueSettings, saveLambValueSettings, type LambValue, type LambValueSettings } from '../lib/lambValue'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
 import PageTitle from '@fmis/core/PageTitle'
+import AnimalCard, { CardStat, useNarrow } from '../components/AnimalCard'
 
 function settingsKey(moduleKey: string) {
   return `${moduleKey}_lamb_selection`
@@ -59,6 +61,9 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
   const db = useDb()
   const today = todayIso()
   const { data, loading } = useQuery((pg) => loadLambSelection(pg, species, today), [species, today])
+  // Laufnummern der Jungtiere im Bestand (die Selektionsdaten führen sie nicht)
+  const lauf = useQuery(async (pg) => new Map((await pg.query<{ id: string; lauf_nr: string | null }>('select id, lauf_nr from animals where deleted_at is null')).rows.map((a) => [a.id, a.lauf_nr])), []).data
+  const lambTag = (r: { ear_tag: string; name: string | null; animal_id: string | null }) => ({ ear_tag: r.ear_tag, name: r.name, lauf_nr: r.animal_id ? lauf?.get(r.animal_id) : null })
   const [settings, setSettings] = useState(() => loadSettings(moduleKey))
   const [sexFilter, setSexFilter] = useState<SexFilter>('w')
   const [decisionFilter, setDecisionFilter] = useState<DecisionFilter>('alle')
@@ -128,11 +133,11 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
     const lines = visible.map((r) =>
       [
         r.rank,
-        animalLabel(r),
+        animalText(lambTag(r)),
         r.birth_date,
         r.sex,
         r.litter_size,
-        r.dam ? `${r.dam.lauf_nr ?? ''} ${animalLabel(r.dam)}`.trim() : shortEarTag(r.dam_key),
+        r.dam ? animalText(r.dam) : shortEarTag(r.dam_key),
         r.dam?.performance?.performance_rel,
         r.dam?.performance?.performance_basis,
         r.dam?.trend?.slope != null ? Math.round(r.dam.trend.slope * 100) : null,
@@ -168,6 +173,86 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
         <ReadValue>{v[key]}</ReadValue>
       )}
     </label>
+  )
+
+  // Zeileninhalt, gemeinsam für Tabelle (ab sm) und Karten (Handy)
+  const narrow = useNarrow()
+  const jumpId = (r: LambRow) => (r.animal_id ? `tier-${r.animal_id}` : undefined)
+  const rowTone = (r: LambRow) => `${choiceOf(r) === 'mast' ? 'text-gray-500' : ''} ${r.animal_id && r.animal_id === jumpTo ? 'bg-brand-50 outline outline-2 outline-brand-700' : ''}`
+  const lambTagEl = (r: LambRow) => <AnimalTag animal={lambTag(r)} to={r.animal_id ? tierInfoPath(moduleKey, r.animal_id) : null} />
+  const sexText = (r: LambRow) => (r.sex === 'w' ? '♀' : r.sex === 'm' ? '♂' : '')
+  const litterText = (r: LambRow) => (r.litter_size ? (r.litter_size === 1 ? 'Einling' : `${r.litter_size}er-Wurf`) : '')
+  const damTagEl = (r: LambRow) =>
+    r.dam ? (
+      <span className="-my-2 inline-flex min-h-10 min-w-0 max-w-full items-center">
+        <AnimalTag animal={r.dam} to={tierInfoPath(moduleKey, r.dam.id)} />
+      </span>
+    ) : r.dam_key ? (
+      <TvdNr earTag={r.dam_key} className="text-gray-500" />
+    ) : (
+      <span className="text-gray-500">unbekannt</span>
+    )
+  const damSub = (r: LambRow) => {
+    const p = r.dam?.performance
+    return `${p ? `${p.lactation_group}. Lakt. · Daten ${BASIS_LABEL[p.data_basis]}` : r.dam ? 'nicht mehr im Bestand' : ''}${r.dam_daughters > 1 ? ` · ${r.dam_daughters} Töchter` : ''}`
+  }
+  const perfEl = (r: LambRow) => {
+    const p = r.dam?.performance
+    return (
+      <>
+        {p?.performance_rel != null ? `${Math.round(p.performance_rel * 100)} %` : '–'}
+        <div className="text-xs text-gray-500">{p?.performance_basis === 'Standardlaktation' ? 'Std.-Lakt.' : p?.performance_basis ? 'LTL' : ''}</div>
+        {r.dam?.trend && (
+          <div className="mt-0.5">
+            <TrendBadge trend={r.dam.trend} compact />
+          </div>
+        )}
+      </>
+    )
+  }
+  const sccText = (r: LambRow) => {
+    const scc = settings.scc12m ? r.dam?.performance?.scc_geo_12m : r.dam?.performance?.scc_geo
+    return scc != null ? fmtCells(scc) : '–'
+  }
+  const sireTagEl = (r: LambRow) =>
+    r.sire_key ? (
+      <span className="-my-2 inline-flex min-h-10 items-center">
+        <TvdNr earTag={r.sire_key} to={`/${moduleKey}/stammbaum/${encodeURIComponent(r.sire_key)}`} />
+      </span>
+    ) : (
+      '–'
+    )
+  const sireSub = (r: LambRow) =>
+    r.sire_value != null ? `${sireTrait.label} ${r.sire_value}${data?.sireValueBasis.get(r.sire_key ?? '') === 'eltern' ? ' (Elternmittel)' : ''}` : ''
+  const indexText = (r: LambRow) => (r.index != null ? r.index.toLocaleString('de-CH', { minimumFractionDigits: 1 }) : '–')
+  const valueEl = (r: LambRow, className: string) => {
+    const v = values.get(r.key)
+    if (!v) return '–'
+    const inner = (
+      <>
+        <span className={`block whitespace-nowrap font-semibold ${v.francs < 0 ? 'text-red-800' : 'text-gray-900'}`}>{fr(v.francs)}</span>
+        <span className="block whitespace-nowrap text-xs text-gray-500">
+          Milch {v.pct > 0 ? '+' : v.pct < 0 ? '−' : '±'}
+          {Math.abs(v.pct).toLocaleString('de-CH')} %
+        </span>
+      </>
+    )
+    if (!data?.herdLactationKg) return inner
+    // Rechenweg nach Antippen (am Handy gibt es kein title)
+    const tip = lambValueTip(v, valueSettings, data.herdLactationKg, milkPrice)
+    return (
+      <TapInfo info={<span className="block max-w-[14rem] whitespace-normal text-left">{tip}</span>} title={tip} className={className}>
+        {inner}
+      </TapInfo>
+    )
+  }
+  const choiceEl = (r: LambRow, compact: boolean) => (
+    <>
+      <div className="print:hidden">
+        <ChoiceScale compact={compact} value={choiceOf(r)} recommended={recommendations.get(r.key)?.choice} onChoose={(next) => void decide(r, next)} disabled={saving === r.key} label={`Zuchtauswahl ${animalText(lambTag(r))}`} />
+      </div>
+      <div className="hidden print:block">{preselectionLabel(choiceOf(r)) ?? '–'}</div>
+    </>
   )
 
   return (
@@ -284,7 +369,81 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
       )}
 
       {visible.length > 0 && (
-        <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
+        <ul className="space-y-3 sm:hidden print:hidden">
+          {visible.map((r) => {
+            const rec = recommendations.get(r.key)
+            return (
+              <AnimalCard
+                key={r.key}
+                id={narrow ? jumpId(r) : undefined}
+                className={rowTone(r)}
+                head={
+                  <>
+                    <span className="inline-flex min-h-11 min-w-0 max-w-full items-center font-semibold">{lambTagEl(r)}</span>
+                    <div className="text-xs text-gray-500">{[sexText(r), ageText(r.age_days)].filter(Boolean).join(' · ')}</div>
+                  </>
+                }
+                aside={
+                  <>
+                    <span className="block text-xs text-gray-500">Rang {r.rank ?? '–'}</span>
+                    <span className="block text-xs text-brand-800">Index</span>
+                    <span className="block text-lg font-bold leading-tight text-brand-900">{indexText(r)}</span>
+                  </>
+                }
+                parents={
+                  <>
+                    <div className="flex min-h-11 min-w-0 items-center gap-1.5">
+                      <span className="shrink-0 text-xs text-gray-500">Mutter</span>
+                      {damTagEl(r)}
+                    </div>
+                    <div className="flex min-h-11 min-w-0 items-center gap-1.5">
+                      <span className="shrink-0 text-xs text-gray-500">Vater</span>
+                      {sireTagEl(r)}
+                    </div>
+                  </>
+                }
+                stats={
+                  <>
+                    <CardStat label="Leistung Mutter">{perfEl(r)}</CardStat>
+                    <CardStat label="Zellzahl Mutter">{sccText(r)}</CardStat>
+                    <CardStat label="Zucht-Mehrwert">{valueEl(r, 'block min-h-11 text-left')}</CardStat>
+                    <CardStat label="Inzucht">
+                      <InbreedingBadge f={r.inbreeding} />
+                    </CardStat>
+                  </>
+                }
+                more={
+                  <>
+                    <CardStat label="Wurf">{litterText(r) || '–'}</CardStat>
+                    <CardStat label="Geburtsgewicht">{r.birth_weight_kg ? `${r.birth_weight_kg} kg` : '–'}</CardStat>
+                    <CardStat label="Mutter" className="col-span-2">
+                      {damSub(r) || '–'}
+                    </CardStat>
+                    <CardStat label="Vater" className="col-span-2">
+                      {sireSub(r) || '–'}
+                    </CardStat>
+                    {rec && rec.reasons.length > 0 && (
+                      <CardStat label="Gründe der Empfehlung" className="col-span-2">
+                        {rec.reasons.join(', ')}
+                      </CardStat>
+                    )}
+                  </>
+                }
+              >
+                {choiceEl(r, false)}
+                {rec && (
+                  <div className="text-xs text-gray-600">
+                    Empfehlung <b>{preselectionLabel(rec.choice)}</b> (Rahmen)
+                  </div>
+                )}
+              </AnimalCard>
+            )
+          })}
+        </ul>
+      )}
+
+      {visible.length > 0 && (
+        <div className="hidden overflow-x-auto rounded-lg bg-white shadow-sm sm:block print:block">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-xs text-gray-500">
@@ -304,113 +463,44 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
               </tr>
             </thead>
             <tbody>
-              {visible.map((r) => {
-                const p = r.dam?.performance
-                const scc = settings.scc12m ? p?.scc_geo_12m : p?.scc_geo
-                return (
-                  <tr key={r.key} id={r.animal_id ? `tier-${r.animal_id}` : undefined} className={`scroll-mt-20 border-b align-top last:border-0 ${choiceOf(r) === 'mast' ? 'text-gray-500' : ''} ${r.animal_id && r.animal_id === jumpTo ? 'bg-brand-50 outline outline-2 outline-brand-700' : ''}`}>
-                    <td className="px-2 py-2 text-right font-bold">{r.rank ?? ''}</td>
-                    <td className="whitespace-nowrap px-2 py-2">
-                      {r.animal_id ? (
-                        <Link to={`../tiere/${r.animal_id}`} relative="path" className="-my-2 inline-flex min-h-10 items-center font-semibold">
-                          {animalLabel(r)}
-                        </Link>
-                      ) : (
-                        <span className="font-semibold">{animalLabel(r)}</span>
-                      )}
-                      <div className="text-xs text-gray-500">
-                        {r.sex === 'w' ? '♀' : r.sex === 'm' ? '♂' : ''}
-                        {r.litter_size ? ` · ${r.litter_size === 1 ? 'Einling' : `${r.litter_size}er-Wurf`}` : ''}
-                        {r.birth_weight_kg ? ` · ${r.birth_weight_kg} kg` : ''}
+              {visible.map((r) => (
+                <tr key={r.key} id={narrow ? undefined : jumpId(r)} className={`scroll-mt-20 border-b align-top last:border-0 ${rowTone(r)}`}>
+                  <td className="px-2 py-2 text-right font-bold">{r.rank ?? ''}</td>
+                  <td className="whitespace-nowrap px-2 py-2">
+                    <span className="-my-2 inline-flex min-h-10 items-center font-semibold">{lambTagEl(r)}</span>
+                    <div className="text-xs text-gray-500">
+                      {sexText(r)}
+                      {r.litter_size ? ` · ${litterText(r)}` : ''}
+                      {r.birth_weight_kg ? ` · ${r.birth_weight_kg} kg` : ''}
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-2 text-gray-600">{ageText(r.age_days)}</td>
+                  <td className="whitespace-nowrap px-2 py-2">
+                    {damTagEl(r)}
+                    <div className="text-xs text-gray-500">{damSub(r)}</div>
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right">{perfEl(r)}</td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right">{sccText(r)}</td>
+                  <td className="whitespace-nowrap px-2 py-2">
+                    {sireTagEl(r)}
+                    {r.sire_value != null && <div className="text-xs text-gray-500">{sireSub(r)}</div>}
+                  </td>
+                  <td className="px-2 py-2 text-center">
+                    <InbreedingBadge f={r.inbreeding} />
+                  </td>
+                  <td className="bg-brand-50 px-2 py-2 text-right text-base font-bold text-brand-900">{indexText(r)}</td>
+                  <td className="px-2 py-2 text-right">{valueEl(r, 'ml-auto block min-h-10 text-right')}</td>
+                  <td className="px-2 py-2">
+                    {choiceEl(r, true)}
+                    {recommendations.get(r.key) && (
+                      <div className="mt-0.5 max-w-[17rem] text-xs text-gray-600" title={recommendations.get(r.key)!.reasons.join(', ')}>
+                        Empfehlung <b>{preselectionLabel(recommendations.get(r.key)!.choice)}</b>
+                        {recommendations.get(r.key)!.reasons.length > 0 && <span> · {recommendations.get(r.key)!.reasons.join(', ')}</span>}
                       </div>
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-2 text-gray-600">{ageText(r.age_days)}</td>
-                    <td className="whitespace-nowrap px-2 py-2">
-                      {r.dam ? (
-                        <Link to={`../tiere/${r.dam.id}`} relative="path" className="-my-2 inline-flex min-h-10 items-center">
-                          {r.dam.lauf_nr && <span className="mr-1 font-bold">{r.dam.lauf_nr}</span>}
-                          {animalLabel(r.dam)}
-                        </Link>
-                      ) : (
-                        <span className="text-gray-500">{r.dam_key ? shortEarTag(r.dam_key) : 'unbekannt'}</span>
-                      )}
-                      <div className="text-xs text-gray-500">
-                        {p ? `${p.lactation_group}. Lakt. · Daten ${BASIS_LABEL[p.data_basis]}` : r.dam ? 'nicht mehr im Bestand' : ''}
-                        {r.dam_daughters > 1 ? ` · ${r.dam_daughters} Töchter` : ''}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-2 text-right">
-                      {p?.performance_rel != null ? `${Math.round(p.performance_rel * 100)} %` : '–'}
-                      <div className="text-xs text-gray-500">{p?.performance_basis === 'Standardlaktation' ? 'Std.-Lakt.' : p?.performance_basis ? 'LTL' : ''}</div>
-                      {r.dam?.trend && (
-                        <div className="mt-0.5">
-                          <TrendBadge trend={r.dam.trend} compact />
-                        </div>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-2 text-right">{scc != null ? fmtCells(scc) : '–'}</td>
-                    <td className="whitespace-nowrap px-2 py-2">
-                      {r.sire_key ? (
-                        <Link to={`/${moduleKey}/stammbaum/${encodeURIComponent(r.sire_key)}`} className="-my-2 inline-flex min-h-10 items-center">
-                          {shortEarTag(r.sire_key)}
-                        </Link>
-                      ) : (
-                        '–'
-                      )}
-                      {r.sire_value != null && (
-                        <div className="text-xs text-gray-500">
-                          {sireTrait.label} {r.sire_value}
-                          {data?.sireValueBasis.get(r.sire_key ?? '') === 'eltern' ? ' (Elternmittel)' : ''}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-2 py-2 text-center">
-                      <InbreedingBadge f={r.inbreeding} />
-                    </td>
-                    <td className="bg-brand-50 px-2 py-2 text-right text-base font-bold text-brand-900">
-                      {r.index != null ? r.index.toLocaleString('de-CH', { minimumFractionDigits: 1 }) : '–'}
-                    </td>
-                    <td className="px-2 py-2 text-right">
-                      {values.get(r.key) ? (
-                        (() => {
-                          const v = values.get(r.key)!
-                          const inner = (
-                            <>
-                              <span className={`block whitespace-nowrap font-semibold ${v.francs < 0 ? 'text-red-800' : 'text-gray-900'}`}>{fr(v.francs)}</span>
-                              <span className="block whitespace-nowrap text-xs text-gray-500">
-                                Milch {v.pct > 0 ? '+' : v.pct < 0 ? '−' : '±'}
-                                {Math.abs(v.pct).toLocaleString('de-CH')} %
-                              </span>
-                            </>
-                          )
-                          if (!data?.herdLactationKg) return inner
-                          // Rechenweg nach Antippen (am Handy gibt es kein title)
-                          const tip = lambValueTip(v, valueSettings, data.herdLactationKg, milkPrice)
-                          return (
-                            <TapInfo info={<span className="block max-w-[14rem] whitespace-normal text-left">{tip}</span>} title={tip} className="ml-auto block min-h-10 text-right">
-                              {inner}
-                            </TapInfo>
-                          )
-                        })()
-                      ) : (
-                        '–'
-                      )}
-                    </td>
-                    <td className="px-2 py-2">
-                      <div className="print:hidden">
-                        <ChoiceScale compact value={choiceOf(r)} recommended={recommendations.get(r.key)?.choice} onChoose={(next) => void decide(r, next)} disabled={saving === r.key} label={`Zuchtauswahl ${animalLabel(r)}`} />
-                      </div>
-                      <div className="hidden print:block">{preselectionLabel(choiceOf(r)) ?? '–'}</div>
-                      {recommendations.get(r.key) && (
-                        <div className="mt-0.5 max-w-[17rem] text-xs text-gray-600" title={recommendations.get(r.key)!.reasons.join(', ')}>
-                          Empfehlung <b>{preselectionLabel(recommendations.get(r.key)!.choice)}</b>
-                          {recommendations.get(r.key)!.reasons.length > 0 && <span> · {recommendations.get(r.key)!.reasons.join(', ')}</span>}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
+                    )}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

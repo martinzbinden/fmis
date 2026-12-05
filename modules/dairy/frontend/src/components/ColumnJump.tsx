@@ -52,7 +52,7 @@ export default function ColumnJump({ columns, scroller, onJump }: { columns: Jum
       aria-label="Gruppe oder Merkliste zeigen"
       value={current && columns.some((c) => c.key === current) ? current : ''}
       onChange={(e) => e.target.value && onJump(e.target.value)}
-      className="min-h-9 min-w-0 flex-1 truncate rounded-lg border-2 border-gray-300 bg-white px-2 text-sm font-medium text-gray-900 sm:max-w-xs"
+      className="min-h-11 min-w-0 flex-1 truncate rounded-lg border-2 border-gray-300 bg-white px-2 text-sm font-medium text-gray-900 sm:min-h-9 sm:max-w-xs"
     >
       {!current && <option value="">Gruppe oder Liste…</option>}
       {groups.length > 0 && <optgroup label="Tiergruppen">{groups.map(option)}</optgroup>}

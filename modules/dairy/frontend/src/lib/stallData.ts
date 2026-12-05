@@ -2,7 +2,7 @@
 
 import type { PGlite } from '@electric-sql/pglite'
 import { getCurrentUserEmail } from '@fmis/core/auth'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
 import { inTransaction } from '../db/transaction'
 import { upsertRow } from '../db/write'
 import type { Species } from './fertility'
@@ -50,9 +50,9 @@ export async function loadStall(pg: PGlite, species: Species, today: string, rul
   }
 }
 
-/** Beschriftung eines Jungtiers: Nummer und Ohrmarke, ohne Ohrmarke Meldezeitpunkt und Mutter. */
+/** Beschriftung eines Jungtiers als Text: Nummer, Ohrmarke und Name, ohne Ohrmarke Meldezeitpunkt und Mutter. */
 export function lambTitle(l: Lamb, damLabel: Map<string, string>): string {
-  if (l.earTag) return `${l.lauf_nr ? `${l.lauf_nr} · ` : ''}${shortEarTag(l.earTag)}${l.name ? ` ${l.name}` : ''}`
+  if (l.earTag) return animalText({ lauf_nr: l.lauf_nr, ear_tag: l.earTag, name: l.name })
   return unmarkedLabel(l, l.damId ? (damLabel.get(l.damId) ?? null) : null)
 }
 

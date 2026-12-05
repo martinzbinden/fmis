@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { useDb } from '@fmis/core/DbContext'
-import { animalKey, animalLabel, shortEarTag } from '@fmis/core/earTag'
+import { animalKey, animalText, shortEarTag } from '@fmis/core/earTag'
 import { matchRead, useTagReader } from '@fmis/core/tagReader'
 import TagReaderButton from '@fmis/core/TagReaderButton'
 import NumberInput from '@fmis/core/NumberInput'
@@ -52,7 +52,7 @@ async function loadData(pg: PGlite, species: Species, chosenCounts: boolean) {
   return {
     events,
     recent,
-    animalIdByKey: new Map(animals.rows.map((a) => [animalKey(a.ear_tag), a.id])),
+    animalByKey: new Map(animals.rows.map((a) => [animalKey(a.ear_tag), a])),
     animals: animals.rows,
     sires,
     doubts,
@@ -138,7 +138,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
     moduleKey,
     duplicate: (read) => {
       const m = matchRead(read, females)
-      if (dam && m?.id === dam.id) return `${word.mother} ${animalLabel(dam)} schon gewählt`
+      if (dam && m?.id === dam.id) return `${word.mother} ${animalText(dam)} schon gewählt`
       if (read.key && offspring.some((o) => animalKey(o.ear_tag) === read.key)) return `bei den ${word.youngPl} schon eingetragen`
       return null
     },
@@ -148,9 +148,9 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
         const m = matchRead(read, females)
         if (!m) return { text: `${shortEarTag(read.earTag)}: keine aktive ${word.mother} – zuerst die ${word.mother} lesen`, tone: 'error' }
         setDamIds([m.id])
-        return `${word.mother}: ${animalLabel(m)} – jetzt die ${word.youngPl} lesen`
+        return `${word.mother}: ${animalText(m)} – jetzt die ${word.youngPl} lesen`
       }
-      if (known && isoDate(known.birth_date) !== date) return { text: `${animalLabel(known)} ist schon im Bestand (geb. ${fmtDate(isoDate(known.birth_date))}) – nicht als ${word.young}`, tone: 'error' }
+      if (known && isoDate(known.birth_date) !== date) return { text: `${animalText(known)} ist schon im Bestand (geb. ${fmtDate(isoDate(known.birth_date))}) – nicht als ${word.young}`, tone: 'error' }
       const slot = offspring.findIndex((o) => o.fate === 'lebend' && !o.tag_later && !o.ear_tag.trim())
       if (slot >= 0) {
         patch(slot, { ear_tag: read.earTag })
@@ -185,7 +185,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
     setError(null)
     try {
       const n = offspring.length
-      const result = await undoAction(`${word.event} ${animalLabel(dam)}, ${n} ${n === 1 ? word.young : word.youngPl}`, () => inTransaction(db, (tx) => recordBirth(tx, input)))
+      const result = await undoAction(`${word.event} ${animalText(dam)}, ${n} ${n === 1 ? word.young : word.youngPl}`, () => inTransaction(db, (tx) => recordBirth(tx, input)))
       setDone({ birthId: result.birthId, damId: dam.id, count: result.newAnimalIds.length, later: offspring.filter((o) => o.fate === 'lebend' && o.tag_later && !o.ear_tag.trim()).length, date, animalIds: result.newAnimalIds })
       // Zuchtauswahl (und Ursache bei toten Jungtieren) gleich im Dialog
       setOpenBirth(result.birthId)
@@ -408,7 +408,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
                 word={word}
                 moduleKey={moduleKey}
                 doubt={data.doubts.has(b.id)}
-                animalIdByKey={data.animalIdByKey}
+                animalByKey={data.animalByKey}
                 editing={editBirth === b.id}
                 onToggleEdit={() => setEditBirth(editBirth === b.id ? null : b.id)}
                 onFollowUp={() => setOpenBirth(b.id)}

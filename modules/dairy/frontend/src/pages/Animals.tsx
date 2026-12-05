@@ -10,7 +10,9 @@ import QueryInput, { QueryChips } from '@fmis/core/query/QueryInput'
 import SortMenu from '@fmis/core/query/SortMenu'
 import { QUERY_SORT_KEY, useListQuery } from '@fmis/core/query/useListQuery'
 import { ANIMAL_EXAMPLES, ANIMAL_QUERY_FIELDS, animalTexts, type AnimalQueryContext } from '../lib/animalQuery'
-import { animalKey, animalLabel } from '@fmis/core/earTag'
+import { animalKey, animalText } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { loadInbreeding } from '../lib/pedigreeData'
 import { ANIMAL_SORTS, loadAnimalFacts, sortAnimals, sortDate, sortLabel, type AnimalSort } from '../lib/animalSort'
 import { speciesOf } from '../lib/species'
@@ -217,8 +219,7 @@ export default function Animals({ moduleKey }: { moduleKey: string }) {
                     className="h-5 w-5 shrink-0"
                   />
                   <span className="min-w-0 flex-1">
-                    {a.lauf_nr && <span className="mr-2 rounded bg-gray-100 px-1.5 py-0.5 text-sm font-bold">{a.lauf_nr}</span>}
-                    {animalLabel(a)}
+                    <AnimalTag animal={a} />
                     {nursing.has(a.id) && <span className="ml-2 text-sm text-sky-900">🍼 {nursing.get(a.id)}</span>}
                   </span>
                 </label>
@@ -233,19 +234,20 @@ export default function Animals({ moduleKey }: { moduleKey: string }) {
         </section>
       )}
 
-      {!action && view === 'list' && allAnimals.length > 0 && <AnimalTable animals={animals} storageKey={`${moduleKey}_animals_columns`} />}
+      {!action && view === 'list' && allAnimals.length > 0 && <AnimalTable animals={animals} moduleKey={moduleKey} storageKey={`${moduleKey}_animals_columns`} />}
 
       {view === 'cards' && animals.length === 0 && allAnimals.length > 0 && (
         <p className="text-center text-gray-500">Keine Treffer.</p>
       )}
       <ul className={`space-y-2 ${view === 'list' || action ? 'hidden' : ''}`}>
         {animals.map((a) => (
-          <li key={a.id} className="rounded-lg bg-white p-3 shadow-sm">
+          <li key={a.id} className="relative rounded-lg bg-white p-3 shadow-sm">
             <div className="flex items-center justify-between gap-2">
-              <Link to={a.id} className="-my-2 flex min-h-12 min-w-0 flex-1 items-center font-semibold text-gray-800">
-                {a.lauf_nr && <span className="mr-2 rounded bg-gray-100 px-1.5 py-0.5 text-sm font-bold">{a.lauf_nr}</span>}
-                {animalLabel(a)}
-              </Link>
+              {/* überdeckter Link aufs Tierdetail (ganze Karte); die TVD-Nummer liegt als eigener Link darüber */}
+              <Link to={a.id} aria-label={`${animalText(a)} – Tierdetail`} className="after:absolute after:inset-0" />
+              <div className="-my-2 flex min-h-12 min-w-0 flex-1 items-center font-semibold text-gray-800">
+                <AnimalTag animal={a} to={tierInfoPath(moduleKey, a.id)} />
+              </div>
               <span className="flex shrink-0 gap-1">
                 {nursing.has(a.id) && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900" title="saugende Lämmer">🍼 {nursing.get(a.id)}</span>}
                 {a.dry && a.status === 'aktiv' && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">trocken</span>}

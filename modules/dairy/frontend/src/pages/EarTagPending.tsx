@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { openImport } from '@fmis/core/importModal'
 import { Link } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
-import { animalKey, shortEarTag } from '@fmis/core/earTag'
+import { animalKey, animalText, shortEarTag } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { provisionalNr } from '../lib/lambs'
 import { useTagReader } from '@fmis/core/tagReader'
 import TagReaderButton from '@fmis/core/TagReaderButton'
@@ -59,7 +61,7 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
     onRead: (read) => {
       if (!active) return { text: `Keine offenen ${word.youngPl}`, tone: 'error' }
       setScanned((prev) => ({ id: active.id, earTag: read.earTag, n: (prev?.n ?? 0) + 1 }))
-      return `${shortEarTag(read.earTag)} → ${word.young} von ${data ? (byId.get(active.dam_id)?.lauf_nr ?? shortEarTag(byId.get(active.dam_id)?.ear_tag)) : '?'}: Geschlecht prüfen, Speichern`
+      return `${shortEarTag(read.earTag)} → ${word.young} von ${data && byId.get(active.dam_id) ? animalText(byId.get(active.dam_id)!) : '?'}: Geschlecht prüfen, Speichern`
     },
   })
 
@@ -81,9 +83,7 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
           {saved.map((s, i) => (
             <span key={s.animalId}>
               {i > 0 && ', '}
-              <Link to={`../tiere/${s.animalId}`} relative="path" className="font-medium text-brand-700">
-                {shortEarTag(s.earTag)}
-              </Link>
+              <AnimalTag animal={byId.get(s.animalId) ?? { ear_tag: s.earTag }} to={tierInfoPath(moduleKey, s.animalId)} name={false} className="font-medium text-brand-700" />
               {!s.created && ' (schon im Bestand, verknüpft)'}
               {s.group && ` – kommt in Gruppe «${s.group}» der Mutter`}
             </span>
@@ -267,10 +267,13 @@ function PendingCard({
     <div id={`lamm-${p.id}`} className={`scroll-mt-20 space-y-2 rounded-lg border-2 bg-white p-3 shadow-sm ${tone} ${active ? 'ring-4 ring-green-600' : ''}`} onClickCapture={onActivate} onFocusCapture={onActivate}>
       <div className="flex items-baseline justify-between gap-2">
         {dam ? (
-          <Link to={`../tiere/${dam.id}`} relative="path" className="font-semibold text-brand-800" title="Tier-Info der Mutter">
-            Mutter {dam.lauf_nr ?? shortEarTag(dam.ear_tag)}
-            {dam.lauf_nr && <span className="ml-1 text-xs font-normal text-gray-600">{shortEarTag(dam.ear_tag)}</span>} ›
-          </Link>
+          <span className="flex min-w-0 items-baseline gap-1.5 font-semibold text-brand-800">
+            Mutter
+            <AnimalTag animal={dam} to={tierInfoPath(moduleKey, dam.id)} />
+            <Link to={`../tiere/${dam.id}`} relative="path" className="-my-2 inline-flex min-h-11 min-w-8 items-center justify-center" aria-label="Tierdetail der Mutter" title="Tierdetail der Mutter">
+              ›
+            </Link>
+          </span>
         ) : (
           <span className="font-semibold text-gray-900">Mutter ?</span>
         )}
@@ -280,7 +283,7 @@ function PendingCard({
           {p.litter > 1 ? `${p.litter} ${youngPl} im Wurf${p.dead > 0 ? `, ${p.dead} tot` : ''}` : 'Einling'}
         </span>
       </div>
-      <LitterList p={p} self={p.id} sex={sex} idByKey={idByKey} youngPl={youngPl} onError={setError} />
+      <LitterList p={p} self={p.id} sex={sex} idByKey={idByKey} animals={animals} moduleKey={moduleKey} youngPl={youngPl} onError={setError} />
       <p className={`text-sm ${age > deadline ? 'font-semibold text-red-700' : age > deadline - 7 ? 'text-amber-800' : 'text-gray-700'}`}>
         geboren {fmtDate(p.birth_date)} · {age} {age === 1 ? 'Tag' : 'Tage'} alt
         {age > deadline ? ` – Markierfrist (${deadline} T.) überschritten` : age > deadline - 7 ? ` – Frist in ${deadline - age} T.` : ''}
@@ -364,7 +367,7 @@ function PendingCard({
         </button>
         <button
           type="button"
-          onClick={() => void undoAction(`Geschwister zum Wurf von ${dam?.lauf_nr ?? shortEarTag(dam?.ear_tag)} nachgetragen`, () => addSibling(db, p.birth_id, null)).catch((err) => setError(errorText(err, 'Speichern fehlgeschlagen')))}
+          onClick={() => void undoAction(`Geschwister zum Wurf von ${dam ? animalText(dam) : '?'} nachgetragen`, () => addSibling(db, p.birth_id, null)).catch((err) => setError(errorText(err, 'Speichern fehlgeschlagen')))}
           className="link-btn text-gray-700"
           title={`Ein bei der Geburt vergessenes ${young} nachtragen: erscheint als eigene Karte`}
         >
@@ -378,7 +381,7 @@ function PendingCard({
 
 /** Der ganze Wurf: markierte Geschwister verlinkt (Tier-Info), offene springen zu ihrer Karte, bei toten lässt
  * sich das Geschlecht antippen (♀ → ♂ → ?). Dieses Tier steht fett. */
-function LitterList({ p, self, sex, idByKey, youngPl, onError }: { p: PendingOffspring; self: string; sex: 'w' | 'm' | null; idByKey: Map<string, string>; youngPl: string; onError: (t: string) => void }) {
+function LitterList({ p, self, sex, idByKey, animals, moduleKey, youngPl, onError }: { p: PendingOffspring; self: string; sex: 'w' | 'm' | null; idByKey: Map<string, string>; animals: Animal[]; moduleKey: string; youngPl: string; onError: (t: string) => void }) {
   const db = useDb()
   if (p.members.length <= 1) return null
   const sym = (s: 'w' | 'm' | null) => (s === 'w' ? '♀' : s === 'm' ? '♂' : '?')
@@ -399,15 +402,10 @@ function LitterList({ p, self, sex, idByKey, youngPl, onError }: { p: PendingOff
             {isSelf ? (
               <span className={cls}>{sym(s)} dieses</span>
             ) : m.ear_tag ? (
-              animalId ? (
-                <Link to={`../tiere/${animalId}`} relative="path" className={`${cls} text-brand-700`} title="Tier-Info">
-                  {sym(s)} {shortEarTag(m.ear_tag)} ›
-                </Link>
-              ) : (
-                <span className={cls}>
-                  {sym(s)} {shortEarTag(m.ear_tag)}
-                </span>
-              )
+              <span className={cls}>
+                {sym(s)}{' '}
+                <AnimalTag animal={{ ear_tag: m.ear_tag, lauf_nr: animals.find((a) => a.id === animalId)?.lauf_nr }} to={animalId ? tierInfoPath(moduleKey, animalId) : null} name={false} className="text-brand-700" />
+              </span>
             ) : m.pending ? (
               <a href={`#lamm-${m.id}`} className={`${cls} text-amber-900`} title="Zur Karte dieses Geschwisters">
                 {sym(s)} 🏷️ offen ↓

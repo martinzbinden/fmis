@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { animalProvider, herdLocator, refreshHerdData } from '@fmis/core/animals'
 import { getCurrentUserEmail } from '@fmis/core/auth'
 import { useDb } from '@fmis/core/DbContext'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
 import NumberInput from '@fmis/core/NumberInput'
 import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
@@ -13,6 +13,7 @@ import { useQuery } from '../hooks/useQuery'
 import { upsertRow } from '../db/write'
 import { inTransaction } from '../db/transaction'
 import LambWeighingList from '../components/LambWeighingList'
+import { DamTag, LambTag, type DamRef } from '../components/LambTag'
 import HoldButton from '../components/HoldButton'
 import JournalForm from '../components/JournalForm'
 import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
@@ -63,15 +64,15 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
     const [lambs, dams] = await Promise.all([
       // Vorgabe Geburtsgewicht (Annahme der Mastauswertung) nur bei Schafen, wenn keine erfasst sind
       loadLambs(pg, today, sheep ? loadFatteningSettings().birthWeightKg : null),
-      pg.query<{ id: string; lauf_nr: string | null; ear_tag: string }>('select id, lauf_nr, ear_tag from animals where deleted_at is null'),
+      pg.query<DamRef>('select id, lauf_nr, ear_tag, name from animals where deleted_at is null'),
     ])
-    return { lambs, damLabel: new Map(dams.rows.map((d) => [d.id, d.lauf_nr ?? shortEarTag(d.ear_tag)])) }
+    return { lambs, damLabel: new Map(dams.rows.map((d) => [d.id, d.lauf_nr ?? shortEarTag(d.ear_tag)])), dams: new Map(dams.rows.map((d) => [d.id, d])) }
   }, [today, sheep])
   const lambs = useMemo<Row[]>(
     () =>
       (data?.lambs ?? []).map((l) => ({
         ...l,
-        title: l.earTag ? `${l.lauf_nr ? `${l.lauf_nr} · ` : ''}${shortEarTag(l.earTag)}` : unmarkedLabel(l, l.damId ? (data?.damLabel.get(l.damId) ?? null) : null),
+        title: l.earTag ? animalText({ lauf_nr: l.lauf_nr, ear_tag: l.earTag, name: l.name }) : unmarkedLabel(l, l.damId ? (data?.damLabel.get(l.damId) ?? null) : null),
       })),
     [data],
   )
@@ -230,7 +231,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
         </div>
       </section>
 
-      {action === 'waegen' && data && <LambWeighingList moduleKey={moduleKey} lambs={lambs} damLabel={data.damLabel} word={word} date={weighDay} onDate={setWeighDay} />}
+      {action === 'waegen' && data && <LambWeighingList moduleKey={moduleKey} lambs={lambs} damRefs={data.dams} word={word} date={weighDay} onDate={setWeighDay} />}
 
       {loading && !data && <p className="text-center text-gray-500">Lädt…</p>}
       {data && (
@@ -251,7 +252,9 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
                     <input type="checkbox" checked={selected.has(l.key)} onChange={() => toggle(l.key)} className="mt-1 h-5 w-5 shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-x-2">
-                        <b className={l.earTag ? 'text-gray-900' : 'font-semibold text-gray-700'}>{label(l)}</b>
+                        <b className={`min-w-0 ${l.earTag ? 'text-gray-900' : 'font-semibold text-gray-700'}`}>
+                          <LambTag lamb={l} title={l.title} moduleKey={moduleKey} />
+                        </b>
                         <span className="text-gray-700">{l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : ''}</span>
                         <span className="text-sm text-gray-700">{l.ageDays} T.</span>
                         {l.nursing && l.bucketFrom ? (
@@ -268,7 +271,14 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
                       </span>
                       <span className="block text-xs text-gray-600">
                         {/* ohne Ohrmarke stehen Mutter und Wurf schon in der Kennung */}
-                        {!l.earTag ? 'ohne Ohrmarke' : l.damId ? `Mutter ${data.damLabel.get(l.damId) ?? '?'}` : 'Mutter unbekannt'}
+                        {!l.earTag && 'ohne Ohrmarke · '}
+                        {l.damId ? (
+                          <>
+                            Mutter <DamTag damId={l.damId} dams={data.dams} moduleKey={moduleKey} className="font-medium text-gray-800" />
+                          </>
+                        ) : (
+                          'Mutter unbekannt'
+                        )}
                         {l.earTag && l.litter > 1 ? ` · Wurf ${l.litter}` : ''}
                         {l.birthWeight != null ? ` · Geburt ${l.birthWeight} kg` : ''}
                         {last ? ` · ${last.kg} kg am ${fmtDate(last.date)}` : ''}

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import type { PGlite } from '@electric-sql/pglite'
 import { useQuery } from '../hooks/useQuery'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { animalText } from '@fmis/core/earTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { daysBetween, fmtDate, isoDate, num, todayIso } from '../lib/format'
 import { lactationDayAt } from '../lib/lactationDay'
 import { isDrySql, lastCalvingSql } from '../lib/dryOff'
@@ -14,7 +17,10 @@ import { batchPreview, loadRun, loadYogurtBatches, saveRun, saveYogurtBatch, tog
 
 /** Letzte Wägung je aktivem Tier; fehlt dort die Laboranalyse, die Gehalte
  * der letzten analysierten Wägung. */
-async function loadCows(pg: PGlite): Promise<YogurtCow[]> {
+/** Kuh im Planer: Laufnr und Name für die Anzeige, `label` bleibt der Text für Meldungen und gespeicherte Vorgänge. */
+type PlanCow = YogurtCow & { lauf_nr: string | null; tier_name: string | null }
+
+async function loadCows(pg: PGlite): Promise<PlanCow[]> {
   const [latest, analysed] = await Promise.all([
     pg.query<Record<string, unknown>>(
       `select distinct on (a.id) a.id as animal_id, a.ear_tag, a.name, a.lauf_nr, t.test_date, t.milk_kg, t.fat_pct, t.protein_pct, t.cell_count,
@@ -35,11 +41,12 @@ async function loadCows(pg: PGlite): Promise<YogurtCow[]> {
   return latest.rows.map((r) => {
     const hasLab = num(r.protein_pct) != null
     const l = hasLab ? null : lab.get(String(r.animal_id))
-    const name = r.name ? ` ${r.name}` : ''
     return {
       animal_id: String(r.animal_id),
-      label: `${r.lauf_nr ?? String(r.ear_tag).slice(-4)}${name}`,
+      label: animalText({ lauf_nr: r.lauf_nr as string | null, ear_tag: String(r.ear_tag), name: r.name as string | null }),
       ear_tag: String(r.ear_tag),
+      lauf_nr: (r.lauf_nr as string | null) ?? null,
+      tier_name: (r.name as string | null) ?? null,
       test_date: isoDate(r.test_date)!,
       milk_kg: num(r.milk_kg) ?? 0,
       fat_pct: num(hasLab ? r.fat_pct : l?.fat_pct),
@@ -138,6 +145,7 @@ const COLS = 'grid grid-cols-[1.75rem_minmax(0,1fr)_2.4rem_2.5rem_2.5rem_2.6rem]
 
 function CowRow({
   c,
+  moduleKey,
   reason,
   blocked,
   on,
@@ -149,7 +157,8 @@ function CowRow({
   onTap,
   onLong,
 }: {
-  c: YogurtCow
+  c: PlanCow
+  moduleKey: string
   reason: string | null
   blocked: boolean
   on: boolean
@@ -187,9 +196,9 @@ function CowRow({
         )}
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-sm font-medium leading-tight">
-          {c.label}
-          {extra && <span className="ml-1 text-xs font-normal text-amber-700">dazu</span>}
+        <span className="flex min-w-0 items-baseline text-sm font-medium leading-tight">
+          <AnimalTag animal={{ ear_tag: c.ear_tag, lauf_nr: c.lauf_nr, name: c.tier_name }} to={tierInfoPath(moduleKey, c.animal_id)} />
+          {extra && <span className="ml-1 shrink-0 text-xs font-normal text-amber-700">dazu</span>}
         </span>
         <span className="block truncate text-[11px] leading-tight text-gray-500">
           {dim != null && <>Tag {dim} · </>}
@@ -214,7 +223,7 @@ function CowRow({
  * von Hand an-/abwählbar; Gehalte der Mischmilch laufend gerechnet. Am Melkstand: langer Druck = gemolken (auch eine
  * nicht vorgeschlagene Kuh), am Schluss «Vorgang beenden» speichert, was tatsächlich in die Joghurt-Milch kam. Fürs
  * Handy kompakt: Summen und Spaltenköpfe bleiben beim Scrollen stehen, Drucken steht oben. */
-export default function YogurtPlanner() {
+export default function YogurtPlanner({ moduleKey }: { moduleKey: string }) {
   const db = useDb()
   const { data, loading } = useQuery(loadCows, [])
   // erledigte: zuerst die letzten 10, «ältere anzeigen» lädt je 30 mehr (eine Zeile mehr zeigt, ob es weitere gibt)
@@ -446,6 +455,7 @@ export default function YogurtPlanner() {
             <CowRow
               key={c.animal_id}
               c={c}
+              moduleKey={moduleKey}
               reason={ex?.reason ?? null}
               blocked={!!ex?.blocked}
               on={picked?.has(c.animal_id) ?? false}

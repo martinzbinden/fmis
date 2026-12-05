@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { shortEarTag } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
 import NumberInput from '@fmis/core/NumberInput'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
 import { useQuery } from '../hooks/useQuery'
@@ -304,13 +305,14 @@ const COLUMNS: Column[] = [
     label: 'Ohrmarke',
     value: (r) => r.input.animal_key ?? r.input.ear_tag,
     render: (r) => {
-      const t = r.input.ear_tag || r.input.animal_key ? shortEarTag(r.input.animal_key ?? r.input.ear_tag) : '–'
+      const tag = r.input.animal_key ?? r.input.ear_tag
+      if (!tag) return '–'
       return r.input.livestock_id ? (
         <Link to={`/livestock/tiere/${r.input.livestock_id}`} className="inline-flex min-h-10 items-center font-medium text-brand-700">
-          {t}
+          <TvdNr earTag={tag} className="underline underline-offset-2" />
         </Link>
       ) : (
-        t
+        <TvdNr earTag={tag} />
       )
     },
   },

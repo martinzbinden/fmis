@@ -9,7 +9,9 @@ import { loadRun } from '../lib/yogurtBatch'
 import { speciesTerms } from '../lib/species'
 import type { AnimalMilkCurrent } from '../types'
 import LactationView from '../components/LactationView'
-import { animalLabel } from '@fmis/core/earTag'
+import { animalText } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import PageTitle from '@fmis/core/PageTitle'
 
 type SortKey =
@@ -32,13 +34,15 @@ type SortKey =
 // analysedOnly: statt der neuesten Wägung die neueste MIT Laboranalyse pro
 // Tier (View v_animal_milk_current_analysed) — der Filter lässt also kein
 // Tier verschwinden, sondern zeigt dessen letzte vollständige Wägung.
+type MilkRow = AnimalMilkCurrent & { lauf_nr: string | null }
+
 function loadCurrentMilk(analysedOnly: boolean) {
   const view = analysedOnly ? 'v_animal_milk_current_analysed' : 'v_animal_milk_current'
-  return async (pg: PGlite): Promise<AnimalMilkCurrent[]> => {
+  return async (pg: PGlite): Promise<MilkRow[]> => {
     // Abkalbedatum der Wägung: aus der Wägung selbst, sonst aus der letzten
     // Laktation vor dem Wägungstag (Herdebuch-Abschlüsse).
-    const { rows } = await pg.query<AnimalMilkCurrent>(
-      `select v.*,
+    const { rows } = await pg.query<MilkRow>(
+      `select v.*, (select a.lauf_nr from animals a where a.id = v.animal_id) as lauf_nr,
          coalesce(mt.calving_date, lc.calving_date) as calving_date,
          coalesce(mt.lactation_number, lc.lactation_number) as lactation_number
        from ${view} v
@@ -87,7 +91,7 @@ export default function Milk({ moduleKey }: { moduleKey: string }) {
     async (pg) => {
       if (!single) return null
       const { rows } = await pg.query<{ lauf_nr: string | null; name: string | null; ear_tag: string }>('select lauf_nr, name, ear_tag from animals where id = $1', [single])
-      return rows[0] ? `${rows[0].lauf_nr ? `${rows[0].lauf_nr} · ` : ''}${animalLabel(rows[0])}` : null
+      return rows[0] ? animalText(rows[0]) : null
     },
     [single],
   )
@@ -188,7 +192,7 @@ export default function Milk({ moduleKey }: { moduleKey: string }) {
         ))}
       </div>
 
-      {tab === 'joghurt' && showYogurt && <YogurtPlanner />}
+      {tab === 'joghurt' && showYogurt && <YogurtPlanner moduleKey={moduleKey} />}
 
       {tab === 'waegung' && loading && !data && <p className="text-center text-gray-500">Lädt…</p>}
       {tab === 'waegung' && data && cows.length === 0 && !analysedOnly && (
@@ -273,7 +277,9 @@ export default function Milk({ moduleKey }: { moduleKey: string }) {
                     key={c.animal_id}
                     className="border-b last:border-0"
                   >
-                    <td className="px-3 py-2 font-medium text-gray-800">{animalLabel(c)}</td>
+                    <td className="px-3 py-2 font-medium text-gray-800">
+                      <AnimalTag animal={c} to={tierInfoPath(moduleKey, c.animal_id)} className="max-w-[14rem]" />
+                    </td>
                     <td className="px-3 py-2 text-gray-600">
                       {fmtDate(c.test_date)}
                       {!c.has_analysis && (

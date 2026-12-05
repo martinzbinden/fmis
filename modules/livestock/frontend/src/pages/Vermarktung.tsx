@@ -6,7 +6,7 @@ import { softDeleteRow, upsertRow } from '../db/write'
 import { errorText, notifyError } from '@fmis/core/toast'
 import PenButton from '../components/PenButton'
 import { fmtChf, fmtDate, num, todayIso } from '../lib/format'
-import { shortEarTag } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
 import {
   LA_DEDUCTION_FROM_LG,
   LA_MAX_LG,
@@ -137,7 +137,7 @@ export default function Vermarktung() {
             <input
               value={gradeText}
               onChange={(e) => setGradeText(e.target.value)}
-              className="w-16 rounded border border-gray-300 px-2 py-1 text-center"
+              className="min-h-11 w-16 rounded border border-gray-300 px-2 py-1 text-center sm:min-h-0"
               aria-label="Angenommene Klasse"
             />
           </label>
@@ -213,7 +213,7 @@ export default function Vermarktung() {
                   <tr key={a.id} className="border-t">
                     <td className="py-1">
                       <Link to={`/livestock/tiere/${a.id}`} className="inline-flex min-h-10 items-center font-medium text-brand-700">
-                        {shortEarTag(a.ear_tag)}
+                        <TvdNr earTag={a.ear_tag} className="underline underline-offset-2" />
                       </Link>
                     </td>
                     <td className="py-1 text-right">{live != null ? `${live.toFixed(1)}` : '–'}</td>

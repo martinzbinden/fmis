@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { listAllAnimals, type AnimalRef } from '@fmis/core/animals'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalLink, listAllAnimals, type AnimalRef } from '@fmis/core/animals'
+import AnimalTag, { TvdNr } from '@fmis/core/AnimalTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
 import { matchRead, readerTagToEarTag, useTagReader } from '@fmis/core/tagReader'
 import TagReaderButton from '@fmis/core/TagReaderButton'
 import { loadScanDraft, resolveTags, saveScanDraft } from '../lib/groupScan'
@@ -32,7 +33,7 @@ export default function GroupScanDialog({ data, date, onClose, onSaved }: { data
       setTags((t) => (t.includes(read.tag) ? t : [...t, read.tag]))
       const a = matchRead(read, list)
       if (!a) return { text: `${shortEarTag(readerTagToEarTag(read.tag))}: nicht im Bestand`, tone: 'warn' }
-      return `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)} (${tags.length + 1})`
+      return `${animalText({ lauf_nr: a.lauf_nr, ear_tag: a.ear_tag })} (${tags.length + 1})`
     },
   })
 
@@ -76,7 +77,7 @@ export default function GroupScanDialog({ data, date, onClose, onSaved }: { data
           {unknown.map((tag) => (
             <li key={tag} className="flex items-center justify-between gap-2 bg-amber-50 px-3 py-2">
               <span>
-                <b>{shortEarTag(readerTagToEarTag(tag))}</b> <span className="text-amber-900">unbekannt – nicht im Bestand</span>
+                <TvdNr earTag={readerTagToEarTag(tag)} /> <span className="text-amber-900">unbekannt – nicht im Bestand</span>
               </span>
               <RemoveButton onClick={() => remove(tag)} label={tag} />
             </li>
@@ -84,8 +85,7 @@ export default function GroupScanDialog({ data, date, onClose, onSaved }: { data
           {rows.map(({ tag, animal }) => (
             <li key={animal.id} className="flex items-center justify-between gap-2 px-3 py-2">
               <span className="min-w-0">
-                <b>{animal.lauf_nr ? `${animal.lauf_nr} · ` : ''}{shortEarTag(animal.ear_tag)}</b>
-                {animal.name && <span className="text-gray-700"> {animal.name}</span>}
+                <AnimalTag animal={animal} to={animalLink(animal)} className="text-gray-900" />
                 <span className="block text-xs text-gray-600">jetzt: {groupName(animal) ? `«${groupName(animal)}»` : 'ohne Gruppe'}</span>
               </span>
               <RemoveButton onClick={() => remove(tag)} label={animal.lauf_nr ?? animal.ear_tag} />

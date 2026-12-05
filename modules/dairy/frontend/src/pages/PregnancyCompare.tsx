@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { shortEarTag } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { useQuery } from '../hooks/useQuery'
 import { fmtDate, isoDate, num } from '../lib/format'
 import { agreement, classifyAgreement, compareRounds, fmtDuration, fmtTimeRange, groupRounds, METHOD_LABEL, METHOD_RANK, RESULT_LABEL } from '../lib/pregnancy'
@@ -38,7 +40,7 @@ const roundLabel = (r: RoundSummary) =>
 type Filter = 'diff' | 'gleich' | AgreementClass | null
 
 /** Trächtigkeits-Durchgänge nebeneinander, z.B. eigene Einschätzung gegen den Ultraschall des Tierarztes. */
-export default function PregnancyCompare() {
+export default function PregnancyCompare({ moduleKey }: { moduleKey: string }) {
   const { data } = useQuery(loadData)
   const animals = useMemo(() => new Map((data?.animals ?? []).map((a) => [a.id, a])), [data])
   const checks = useMemo(() => data?.checks ?? [], [data])
@@ -212,8 +214,7 @@ export default function PregnancyCompare() {
                   return (
                     <tr key={r.animal_id} className={`border-b border-gray-200 last:border-0 ${r.differs ? 'bg-amber-50' : ''}`}>
                       <td className={`sticky left-0 z-10 px-2 py-1.5 ${r.differs ? 'bg-amber-50' : 'bg-white'}`}>
-                        <span className="block font-semibold text-gray-900">{a?.lauf_nr ?? shortEarTag(a?.ear_tag ?? '')}</span>
-                        {a?.lauf_nr && <span className="block text-xs text-gray-600">{shortEarTag(a.ear_tag)}</span>}
+                        <AnimalTag animal={a ?? {}} name={false} to={a ? tierInfoPath(moduleKey, a.id) : undefined} className="text-gray-900" />
                       </td>
                       {r.cells.map((c, i) => (
                         <td key={columns[i].id} className="px-2 py-1.5 text-center">

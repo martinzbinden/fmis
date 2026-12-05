@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useHasPermission } from '@fmis/core/AuthContext'
 import AnimalOption from '@fmis/core/AnimalOption'
-import { animalProviders, listAllAnimals, listAllWatchlists, type AnimalRef } from '@fmis/core/animals'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalLink, animalProviders, listAllAnimals, listAllWatchlists, type AnimalRef } from '@fmis/core/animals'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
 import { matchRead, useTagReader } from '@fmis/core/tagReader'
 import TagReaderButton from '@fmis/core/TagReaderButton'
 import { useQuery } from '../hooks/useQuery'
@@ -26,7 +27,7 @@ import PageTitle from '@fmis/core/PageTitle'
 
 const SPECIES_ICON: Record<HerdSpecies, string> = { schafe: '🐑', rinder: '🐄' }
 const SPECIES_LABEL: Record<HerdSpecies, string> = { schafe: 'Schafe', rinder: 'Rinder' }
-const field = 'w-full rounded border border-gray-300 px-2 py-1.5 text-sm'
+const field = 'min-h-11 w-full rounded border border-gray-300 px-2 py-1.5 text-sm sm:min-h-0'
 const btn = 'min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 active:bg-gray-50'
 
 function stayName(data: HerdData, s: HerdStay | undefined): string | null {
@@ -152,7 +153,7 @@ function StayEditDialog({ data, group, stay, onClose }: { data: HerdData; group:
       <div className="space-y-3 text-sm">
         <label className="block">
           <span className="mb-1 block font-medium text-gray-700">{stay.slot === 'stall' ? 'Stall / Ort' : 'Weide'}</span>
-          <select className={`${field} min-h-11`} value={target} onChange={(e) => setTarget(e.target.value)}>
+          <select className={field} value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">— wählen —</option>
             {stay.slot === 'weide' && (
               <optgroup label={`Parzellen ${from.slice(0, 4)}`}>
@@ -178,11 +179,11 @@ function StayEditDialog({ data, group, stay, onClose }: { data: HerdData; group:
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className="mb-1 block font-medium text-gray-700">von</span>
-            <input type="date" className={`${field} min-h-11`} value={from} onChange={(e) => setFrom(e.target.value)} />
+            <input type="date" className={field} value={from} onChange={(e) => setFrom(e.target.value)} />
           </label>
           <label className="block">
             <span className="mb-1 block font-medium text-gray-700">bis (leer = bis heute)</span>
-            <input type="date" className={`${field} min-h-11`} value={to} onChange={(e) => setTo(e.target.value)} />
+            <input type="date" className={field} value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
         </div>
         {stay.slot === 'weide' && (
@@ -480,13 +481,13 @@ function HerdReader({ animals, selected, onAdd }: { animals: AnimalRef[]; select
     moduleKey: 'tiere',
     duplicate: (read) => {
       const a = matchRead(read, animals)
-      return a && selected.has(a.id) ? `${a.lauf_nr ?? shortEarTag(a.ear_tag)} schon gewählt` : null
+      return a && selected.has(a.id) ? `${animalText(a)} schon gewählt` : null
     },
     onRead: (read) => {
       const a = matchRead(read, animals)
       if (!a) return { text: `${shortEarTag(read.earTag)}: nicht in der Auswahl`, tone: 'error' }
       onAdd(a.id)
-      return `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)} gewählt (${selected.size + 1})`
+      return `${animalText(a)} gewählt (${selected.size + 1})`
     },
   })
   return <TagReaderButton reader={reader} hint="jede Lesung hakt das Tier an" />
@@ -608,7 +609,7 @@ function MoveDialog({
       const a = matchRead(read, animals ?? [])
       if (!a) return { text: `${shortEarTag(read.earTag)}: nicht im Bestand`, tone: 'error' }
       addSingle(a.id)
-      return a.label
+      return animalText(a)
     },
   })
 
@@ -967,7 +968,7 @@ function IdentifyDialog({
         {moving.length > 0 && (
           <p className="rounded bg-amber-50 p-2 text-xs text-amber-900">
             {moving.length} {moving.length === 1 ? 'Tier ist' : 'Tiere sind'} bisher in einer anderen Gruppe und wechseln ab {fmtDate(date)} hierher:{' '}
-            {moving.map((a) => `${a.label} (${groupOf(a)?.name})`).join(', ')}
+            {moving.map((a) => `${animalText(a)} (${groupOf(a)?.name})`).join(', ')}
           </p>
         )}
         <button
@@ -1123,6 +1124,7 @@ export default function Herds() {
 
   // Bestand klären: Tiere ohne Gruppe, Gruppen mit Anzahl ohne Nummer,
   // Einzeltiere in Gruppen, die im Tiermodul nicht mehr aktiv sind.
+  const activeById = useMemo(() => new Map((allActive ?? []).map((a) => [a.id, a])), [allActive])
   const unassigned = useMemo(() => (data && allActive ? allActive.filter((a) => !memberAt(data, a.id, date)) : null), [data, allActive, date])
   const gone = useMemo(() => {
     if (!data || !allActive) return []
@@ -1174,7 +1176,7 @@ export default function Herds() {
         <PageTitle icon="gruppen">Herden & Standorte</PageTitle>
         <label className="flex items-center gap-2 text-sm text-gray-600">
           Stand am
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="rounded border border-gray-300 px-2 py-1" />
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="min-h-11 rounded border border-gray-300 px-2 py-1 sm:min-h-0" />
         </label>
       </div>
       {canWrite && (
@@ -1409,10 +1411,11 @@ export default function Herds() {
                     <ul className="divide-y">
                       {comp.members.map((m) => (
                         <li key={m.id} className="flex items-center justify-between gap-3 py-1">
-                          <span>
-                            <Link to={`/${m.module_key}/tiere/${m.animal_id}`} className="link-btn font-medium text-brand-700">
-                              {m.label ?? m.animal_id.slice(0, 8)}
-                            </Link>{' '}
+                          <span className="min-w-0">
+                            {(() => {
+                              const a = activeById.get(m.animal_id)
+                              return a ? <AnimalTag animal={a} to={animalLink(a)} className="font-medium text-brand-700" /> : <span className="font-medium text-gray-800">{m.label ?? m.animal_id.slice(0, 8)}</span>
+                            })()}{' '}
                             <span className="text-xs text-gray-500">{categoryLabel(m.category)} · seit {fmtDate(m.from_date)}</span>
                           </span>
                           {canWrite && (
@@ -1525,9 +1528,7 @@ export default function Herds() {
                 <ul className="mt-1 grid grid-cols-2 gap-x-2 text-sm sm:grid-cols-3">
                   {list.map((a) => (
                     <li key={`${a.moduleKey}-${a.id}`} className="truncate">
-                      <Link to={`/${a.moduleKey}/tiere/${a.id}`} className="link-btn text-brand-700">
-                        {a.label}
-                      </Link>
+                      <AnimalTag animal={a} to={animalLink(a)} className="text-brand-700" />
                     </li>
                   ))}
                 </ul>

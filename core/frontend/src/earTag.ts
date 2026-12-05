@@ -53,3 +53,24 @@ export function animalLabel(a: { ear_tag: string; name: string | null }): string
   const tag = shortEarTag(a.ear_tag)
   return a.name ? `${tag} ${a.name}` : tag
 }
+
+/** TVD-Nummer zerlegt für die Anzeige «4 Ziffern klein, 4 gross»: Schafe "9000" + "0130", Rinder "9000" + "0020" und
+ * die Prüfziffer ("3", klein dahinter). Andere IDs (ausländische Tiere, unvollständige Nummern) lassen sich nicht
+ * zerlegen: null, angezeigt wird dann die Nummer wie eingetragen. */
+export function tvdParts(id: string | null | undefined): { head: string; tail: string; check: string } | null {
+  const key = animalKey(id)
+  if (!key) return null
+  const sheep = /^CH(\d{4})(\d{4})$/.exec(key)
+  if (sheep) return { head: sheep[1], tail: sheep[2], check: '' }
+  const cattle = /^CH120(\d{4})(\d{4})(\d)$/.exec(key)
+  if (cattle) return { head: cattle[1], tail: cattle[2], check: cattle[3] }
+  return null
+}
+
+/** Tier als reiner Text (Meldungen, Auswahlfelder, Druck, Titel): «2212 · 9000.0130 Berta» — Laufnummer, falls
+ * vorhanden, immer mit der TVD-Nummer; der Name zuletzt. Für die Anzeige auf Seiten: Komponente AnimalTag. */
+export function animalText(a: { ear_tag?: string | null; lauf_nr?: string | null; name?: string | null }): string {
+  const tag = shortEarTag(a.ear_tag)
+  const nr = [a.lauf_nr?.trim() || null, tag || null].filter(Boolean).join(' · ')
+  return [nr || null, a.name?.trim() || null].filter(Boolean).join(' ')
+}

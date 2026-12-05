@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalText } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { SessionUndoList } from '@fmis/core/UndoBar'
 import { undoAction } from '@fmis/core/undo'
 import { useDb } from '@fmis/core/DbContext'
 import { errorText, notifyError } from '@fmis/core/toast'
 import { useQuery } from '../hooks/useQuery'
-import { completeReminder, dueText } from '../lib/reminders'
+import { completeReminder, dueText, type Reminder } from '../lib/reminders'
 import { pendingPhotoCount, uploadPendingPhotos } from '../lib/photos'
 import { loadToday, type TodayAnimal } from '../lib/today'
 import { fmtDate, localTodayIso } from '../lib/format'
@@ -14,7 +16,7 @@ import { speciesOf } from '../lib/species'
 import { useHandoverOpen } from '../components/HandoverPanel'
 import PageTitle from '@fmis/core/PageTitle'
 
-const who = (a: TodayAnimal) => `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)}${a.name ? ` ${a.name}` : ''}`
+const who = (a: TodayAnimal | Reminder) => animalText(a)
 
 /** Laufende Durchgänge dieses Geräts (Trächtigkeit, Klauen — localStorage der Erfassungsseiten). */
 function runningRound(key: string): { date?: string; examiner?: string | null } | null {
@@ -64,24 +66,26 @@ export default function Today({ moduleKey }: { moduleKey: string }) {
   for (const r of data?.reminders ?? []) {
     const late = r.due_date < today
     todo.push(
-      <li key={r.id} className="flex items-center">
-        <Link to={`tiere/${r.animal_id}#journal`} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 pl-4 active:bg-gray-50">
+      <li key={r.id} className="relative flex items-center">
+        {/* überdeckter Link aufs Journal; die TVD-Nummer liegt als eigener Link darüber */}
+        <Link to={`tiere/${r.animal_id}#journal`} aria-label={`${who(r)}: ${r.title}`} className="absolute inset-0 active:bg-gray-900/5" />
+        <div className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 pl-4">
           <span className="text-xl" aria-hidden>
             {late ? '⏰' : '💉'}
           </span>
           <span className="min-w-0 flex-1">
             <span className={`block font-medium ${late ? 'text-red-800' : 'text-gray-900'}`}>
-              {who(r)}: {r.title}
+              <AnimalTag animal={r} to={tierInfoPath(moduleKey, r.animal_id)} />: {r.title}
             </span>
             <span className="block text-sm text-gray-600">
               {fmtDate(r.due_date)} · {dueText(r.due_date, today)}
             </span>
           </span>
-        </Link>
+        </div>
         <button
           type="button"
           onClick={() => void undoAction(`Pendenz erledigt: ${r.title}`, () => completeReminder(db, r.id)).catch((e) => notifyError(errorText(e)))}
-          className="mx-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg border-2 border-green-700 text-lg font-bold text-green-800 active:bg-green-50"
+          className="relative z-10 mx-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg border-2 border-green-700 text-lg font-bold text-green-800 active:bg-green-50"
           aria-label={`${who(r)}: ${r.title} erledigt`}
         >
           ✓
@@ -132,7 +136,7 @@ export default function Today({ moduleKey }: { moduleKey: string }) {
         <Section title={`Absetzfrist Milch (${data.withdrawals.length})`}>
           <ul className="divide-y rounded-xl bg-white shadow-sm">
             {data.withdrawals.map((w) => (
-              <Row key={w.id} to={`tiere/${w.id}#journal`} icon="🚫" title={who(w)} detail={`Milch nicht abliefern bis und mit ${fmtDate(w.until)}`} tone="red" />
+              <Row key={w.id} to={`tiere/${w.id}#journal`} icon="🚫" title={<AnimalTag animal={w} to={tierInfoPath(moduleKey, w.id)} />} label={who(w)} detail={`Milch nicht abliefern bis und mit ${fmtDate(w.until)}`} tone="red" />
             ))}
           </ul>
         </Section>
@@ -146,7 +150,8 @@ export default function Today({ moduleKey }: { moduleKey: string }) {
                 key={e.animal.id}
                 to={`tierinfo?tier=${e.animal.id}`}
                 icon={e.to < today ? '⏰' : '📅'}
-                title={who(e.animal)}
+                title={<AnimalTag animal={e.animal} to={tierInfoPath(moduleKey, e.animal.id)} />}
+                label={who(e.animal)}
                 detail={`${e.from === e.to ? fmtDate(e.from) : `${fmtDate(e.from)} – ${fmtDate(e.to)}`}${e.to < today ? ' · überfällig' : ''} (aus der Belegung)`}
               />
             ))}
@@ -199,10 +204,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Row({ to, icon, title, detail, badge, tone }: { to: string; icon: string; title: string; detail?: string; badge?: number; tone?: 'red' }) {
+function Row({ to, icon, title, label, detail, badge, tone }: { to: string; icon: string; title: ReactNode; label?: string; detail?: string; badge?: number; tone?: 'red' }) {
   return (
-    <li>
-      <Link to={to} className="flex min-h-14 items-center gap-3 px-4 py-2 active:bg-gray-50">
+    <li className="relative">
+      {/* überdeckter Link; Tier-Nummern im Titel liegen als eigene Links darüber */}
+      <Link to={to} aria-label={label ?? (typeof title === 'string' ? title : undefined)} className="absolute inset-0 active:bg-gray-900/5" />
+      <div className="flex min-h-14 items-center gap-3 px-4 py-2">
         <span className="text-xl" aria-hidden>
           {icon}
         </span>
@@ -214,7 +221,7 @@ function Row({ to, icon, title, detail, badge, tone }: { to: string; icon: strin
         <span className="text-gray-500" aria-hidden>
           ›
         </span>
-      </Link>
+      </div>
     </li>
   )
 }

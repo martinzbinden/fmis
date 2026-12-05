@@ -2,7 +2,9 @@
 // (lib/editBirth.ts). Aus der Liste der letzten Geburten (pages/BirthEntry.tsx) und auf der Tierseite.
 
 import { useEffect, useState } from 'react'
-import { animalLabel, shortEarTag } from '@fmis/core/earTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
+import AnimalTag, { TvdNr } from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { herdLocator } from '@fmis/core/animals'
 import { useDb } from '@fmis/core/DbContext'
 import NumberInput from '@fmis/core/NumberInput'
@@ -73,6 +75,12 @@ export default function BirthEdit({ birthId, moduleKey, onClose }: { birthId: st
     o.tagged || o.animalId ? null : o.id == null && o.fate === 'lebend' && !o.tag_later ? o.ear_tag : o.ear_tag.trim() ? o.ear_tag : null,
   )
 
+  // Laufnummer und Name eines Jungen im Bestand (die Geburtsdaten führen sie nicht)
+  const youngOf = (id: string | null) => {
+    const a = id ? data.animals.find((x) => x.id === id) : undefined
+    return { lauf_nr: a?.lauf_nr, name: a?.name }
+  }
+
   async function save() {
     if (!edit || !before || !data) return
     const problem = validateBirthEdit(edit, before, data.animals, data.otherDates, localTodayIso())
@@ -80,7 +88,7 @@ export default function BirthEdit({ birthId, moduleKey, onClose }: { birthId: st
     setSaving(true)
     setError(null)
     try {
-      const res = await undoAction(`${word.event} ${shortEarTag(edit.dam.ear_tag)} bearbeitet`, () => inTransaction(db, (tx) => saveBirthEdit(tx, edit, before, data.animals)))
+      const res = await undoAction(`${word.event} ${animalText(edit.dam)} bearbeitet`, () => inTransaction(db, (tx) => saveBirthEdit(tx, edit, before, data.animals)))
       notifySuccess(`${word.event} gespeichert${res.created ? ` — ${res.created} ${res.created === 1 ? word.young : word.youngPl} im Bestand angelegt` : ''}`)
       onClose()
     } catch (e) {
@@ -123,7 +131,7 @@ export default function BirthEdit({ birthId, moduleKey, onClose }: { birthId: st
               <span className="text-xs font-semibold text-gray-500">
                 {word.young} {i + 1}
                 {o.id == null && <span className="ml-1 rounded bg-green-100 px-1.5 py-0.5 text-green-900">neu</span>}
-                {o.tagged && <span className="ml-1 font-medium text-gray-800">{shortEarTag(o.ear_tag)}</span>}
+                {o.tagged && <AnimalTag animal={{ ear_tag: o.ear_tag, ...youngOf(o.animalId) }} to={o.animalId ? tierInfoPath(moduleKey, o.animalId) : null} className="ml-1 font-medium text-gray-800" />}
               </span>
               {o.id == null ? (
                 <button
@@ -155,7 +163,7 @@ export default function BirthEdit({ birthId, moduleKey, onClose }: { birthId: st
                 last={saved <= 1}
                 dirty={dirty}
                 moduleKey={moduleKey}
-                damLabel={animalLabel(edit.dam)}
+                damLabel={animalText(edit.dam)}
                 birthDate={before.birth_date}
                 word={word}
                 onCancel={() => setRemoving(null)}
@@ -206,7 +214,13 @@ export default function BirthEdit({ birthId, moduleKey, onClose }: { birthId: st
             <div className="grid grid-cols-3 gap-2">
               {o.tagged || o.tag_later ? (
                 <p className={`col-span-2 content-center rounded-lg px-3 ${o.tagged ? 'bg-gray-50 text-gray-700' : 'bg-amber-50 text-amber-900'}`}>
-                  {o.tagged ? `Ohrmarke ${shortEarTag(o.ear_tag)}` : 'Ohrmarke offen (Pendenz)'}
+                  {o.tagged ? (
+                    <>
+                      Ohrmarke <TvdNr earTag={o.ear_tag} to={o.animalId ? tierInfoPath(moduleKey, o.animalId) : null} />
+                    </>
+                  ) : (
+                    'Ohrmarke offen (Pendenz)'
+                  )}
                 </p>
               ) : (
                 <input

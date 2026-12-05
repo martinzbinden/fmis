@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
-import { animalKey, animalLabel, shortEarTag } from '@fmis/core/earTag'
+import { animalKey, animalText, shortEarTag } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { useQuery } from '../hooks/useQuery'
 import { loadInbreeding } from '../lib/pedigreeData'
 import { loadSireOptions, sireLabel, type SireOption } from '../lib/sires'
@@ -43,7 +44,7 @@ export default function MatingPlanner({ moduleKey }: { moduleKey: string }) {
   const females = (data?.females ?? []).filter((a) => {
     const q = filter.trim().toLowerCase()
     if (!q) return true
-    return `${a.lauf_nr ?? ''} ${animalLabel(a)} ${a.ear_tag}`.toLowerCase().includes(q)
+    return `${a.lauf_nr ?? ''} ${animalText(a)} ${a.ear_tag}`.toLowerCase().includes(q)
   })
 
   function toggle(key: string) {
@@ -129,10 +130,9 @@ export default function MatingPlanner({ moduleKey }: { moduleKey: string }) {
                 return (
                   <tr key={a.id} className="border-b last:border-0">
                     <td className="sticky left-0 whitespace-nowrap bg-white px-3 py-1.5">
-                      <Link to={`../tiere/${a.id}`} relative="path" className="-my-1.5 inline-flex min-h-10 items-center text-gray-800">
-                        {a.lauf_nr && <span className="mr-1.5 font-bold">{a.lauf_nr}</span>}
-                        {animalLabel(a)}
-                      </Link>
+                      <span className="-my-1.5 inline-flex min-h-10 max-w-[13rem] items-center text-gray-800">
+                        <AnimalTag animal={a} to={tierInfoPath(moduleKey, a.id)} />
+                      </span>
                     </td>
                     <td className="px-2 py-1.5 text-right text-xs text-gray-500">{fmtGen(inb.completeness(key))}</td>
                     {values.map((f, i) => (

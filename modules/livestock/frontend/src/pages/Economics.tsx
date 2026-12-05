@@ -4,7 +4,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { useQuery } from '../hooks/useQuery'
 import { fmtChf, num } from '../lib/format'
 import type { AnimalEconomics } from '../types'
-import { shortEarTag } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
 import PageTitle from '@fmis/core/PageTitle'
 
 interface Row extends AnimalEconomics {
@@ -117,7 +117,7 @@ export default function Economics() {
           <select
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as SortKey)}
-            className="rounded border border-gray-300 px-2 py-1 text-sm"
+            className="min-h-11 rounded border border-gray-300 px-2 py-1 text-sm sm:min-h-0"
           >
             <option value="profit">Sortiert nach Gewinn</option>
             <option value="total_revenue">Sortiert nach Erlös</option>
@@ -143,7 +143,7 @@ export default function Economics() {
                 <tr key={r.animal_id} className="border-t">
                   <td className="px-3 py-2">
                     <Link to={`/livestock/tiere/${r.animal_id}`} className="inline-flex min-h-10 items-center font-medium text-brand-700">
-                      {shortEarTag(r.ear_tag)}
+                      <TvdNr earTag={r.ear_tag} className="underline underline-offset-2" />
                     </Link>
                   </td>
                   <td className="px-3 py-2 text-gray-500">{r.group_name ?? '–'}</td>

@@ -1,5 +1,5 @@
 import type { PGlite } from '@electric-sql/pglite'
-import { animalKey, animalLabel } from '@fmis/core/earTag'
+import { animalKey, animalText } from '@fmis/core/earTag'
 import { isoDate, localTodayIso } from './format'
 
 /** Jüngere männliche Tiere sind Lämmer/Kälber, keine Vatertiere (ausser schon eingesetzt). */
@@ -70,6 +70,7 @@ export async function loadSireOptions(pg: PGlite, { presentOnly = false, today =
   )
 }
 
-export function sireLabel(s: Pick<SireOption, 'ear_tag' | 'name'>): string {
-  return animalLabel({ ear_tag: s.ear_tag, name: s.name })
+/** Vatertier als Text: mit Laufnummer, falls im Bestand (SireOption.lauf_nr), sonst nur TVD-Nummer und Name. */
+export function sireLabel(s: Pick<SireOption, 'ear_tag' | 'name'> & { lauf_nr?: string | null }): string {
+  return animalText({ lauf_nr: s.lauf_nr, ear_tag: s.ear_tag, name: s.name })
 }

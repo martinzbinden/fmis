@@ -2,6 +2,9 @@ import { useState, type PointerEvent as ReactPointerEvent, type ReactNode } from
 import { useStallMode } from '@fmis/core/stallMode'
 import { Link } from 'react-router-dom'
 import { colorOf } from '@fmis/core/filters/filterModel'
+import { TvdNr } from '@fmis/core/AnimalTag'
+import { animalText } from '@fmis/core/earTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { areaLabel, breedingBadge, choiceValue, SEX_LABEL, weanedOfLastLitter, type BoardCard } from '../lib/board'
 import { fmtAge, fmtDate } from '../lib/format'
 import { RESULT_LABEL, METHOD_LABEL } from '../lib/pregnancy'
@@ -151,7 +154,7 @@ export default function BoardCardView({
           aria-checked={selected}
           data-no-drag
           onClick={onSelect}
-          aria-label={`Tier ${card.laufNr ?? card.shortTag} auswählen`}
+          aria-label={`Tier ${animalText({ lauf_nr: card.laufNr, ear_tag: card.earTag })} auswählen`}
           title={selected ? 'Aus der Auswahl nehmen' : 'Auswählen (mehrere Tiere gemeinsam verschieben oder auf eine Merkliste)'}
           className="-m-1 grid h-11 w-9 shrink-0 place-items-center"
         >
@@ -159,11 +162,24 @@ export default function BoardCardView({
             ✓
           </span>
         </button>
-        <button type="button" onClick={onToggle} aria-expanded={expanded} className={`flex min-w-0 flex-1 flex-col items-stretch justify-start self-stretch text-left ${stall ? 'min-h-12' : 'min-h-10'}`}>
+        {/* Kopf der Karte: antippbar zum Auf-/Zuklappen. Ein <div>, weil die TVD-Nummer ein Link zur Tier-Info ist (kein Link im Knopf);
+            für Tastatur und Bildschirmleser der unsichtbare Knopf darin. */}
+        <div onClick={onToggle} className={`flex min-w-0 flex-1 cursor-pointer flex-col items-stretch justify-start self-stretch text-left ${stall ? 'min-h-12' : 'min-h-10'}`}>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggle()
+            }}
+            aria-expanded={expanded}
+            className="sr-only focus-visible:not-sr-only focus-visible:text-xs focus-visible:underline"
+          >
+            {expanded ? 'Karte zuklappen' : 'Karte aufklappen'}: {animalText({ lauf_nr: card.laufNr, ear_tag: card.earTag })}
+          </button>
           {/* Ohrmarke immer ganz: lieber Geschlecht/Alter auf die nächste Zeile umbrechen als die Nummer abschneiden */}
           <span className="flex flex-wrap items-baseline gap-x-2">
             <span className="shrink-0 text-lg font-bold leading-tight text-gray-900">{card.laufNr ?? '–'}</span>
-            <span className={`shrink-0 whitespace-nowrap tabular-nums text-gray-600 ${stall ? 'text-sm' : 'text-xs'}`}>{card.shortTag}</span>
+            <TvdNr earTag={card.earTag} to={tierInfoPath(moduleKey, card.id)} className={`shrink-0 text-gray-600 ${stall ? 'text-sm' : 'text-xs'}`} />
             {card.sex && <span className="text-sm text-gray-700" title={SEX_LABEL[card.sex]}>{SEX_ICON[card.sex]}</span>}
             {/* am Handy: Alter gleich in der ersten Zeile, die Zeile mit Geschlecht und Geburtsdatum entfällt */}
             {age && <span className="shrink-0 text-xs text-gray-600 sm:hidden">{age}</span>}
@@ -224,7 +240,7 @@ export default function BoardCardView({
               </span>
             )}
           </span>
-        </button>
+        </div>
         {/* rechts übereinander: Griff (ziehen), darunter ⇄ Gruppe wechseln bzw. ✕ von der Liste — so bleibt der Name breit */}
         <span className="-mr-1 flex shrink-0 flex-col items-center">
           {/* Griff ganz rechts: dort sucht man ihn zum Ziehen */}

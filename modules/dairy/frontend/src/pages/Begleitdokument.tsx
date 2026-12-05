@@ -3,7 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { getCurrentUserEmail } from '@fmis/core/auth'
 import { useDb } from '@fmis/core/DbContext'
-import { animalLabel, shortEarTag } from '@fmis/core/earTag'
+import { animalText } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
 import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
 import { getSyncedDb as getBetriebDb } from '@fmis/betrieb/db/access'
@@ -192,10 +193,11 @@ export default function Begleitdokument({ moduleKey }: { moduleKey: string }) {
           {animals.map((a) => (
             <li key={a.id} className="space-y-1 py-1.5">
               <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate">
-                  <span className="font-medium text-gray-900">{a.lauf_nr ? `${a.lauf_nr} · ` : ''}{animalLabel({ ear_tag: a.ear_tag, name: a.name })}</span>
+                <span className="flex min-w-0 flex-1 items-baseline">
+                  {/* ohne Link: ein Tipp würde die noch nicht gespeicherte Auswahl verwerfen */}
+                  <AnimalTag animal={a} className="font-medium text-gray-900" />
                   {species === 'cattle' && (
-                    <span className="ml-1 text-xs text-gray-600">
+                    <span className="ml-1 shrink-0 text-xs text-gray-600">
                       {a.birth_date ? `${a.birth_date.slice(5, 7)}/${a.birth_date.slice(0, 4)}` : ''} {a.sex === 'w' ? '♀' : a.sex === 'm' ? (a.castrated ? 'k' : '♂') : '?'}
                     </span>
                   )}
@@ -205,7 +207,7 @@ export default function Begleitdokument({ moduleKey }: { moduleKey: string }) {
                     kastriert
                   </button>
                 )}
-                <button type="button" onClick={() => setIds(ids.filter((x) => x !== a.id))} aria-label={`${shortEarTag(a.ear_tag)} entfernen`} className="min-h-11 shrink-0 px-2 text-red-700">
+                <button type="button" onClick={() => setIds(ids.filter((x) => x !== a.id))} aria-label={`${animalText(a)} entfernen`} className="min-h-11 shrink-0 px-2 text-red-700">
                   ✕
                 </button>
               </div>
@@ -249,7 +251,7 @@ export default function Begleitdokument({ moduleKey }: { moduleKey: string }) {
           <input className={field} value={holder.place} onChange={(e) => setHolder({ ...holder, place: e.target.value })} />
         </label>
         <p className="text-xs text-gray-600">
-          Vorbelegt aus <Link to="/betrieb/betriebsdaten" className="text-brand-700 underline">Betriebsdaten</Link> (TVD-Betriebsnummer) bzw. vom letzten Mal.
+          Vorbelegt aus <Link to="/betrieb/betriebsdaten" className="-my-3.5 inline-flex min-h-11 items-center text-brand-700 underline">Betriebsdaten</Link> (TVD-Betriebsnummer) bzw. vom letzten Mal.
         </p>
       </section>
 
@@ -312,11 +314,11 @@ export default function Begleitdokument({ moduleKey }: { moduleKey: string }) {
           <p className="font-semibold">Leere Formulare einmal hinterlegen</p>
           <p>
             Die ausfüllbaren PDF «Begleitdokument für Klauentiere» und «Tierliste – Beilage» beim{' '}
-            <a href={FORM_SOURCE} target="_blank" rel="noreferrer" className="underline">
+            <a href={FORM_SOURCE} target="_blank" rel="noreferrer" className="-my-3 inline-flex min-h-11 items-center underline">
               BLV (Tiertransporte)
             </a>{' '}
             herunterladen und unter{' '}
-            <Link to="/tiere/merkblaetter" className="font-semibold underline">
+            <Link to="/tiere/merkblaetter" className="-my-3 inline-flex min-h-11 items-center font-semibold underline">
               Tiergruppen → Merkblätter
             </Link>{' '}
             hineinziehen oder den Link einfügen – FMIS erkennt die Formulare selbst. Danach gehen sie auch ohne Netz.

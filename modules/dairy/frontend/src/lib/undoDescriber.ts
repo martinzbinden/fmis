@@ -5,7 +5,7 @@
 // (lib/historyLabels.ts).
 
 import type { PGlite } from '@electric-sql/pglite'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
 import { TABLE_LABELS } from '@fmis/core/undo'
 import type { UndoRowDescriber, UndoRowDetail } from '@fmis/core/undoDetails'
 import { fmtDate } from './format'
@@ -71,7 +71,7 @@ export function dairyUndoDescriber(moduleKey: string, lk: Lookup): UndoRowDescri
   const tier = (id: unknown): string | undefined => {
     if (id == null || id === '') return '–'
     const a = lk.animal.get(String(id))
-    return a ? [a.lauf_nr, shortEarTag(a.ear_tag), a.name].filter(Boolean).join(' ') : 'Tier ?'
+    return a ? animalText(a) : 'Tier ?'
   }
   return {
     who: (table, row, id) => {

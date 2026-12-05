@@ -5,7 +5,9 @@ import type { PGlite } from '@electric-sql/pglite'
 import { getCurrentUserEmail } from '@fmis/core/auth'
 import AnimalOption from '@fmis/core/AnimalOption'
 import { useDb } from '@fmis/core/DbContext'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import FooterBar from '@fmis/core/FooterBar'
 import NumberInput from '@fmis/core/NumberInput'
 import { notifyError, notifyInfo, errorText } from '@fmis/core/toast'
@@ -53,7 +55,11 @@ const RESULTS: { key: PregnancyResult; label: string; icon: string; cls: string 
 const BADGE: Record<PregnancyResult, string> = { ja: 'bg-green-100 text-green-800', nein: 'bg-gray-200 text-gray-800', unsicher: 'bg-amber-100 text-amber-900' }
 const DURATION_CHIPS: Record<DurationUnit, number[]> = { wochen: [4, 6, 8, 10, 12, 14, 16, 18, 20], tage: [30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140] }
 const UNIT_LABEL: Record<DurationUnit, string> = { wochen: 'Wochen', tage: 'Tage' }
-const label = (a: Animal | undefined) => (a ? `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)}${a.name ? ` ${a.name}` : ''}` : 'unbekanntes Tier')
+const label = (a: Animal | undefined) => (a ? animalText(a) : 'unbekanntes Tier')
+/** Tier auf der Seite: Laufnr + TVD (mit Link zur Tier-Info, ausser in Knöpfen) + Name. */
+function Tier({ a, moduleKey, link = true }: { a: Animal | undefined; moduleKey: string; link?: boolean }) {
+  return a ? <AnimalTag animal={a} to={link ? tierInfoPath(moduleKey, a.id) : undefined} /> : <>unbekanntes Tier</>
+}
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })
 const METHODS: { key: PregnancyMethod; icon: string }[] = [
   { key: 'auge', icon: '👁' },
@@ -170,7 +176,7 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
     if (list.some((x) => x.id === id)) {
       // nicht still leeren: sonst wirkt der zweite Tipp wie verschluckt
       const a = data?.animals.find((x) => x.id === id)
-      notifyInfo(`${a ? (a.lauf_nr ?? shortEarTag(a.ear_tag)) : 'Das Tier'} ist schon in der Liste`)
+      notifyInfo(`${a ? animalText({ lauf_nr: a.lauf_nr, ear_tag: a.ear_tag }) : 'Das Tier'} ist schon in der Liste`)
     }
     setList((prev) => (prev.some((x) => x.id === id) ? prev : [{ id, fromReader: viaReader }, ...prev]))
     setQuery('')
@@ -652,15 +658,17 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
 
           {mode === 'liste' && animal && matches.length <= 1 && (
             <button type="button" onClick={addCurrent} className="flex min-h-12 w-full items-center justify-between rounded-lg border-2 border-brand-700 bg-brand-50 px-3 text-left font-semibold text-brand-900">
-              <span>{label(animal)}</span>
-              <span>{list.some((x) => x.id === animal.id) ? 'schon in der Liste' : '+ hinzufügen'}</span>
+              <span className="min-w-0"><Tier a={animal} moduleKey={moduleKey} link={false} /></span>
+              <span className="shrink-0">{list.some((x) => x.id === animal.id) ? 'schon in der Liste' : '+ hinzufügen'}</span>
             </button>
           )}
 
           {mode === 'einzeln' && animal && (
             <div className="space-y-2">
               <div className="rounded-lg bg-gray-900 px-3 py-2 text-white">
-                <div className="text-xl font-bold">{label(animal)}</div>
+                <div className="text-xl font-bold">
+                  <Tier a={animal} moduleKey={moduleKey} />
+                </div>
                 <div className="text-sm text-gray-200">
                   {fromReader ? '📡 vom Lesegerät · ' : ''}
                   {inRound
@@ -686,6 +694,7 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
             <ListPanel
               list={list}
               byId={byId}
+              moduleKey={moduleKey}
               warningsFor={warningsFor}
               onRemove={removeFromList}
               durationChips={durationChips}
@@ -698,7 +707,9 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
           {flash && <p className={`rounded-lg px-3 py-2 text-sm font-semibold ${flash.tone === 'ok' ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}>{flash.tone === 'ok' ? '✓ ' : ''}{flash.text}</p>}
           {after.map((x) => (
             <div key={x.animalId}>
-              <div className="text-sm font-semibold text-gray-900">{label(byId.get(x.animalId))}</div>
+              <div className="text-sm font-semibold text-gray-900">
+                <Tier a={byId.get(x.animalId)} moduleKey={moduleKey} />
+              </div>
               <AnimalWarnings animalIds={[x.animalId]} warnings={x.warnings} />
             </div>
           ))}
@@ -725,7 +736,9 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
           if (editId === c.id) {
             return (
               <li key={c.id} className="space-y-2 bg-brand-50 p-3">
-                <div className="font-semibold">{label(a)}</div>
+                <div className="font-semibold">
+                  <Tier a={a} moduleKey={moduleKey} />
+                </div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm text-gray-700">{UNIT_LABEL[c.duration_unit ?? 'wochen']}</span>
                   <NumberInput className="min-h-11 w-20 rounded-lg border border-gray-300 px-2 text-base" value={editWeeks} onChange={(e) => setEditWeeks(e.target.value)} aria-label={UNIT_LABEL[c.duration_unit ?? 'wochen']} />
@@ -758,7 +771,7 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
             <li key={c.id}>
               <button type="button" className="flex min-h-12 w-full items-center gap-2 px-3 py-1 text-left active:bg-gray-50" onClick={() => startEdit(c)}>
                 <span className="w-11 shrink-0 text-xs tabular-nums text-gray-600">{hhmm(c.recorded_at)}</span>
-                <span className="min-w-0 flex-1 truncate">{label(a)}</span>
+                <span className="min-w-0 flex-1"><Tier a={a} moduleKey={moduleKey} link={false} /></span>
                 {c.weeks != null && <span className="text-sm tabular-nums text-gray-700">{fmtDuration(c.weeks, c.duration_unit)}</span>}
                 {c.source === 'reader' && <span aria-label="vom Lesegerät">📡</span>}
                 <span className={`rounded-full px-2 py-0.5 text-sm font-medium ${BADGE[c.result]}`}>{RESULT_LABEL[c.result]}</span>
@@ -835,13 +848,16 @@ function RoundView({
           const a = byId.get(c.animal_id)
           return (
             <li key={c.id}>
-              <Link to={`/${moduleKey}/tiere/${c.animal_id}`} className="flex min-h-12 items-center gap-2 px-3 py-1.5 active:bg-gray-50">
-                <span className="min-w-0 flex-1 truncate font-medium text-gray-900">{label(a)}</span>
+              <div className="relative flex min-h-12 items-center gap-2 px-3 py-1.5 active:bg-gray-50">
+                <Link to={`/${moduleKey}/tiere/${c.animal_id}`} aria-label={`${label(a)}, Tierdetail öffnen`} className="absolute inset-0" />
+                <span className="min-w-0 flex-1 font-medium text-gray-900">
+                  <Tier a={a} moduleKey={moduleKey} />
+                </span>
                 <span className={`shrink-0 rounded px-2 py-0.5 text-sm font-semibold ${RESULT_TONE[c.result]}`}>
                   {RESULT_LABEL[c.result]}
                   {c.weeks != null ? ` · ${fmtDuration(c.weeks, c.duration_unit)}` : ''}
                 </span>
-              </Link>
+              </div>
             </li>
           )
         })}
@@ -872,6 +888,7 @@ function CompareLink() {
 function ListPanel({
   list,
   byId,
+  moduleKey,
   warningsFor,
   onRemove,
   durationChips,
@@ -881,6 +898,7 @@ function ListPanel({
 }: {
   list: { id: string; fromReader: boolean }[]
   byId: Map<string, Animal>
+  moduleKey: string
   warningsFor: (id: string) => AnimalWarning[]
   onRemove: (id: string) => void
   durationChips: ReactNode
@@ -912,9 +930,9 @@ function ListPanel({
           return (
             <li key={r.id} className={`space-y-1 px-2.5 py-1.5 ${recent ? 'bg-amber-50' : ''}`}>
               <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-base font-medium text-gray-900">
+                <span className="min-w-0 flex-1 text-base font-medium text-gray-900">
                   {r.fromReader && <span aria-label="vom Lesegerät">📡 </span>}
-                  {label(byId.get(r.id))}
+                  <Tier a={byId.get(r.id)} moduleKey={moduleKey} />
                 </span>
                 <button type="button" onClick={() => onRemove(r.id)} className="min-h-11 min-w-11 rounded-lg border border-gray-300 text-gray-700" aria-label={`${label(byId.get(r.id))} aus der Liste entfernen`}>
                   ✕

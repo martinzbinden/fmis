@@ -6,6 +6,7 @@ import NumberInput from '@fmis/core/NumberInput'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { damListName, damsOf, weighingDates, weighingsOfDay, sortWeighings, atLeastKg, summarize, basisText, type WeighingSort } from '../lib/lambWeighings'
 import type { Lamb } from '../lib/lambs'
+import { DamTag, LambTag, type DamRef } from './LambTag'
 import { ActionPanel, LIST_ACTIONS, ToWatchlist, type ListAction } from './ListActions'
 
 /** Wägungen eines Tages (Aktion «Wägen» der Jungtiere): Tageszunahme (geschätzt, wenn keine Grundlage erfasst ist),
@@ -13,14 +14,14 @@ import { ActionPanel, LIST_ACTIONS, ToWatchlist, type ListAction } from './ListA
 export default function LambWeighingList({
   moduleKey,
   lambs,
-  damLabel,
+  damRefs,
   word,
   date,
   onDate,
 }: {
   moduleKey: string
   lambs: (Lamb & { title: string })[]
-  damLabel: Map<string, string>
+  damRefs: Map<string, DamRef>
   word: { one: string; many: string }
   date: string
   onDate: (d: string) => void
@@ -130,14 +131,23 @@ export default function LambWeighingList({
                       <input type="checkbox" checked={selected.has(l.key)} onChange={() => toggle(l.key)} className="mt-1 h-5 w-5 shrink-0" aria-label={`${l.title} markieren`} />
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-baseline gap-x-2">
-                          <b className={tagged ? 'text-gray-900' : 'font-semibold text-gray-700'}>{l.title}</b>
+                          <b className={`min-w-0 ${tagged ? 'text-gray-900' : 'font-semibold text-gray-700'}`}>
+                            <LambTag lamb={l} title={l.title} moduleKey={moduleKey} />
+                          </b>
                           <span className="text-gray-700">{l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : ''}</span>
                           <span className="text-sm text-gray-700">{r.ageDays} T.</span>
                           <b className="ml-auto text-gray-900">{String(r.kg).replace('.', ',')} kg</b>
                           <span className={`text-sm ${g?.basis === 'geschaetzt' ? 'text-amber-800' : 'text-gray-800'}`}>{g ? `${g.basis === 'geschaetzt' ? '≈ ' : ''}${g.gain} g/Tag` : '– g/Tag'}</span>
                         </span>
                         <span className="block text-xs text-gray-600">
-                          {tagged && l.damId ? `Mutter ${damLabel.get(l.damId) ?? '?'}` : tagged ? 'Mutter unbekannt' : 'ohne Ohrmarke'}
+                          {!tagged && 'ohne Ohrmarke · '}
+                          {l.damId ? (
+                            <>
+                              Mutter <DamTag damId={l.damId} dams={damRefs} moduleKey={moduleKey} className="font-medium text-gray-800" />
+                            </>
+                          ) : (
+                            'Mutter unbekannt'
+                          )}
                           {' · '}
                           {g ? basisText(g, fmtDate) : l.birthWeight == null ? 'keine Grundlage für die Zunahme (kein Geburtsgewicht, keine frühere Wägung, keine Schätzung möglich)' : 'am Geburtstag gewogen'}
                         </span>

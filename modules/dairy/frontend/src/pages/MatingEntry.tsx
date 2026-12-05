@@ -9,7 +9,9 @@ import AnimalWarnings from '../components/AnimalWarnings'
 import { animalWarnings, eventsOf, loadAnimalEvents } from '../lib/animalWarnings'
 import SireSelect, { EMPTY_SIRE, type SireValue } from '../components/SireSelect'
 import { loadSireOptions } from '../lib/sires'
-import { animalKey, animalLabel, shortEarTag } from '@fmis/core/earTag'
+import { animalKey, animalText, shortEarTag } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { loadInbreeding } from '../lib/pedigreeData'
 import { InbreedingBadge } from './AnimalDetail'
 import { daysBetween, fmtDate, isoDate, localTodayIso } from '../lib/format'
@@ -131,8 +133,7 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
   const females = data?.females ?? []
   const byId = useMemo(() => new Map(females.map((a) => [a.id, a])), [females])
   const tierName = (id: string) => {
-    const a = byId.get(id)!
-    return `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${animalLabel(a)}`
+    return animalText(byId.get(id)!)
   }
   // schon in den letzten 7 Tagen gemeldet: wird nicht gespeichert
   const duplicateText = (id: string) => {
@@ -298,10 +299,8 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
                   <li key={id} className="px-2 py-1.5">
                     <div className="flex items-center gap-2">
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-baseline gap-2">
-                          <span className="shrink-0 text-base font-bold text-gray-900">{a.lauf_nr ?? '–'}</span>
-                          <span className="min-w-0 truncate text-sm text-gray-700">{animalLabel(a)}</span>
-                        </span>
+                        {/* ohne Link: ein Tipp würde die noch nicht gespeicherte Auswahl verwerfen */}
+                        <AnimalTag animal={a} className="text-base text-gray-900" />
                         <span className="flex flex-wrap gap-x-3 text-sm tabular-nums text-gray-800">
                           <span title={start ? `Laktation seit ${fmtDate(start)}` : 'keine Geburt bekannt'}>LT {lt ?? '–'}</span>
                           <span
@@ -317,7 +316,7 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
                         type="button"
                         onClick={() => setIds(ids.filter((x) => x !== id))}
                         className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg text-gray-600 active:bg-gray-100"
-                        aria-label={`${a.lauf_nr ?? animalLabel(a)} entfernen`}
+                        aria-label={`${animalText(a)} entfernen`}
                       >
                         ×
                       </button>
@@ -365,9 +364,8 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
               <li key={m.id} className="flex items-baseline gap-2 py-1.5">
                 <span className="w-[4.6rem] shrink-0 text-xs tabular-nums text-gray-500">{fmtDate(isoDate(m.service_date))}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-gray-900">
-                    {m.lauf_nr ? `${m.lauf_nr} · ` : ''}
-                    {animalLabel({ ear_tag: m.ear_tag ?? '', name: m.name })}
+                  <span className="flex min-w-0 items-baseline font-medium text-gray-900">
+                    <AnimalTag animal={m} to={m.animal_id ? tierInfoPath(moduleKey, m.animal_id) : undefined} />
                     {m.animal_id && (data.totalByAnimal.get(m.animal_id) ?? 0) > 0 && (
                       <span className="ml-1 font-normal text-gray-600" title={`${data.totalByAnimal.get(m.animal_id)} ${species === 'sheep' ? 'Belegungen' : 'Besamungen/Belegungen'} insgesamt für dieses Tier`}>
                         ({data.totalByAnimal.get(m.animal_id)} total)

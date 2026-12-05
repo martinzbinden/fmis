@@ -1,5 +1,5 @@
 import AnimalLocationCard from '@fmis/core/AnimalLocationCard'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
@@ -12,7 +12,9 @@ import { loadSlaughterRecordsForEarTag, type SlaughterRecord } from '../lib/slau
 import { fmtKg, fmtChf, fmtDate, fmtAge, num, todayIso } from '../lib/format'
 import { computeForecast } from '../lib/forecast'
 import type { Animal, Weighing, Medication, SlaughterResult, AnimalGroup, AnimalSex, AnimalStatus } from '../types'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalKey } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
+import { animalLink, listAllAnimals } from '@fmis/core/animals'
 import NumberInput from '@fmis/core/NumberInput'
 
 const SEX_LABEL: Record<AnimalSex, string> = { m: 'männlich', w: 'weiblich', k: 'kastriert' }
@@ -35,6 +37,38 @@ interface Detail {
   group: AnimalGroup | null
   /** Zeilen aus den Schlachtabrechnungen (slaughter_records) zur Ohrmarke */
   records: SlaughterRecord[]
+  /** Mutter und Vater als Tier im Mastplaner (Abgleich über animalKey), sonst null */
+  parents: { dam: string | null; sire: string | null }
+}
+
+/** Ziel eines Elterntiers aus einem Milchmodul (Tier-Info über den Tier-Anbieter, nur aktive Tiere) je Schlüssel. */
+function useDairyParents(keys: (string | null)[]): Map<string, string> {
+  const [found, setFound] = useState<Map<string, string>>(new Map())
+  const wanted = keys.filter((k): k is string => !!k).join(',')
+  useEffect(() => {
+    let alive = true
+    if (!wanted) {
+      setFound(new Map())
+      return
+    }
+    const set = new Set(wanted.split(','))
+    listAllAnimals('schafe')
+      .then((list) => {
+        const m = new Map<string, string>()
+        for (const a of list) {
+          if (a.moduleKey === 'livestock') continue
+          const k = animalKey(a.ear_tag)
+          const to = k && set.has(k) ? animalLink(a) : null
+          if (k && to && !m.has(k)) m.set(k, to)
+        }
+        if (alive) setFound(m)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [wanted])
+  return found
 }
 
 function loadDetail(id: string) {
@@ -65,7 +99,21 @@ function loadDetail(id: string) {
       [id],
     )
 
+    // Eltern im Mastplaner selbst: Ohrmarken sind frei eingetragen, darum über den Schlüssel abgleichen
+    const parentKeys = [animalKey(animalRows[0].dam_ear_tag), animalKey(animalRows[0].sire_ear_tag)]
+    const parents = { dam: null as string | null, sire: null as string | null }
+    if (parentKeys.some(Boolean)) {
+      const { rows: all } = await pg.query<{ id: string; ear_tag: string }>('select id, ear_tag from animals where deleted_at is null and id <> $1', [id])
+      for (const r of all) {
+        const k = animalKey(r.ear_tag)
+        if (!k) continue
+        if (k === parentKeys[0] && !parents.dam) parents.dam = r.id
+        if (k === parentKeys[1] && !parents.sire) parents.sire = r.id
+      }
+    }
+
     return {
+      parents,
       animal: animalRows[0],
       weighings,
       medications,
@@ -92,6 +140,7 @@ export default function AnimalDetail() {
   const [medicationForm, setMedicationForm] = useState<Partial<Medication>>({})
   const [editingSlaughter, setEditingSlaughter] = useState(false)
   const [slaughterForm, setSlaughterForm] = useState<Partial<SlaughterResult>>({})
+  const dairyParents = useDairyParents([animalKey(data?.animal.dam_ear_tag), animalKey(data?.animal.sire_ear_tag)])
 
   if (loading && !data) return <div className="p-4 text-center text-gray-500">Lädt…</div>
   if (!data) {
@@ -221,7 +270,9 @@ export default function AnimalDetail() {
           ← Alle Tiere
         </Link>
         <div className="mt-1 flex items-center justify-between">
-          <h1 className="text-2xl font-bold text-gray-800">{shortEarTag(animal.ear_tag)}</h1>
+          <h1 className="text-2xl font-bold text-gray-800">
+            <TvdNr earTag={animal.ear_tag} />
+          </h1>
           {!editingAnimal && (
             <PenButton
               label="Tier bearbeiten"
@@ -382,8 +433,8 @@ export default function AnimalDetail() {
           <InfoTile label="Aktuelles Gewicht" value={last ? fmtKg(num(last.weight_kg)) : '–'} />
           {(animal.dam_ear_tag || animal.sire_ear_tag) && (
             <>
-              <InfoTile label="Mutter" value={shortEarTag(animal.dam_ear_tag) || '–'} />
-              <InfoTile label="Vater" value={shortEarTag(animal.sire_ear_tag) || '–'} />
+              <ParentTile label="Mutter" earTag={animal.dam_ear_tag} ownId={data.parents.dam} dairyTo={dairyParents.get(animalKey(animal.dam_ear_tag) ?? '')} />
+              <ParentTile label="Vater" earTag={animal.sire_ear_tag} ownId={data.parents.sire} dairyTo={dairyParents.get(animalKey(animal.sire_ear_tag) ?? '')} />
             </>
           )}
         </section>
@@ -748,6 +799,28 @@ function InfoTile({ label, value }: { label: string; value: string }) {
     <div className="rounded-lg bg-white p-3 shadow-sm">
       <div className="text-xs text-gray-500">{label}</div>
       <div className="font-medium text-gray-800">{value}</div>
+    </div>
+  )
+}
+
+/** Elterntier im TVD-Stil: Tier im Mastplaner → dessen Seite; aktives Tier in einem Milchmodul → dessen Tier-Info;
+ * sonst nur die Nummer. */
+function ParentTile({ label, earTag, ownId, dairyTo }: { label: string; earTag: string | null; ownId: string | null; dairyTo: string | undefined }) {
+  const to = ownId ? `/livestock/tiere/${ownId}` : (dairyTo ?? null)
+  return (
+    <div className="rounded-lg bg-white p-3 shadow-sm">
+      <div className="text-xs text-gray-500">{label}</div>
+      <div className="font-medium text-gray-800">
+        {earTag ? (
+          to ? (
+            <TvdNr earTag={earTag} to={to} className="inline-flex min-h-11 items-center text-brand-800" />
+          ) : (
+            <TvdNr earTag={earTag} />
+          )
+        ) : (
+          '–'
+        )}
+      </div>
     </div>
   )
 }

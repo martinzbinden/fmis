@@ -14,7 +14,7 @@ import {
   type ParsedCsv,
   type ImportWeightsResult,
 } from '../lib/importWeights'
-import { shortEarTag } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
 import NumberInput from '@fmis/core/NumberInput'
 import { errorText } from '@fmis/core/toast'
 import { groupOptionLabel, loadGroupOptions } from '../lib/groups'
@@ -295,7 +295,7 @@ export default function WeighIn() {
         <button
           type="button"
           onClick={() => setShowCsvImport((v) => !v)}
-          className="rounded-lg border border-brand-700 px-3 py-1.5 text-sm font-medium text-brand-700"
+          className="min-h-11 rounded-lg border border-brand-700 px-3 py-1.5 text-sm font-medium text-brand-700"
         >
           {showCsvImport ? 'Schliessen' : 'CSV importieren'}
         </button>
@@ -348,7 +348,9 @@ export default function WeighIn() {
         {(visibleAnimals ?? []).map((a) => (
           <li key={a.animal_id} className="flex items-center gap-3 rounded-lg bg-white p-3 shadow-sm">
             <div className="flex-1">
-              <div className="font-semibold text-gray-800">{shortEarTag(a.ear_tag)}</div>
+              <div className="font-semibold text-gray-800">
+                <TvdNr earTag={a.ear_tag} to={`/livestock/tiere/${a.animal_id}`} />
+              </div>
               {a.last_weight != null && (
                 <div className="text-xs text-gray-500">zuletzt {num(a.last_weight)} kg</div>
               )}

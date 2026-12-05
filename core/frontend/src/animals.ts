@@ -4,6 +4,7 @@
 // stellt dafür einen AnimalProvider bereit (ModuleDescriptor.animals); die
 // Shell registriert die aktivierten beim Start (frontend/src/App.tsx).
 
+import { animalKey } from './earTag'
 import { syncModuleNow } from './sync'
 import type { SearchAction } from './search'
 
@@ -100,6 +101,21 @@ export function animalProviders(): [string, AnimalProvider][] {
 
 export function animalProvider(moduleKey: string): AnimalProvider | undefined {
   return providers.get(moduleKey)
+}
+
+/** Ziel eines Tiers (Tier-Info bei den Milchmodulen, Tierseite im Mastplaner) über den Anbieter seines Moduls; null = unbekannt. */
+export function animalLink(a: AnimalRef): string | null {
+  return providers.get(a.moduleKey)?.searchLinks?.(a).to ?? null
+}
+
+/** Aktive Tiere aller Tiermodule nach normalisierter Ohrmarke (animalKey), z.B. um eine Mutter nur mit Nummer zu verlinken. */
+export async function animalsByKey(): Promise<Map<string, AnimalRef>> {
+  const map = new Map<string, AnimalRef>()
+  for (const a of await listAllAnimals()) {
+    const k = animalKey(a.ear_tag)
+    if (k && !map.has(k)) map.set(k, a)
+  }
+  return map
 }
 
 /** Alle aktiven Tiere aller Tiermodule. */

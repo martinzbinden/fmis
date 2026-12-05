@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { shortEarTag } from './earTag'
+import { TvdNr } from './AnimalTag'
 
 export interface AnimalOptionData {
   ear_tag: string
@@ -22,14 +22,14 @@ function shortDate(v: string | Date): string {
   return `${Number(d)}.${Number(m)}.${y}`
 }
 
-/** Eine Zeile in Tier-Auswahllisten (alle Ohrmarken-Eingaben gleich): TVD-Nummer,
+/** Eine Zeile in Tier-Auswahllisten (alle Ohrmarken-Eingaben gleich): TVD-Nummer (vier Ziffern klein, vier gross; ohne Link, die Zeile wählt aus),
  * Laufnummer abgesetzt als Marke, Name, rechts klein Geschlecht und Geburtsdatum.
  * `extra` erscheint ganz rechts (z.B. «schon erfasst»). */
 export default function AnimalOption({ animal, extra }: { animal: AnimalOptionData; extra?: ReactNode }) {
   const sex = animal.sex ? SEX[animal.sex] : undefined
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
-      <span className="shrink-0 font-semibold tabular-nums text-gray-900">{shortEarTag(animal.ear_tag)}</span>
+      <TvdNr earTag={animal.ear_tag} className="shrink-0 text-gray-900" />
       {animal.lauf_nr && <span className="shrink-0 rounded bg-brand-100 px-1.5 text-sm font-bold text-brand-900">{animal.lauf_nr}</span>}
       {animal.name && <span className="min-w-0 truncate text-sm text-gray-700">{animal.name}</span>}
       <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-gray-600">

@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useDb } from '@fmis/core/DbContext'
-import { shortEarTag } from '@fmis/core/earTag'
+import { animalKey } from '@fmis/core/earTag'
+import AnimalTag, { TvdNr } from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
 import { useJumpTo } from '../hooks/useJumpTo'
 import { useQuery } from '../hooks/useQuery'
@@ -38,6 +40,8 @@ async function copy(text: string, what: string) {
   }
 }
 
+type StockAnimal = { id: string; ear_tag: string; lauf_nr: string | null; name: string | null }
+
 const TONE = { over: 'border-red-500', soon: 'border-amber-400', ok: 'border-transparent' } as const
 
 /** Geburtsmeldungen an die TVD vorbereiten: je Nachkomme die Angaben für das Agate-Portal, zum Kopieren oder als CSV,
@@ -54,6 +58,9 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
   // gemeldete der letzten 120 Tage, ältere auf Wunsch (je ein Jahr mehr)
   const [days, setDays] = useState(120)
   const { data } = useQuery((pg) => loadTvdBirths(pg, addDays(today, -days), species, loadRules(moduleKey, species).vaterGewaehlt === 1), [days])
+  // Tiere im Bestand nach Ohrmarken-Schlüssel (Laufnummer, Name, Link zur Tier-Info; die Meldedaten führen sie nicht)
+  const { data: stockRows } = useQuery(async (pg) => (await pg.query<StockAnimal>('select id, ear_tag, lauf_nr, name from animals where deleted_at is null')).rows)
+  const stock = useMemo(() => new Map((stockRows ?? []).map((a) => [animalKey(a.ear_tag), a])), [stockRows])
   // #abgaenge (Begleitdokument, Pendenz «Abgang melden»): React Router springt nicht selbst
   useJumpTo(!!data)
 
@@ -89,7 +96,7 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
         Rasse wie im Bestand erfasst; Farbe und Abzeichen trägst du im Portal ein.
       </p>
 
-      <MovementReports />
+      <MovementReports moduleKey={moduleKey} />
 
       <div className="flex gap-2" role="tablist">
         {(
@@ -120,7 +127,7 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
       )}
 
       {list.map((b) => (
-        <BirthCard key={b.id} b={b} today={today} deadline={deadline} young={young} youngPl={youngPl} onMark={mark} />
+        <BirthCard key={b.id} b={b} moduleKey={moduleKey} stock={stock} today={today} deadline={deadline} young={young} youngPl={youngPl} onMark={mark} />
       ))}
       {tab === 'gemeldet' && data && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
@@ -139,6 +146,8 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
 
 function BirthCard({
   b,
+  moduleKey,
+  stock,
   today,
   deadline,
   young,
@@ -146,6 +155,8 @@ function BirthCard({
   onMark,
 }: {
   b: TvdBirth
+  moduleKey: string
+  stock: Map<string | null, StockAnimal>
   today: string
   deadline: number
   young: string
@@ -153,6 +164,9 @@ function BirthCard({
   onMark: (ids: string[], date: string | null) => Promise<void>
 }) {
   const age = ageDays(b.birth_date, today)
+  const dam = b.dam_ear_tag ? stock.get(animalKey(b.dam_ear_tag)) : undefined
+  const sire = b.sire ? stock.get(animalKey(b.sire)) : undefined
+  const link = (a: StockAnimal | undefined) => (a ? tierInfoPath(moduleKey, a.id) : null)
   const ready = reportable(b)
   const reportedIds = b.offspring.filter((l) => lambState(l) === 'gemeldet').map((l) => l.id)
   const noTag = b.offspring.filter((l) => lambState(l) === 'ohne_marke').length
@@ -161,11 +175,11 @@ function BirthCard({
     <div className={`space-y-2 rounded-lg border-2 bg-white p-3 shadow-sm ${tone}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-semibold text-gray-900">
-          {fmtDate(b.birth_date)} · Mutter {b.dam_lauf_nr ?? shortEarTag(b.dam_ear_tag)}
-          {b.dam_lauf_nr && <span className="ml-1 text-xs font-normal text-gray-600">{shortEarTag(b.dam_ear_tag)}</span>}
+          {fmtDate(b.birth_date)} · Mutter{' '}
+          <AnimalTag animal={{ ear_tag: b.dam_ear_tag, lauf_nr: b.dam_lauf_nr, name: b.dam_name }} to={link(dam)} fallback="unbekannt" className="align-bottom" />
         </span>
         <span className="text-xs text-gray-600">
-          {b.litter > 1 ? `${b.litter} ${youngPl} im Wurf` : 'Einling'} · Vater {b.sire ? shortEarTag(b.sire) : 'unbekannt'}
+          {b.litter > 1 ? `${b.litter} ${youngPl} im Wurf` : 'Einling'} · Vater {b.sire ? <TvdNr earTag={b.sire} to={link(sire)} className="text-gray-800" /> : 'unbekannt'}
           {b.sireDoubt && (
             <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900" title="Keine passende Belegung zur Tragzeit erfasst: Vater wird als «unbekannt» gemeldet">
               ⚠ Vater unklar, wird als «unbekannt» gemeldet
@@ -184,14 +198,19 @@ function BirthCard({
           return (
             <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
               <span className="text-gray-900">
-                {l.ear_tag ? shortEarTag(l.ear_tag) : `${young} ohne Ohrmarke`} · {l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : '?'}
+                {l.ear_tag ? (
+                  <AnimalTag animal={{ ear_tag: l.ear_tag, lauf_nr: stock.get(animalKey(l.ear_tag))?.lauf_nr, name: stock.get(animalKey(l.ear_tag))?.name }} to={link(stock.get(animalKey(l.ear_tag)))} className="align-bottom" />
+                ) : (
+                  `${young} ohne Ohrmarke`
+                )}{' '}
+                · {l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : '?'}
                 {l.breed && <span className="ml-1 text-xs text-gray-600">{l.breed}</span>}
                 {l.stillborn && <span className="ml-1 rounded bg-gray-200 px-1.5 text-xs">Totgeburt</span>}
               </span>
               <span className="text-xs text-gray-600">
                 {st === 'gemeldet' && `gemeldet ${fmtDate(l.reportedOn)}`}
                 {st === 'ohne_marke' && (
-                  <Link to="../ohrmarken" relative="path" className="font-medium text-brand-700">
+                  <Link to="../ohrmarken" relative="path" className="-my-3.5 inline-flex min-h-11 items-center font-medium text-brand-700">
                     Ohrmarke nachtragen →
                   </Link>
                 )}

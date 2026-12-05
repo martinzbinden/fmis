@@ -5,6 +5,8 @@ import { read, utils } from 'xlsx'
 import { useDb } from '@fmis/core/DbContext'
 import { useHasPermission } from '@fmis/core/AuthContext'
 import { shortEarTag } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { useQuery } from '../hooks/useQuery'
 import { softDeleteRow } from '../db/write'
 import { inTransaction } from '../db/transaction'
@@ -26,6 +28,9 @@ interface Case {
   rows: Row[]
   animalId: string | null
   label: string
+  /** für die Anzeige (AnimalTag); label bleibt für Suche, CSV und Druck */
+  laufNr: string | null
+  animalName: string | null
   earTag: string
   date: string
   time: string | null
@@ -77,7 +82,7 @@ function toCases(rows: Row[]): Case[] {
     if (!c) {
       const tag = r.a_ear_tag ?? r.ear_tag ?? ''
       const name = r.a_name ?? r.animal_name
-      c = { key, rows: [], animalId: r.animal_id, label: [r.a_lauf_nr, name].filter(Boolean).join(' ') || shortEarTag(tag), earTag: tag, date: r.entry_date, time: r.treatment_time, lastDate: r.entry_date }
+      c = { key, rows: [], animalId: r.animal_id, label: [r.a_lauf_nr, name].filter(Boolean).join(' ') || shortEarTag(tag), laufNr: r.a_lauf_nr, animalName: name ?? null, earTag: tag, date: r.entry_date, time: r.treatment_time, lastDate: r.entry_date }
       map.set(key, c)
     }
     c.rows.push(r)
@@ -278,7 +283,7 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
   const periodLabel = period === '12m' ? `${fmtDate(from)} – ${fmtDate(today)}` : period === 'alle' ? 'alle Behandlungen' : `Jahr ${period}`
 
   // offene Absetzfristen je Tier
-  const open = new Map<string, { label: string; animalId: string | null; milk: string | null; meat: string | null }>()
+  const open = new Map<string, { tier: Case; animalId: string | null; milk: string | null; meat: string | null }>()
   for (const c of cases)
     for (const r of c.rows) {
       if (superseded.has(r.id)) continue
@@ -286,7 +291,7 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
       const meat = withdrawalUntil(r, 'meat')
       if ((!milk || milk < today) && (!meat || meat < today)) continue
       const k = c.animalId ?? c.earTag
-      const o = open.get(k) ?? { label: c.label, animalId: c.animalId, milk: null, meat: null }
+      const o = open.get(k) ?? { tier: c, animalId: c.animalId, milk: null, meat: null }
       if (milk && milk >= today && (!o.milk || milk > o.milk)) o.milk = milk
       if (meat && meat >= today && (!o.meat || meat > o.meat)) o.meat = meat
       open.set(k, o)
@@ -338,7 +343,7 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
     setConfirmCase(null)
   }
 
-  const btn = 'rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 shadow-sm'
+  const btn = 'min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 shadow-sm sm:min-h-0'
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
       <style>{PRINT_CSS}</style>
@@ -377,14 +382,8 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
           <h2 className="mb-1 font-semibold text-red-800">Laufende Absetzfristen</h2>
           <ul className="space-y-0.5">
             {[...open.values()].map((o) => (
-              <li key={o.label} className="text-red-900">
-                {o.animalId ? (
-                  <Link to={`../tiere/${o.animalId}`} relative="path" className="font-medium underline">
-                    {o.label}
-                  </Link>
-                ) : (
-                  <b>{o.label}</b>
-                )}
+              <li key={o.animalId ?? o.tier.earTag ?? o.tier.label} className="text-red-900">
+                <AnimalTag animal={{ ear_tag: o.tier.earTag, lauf_nr: o.tier.laufNr, name: o.tier.animalName }} to={o.animalId ? tierInfoPath(moduleKey, o.animalId) : undefined} fallback={o.tier.label} className="font-medium" />
                 {o.milk ? ` · Milch nicht abliefern bis und mit ${fmtDate(o.milk)}` : ''}
                 {o.meat ? ` · Fleisch gesperrt bis und mit ${fmtDate(o.meat)}` : ''}
               </li>
@@ -394,7 +393,7 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Zeitraum" className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm">
+        <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Zeitraum" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm sm:min-h-0">
           <option value="12m">letzte 12 Monate</option>
           {years.map((y) => (
             <option key={y} value={y}>
@@ -403,7 +402,7 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
           ))}
           <option value="alle">alle</option>
         </select>
-        <input type="search" onFocus={filterFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tier, Befund, Präparat" aria-label="Suchen: Tier, Befund, Präparat" className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm" />
+        <input type="search" onFocus={filterFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tier, Befund, Präparat" aria-label="Suchen: Tier, Befund, Präparat" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm sm:min-h-0" />
         <span className="text-xs text-gray-500">{shown.length} Fälle</span>
       </div>
 
@@ -420,14 +419,12 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
                     {fmtDate(c.date)}
                     {c.time ? ` ${c.time}` : ''}
                     {c.lastDate !== c.date ? ` – ${fmtDate(c.lastDate)}` : ''} ·{' '}
-                    {c.animalId ? (
-                      <Link to={`../tiere/${c.animalId}`} relative="path" className="font-semibold text-brand-700">
-                        {c.label}
-                      </Link>
-                    ) : (
-                      <b className="text-gray-700">{c.label}</b>
-                    )}{' '}
-                    {shortEarTag(c.earTag)}
+                    <AnimalTag
+                      animal={{ ear_tag: c.earTag, lauf_nr: c.laufNr, name: c.animalName }}
+                      to={c.animalId ? tierInfoPath(moduleKey, c.animalId) : undefined}
+                      fallback={c.label}
+                      className="align-bottom text-sm text-gray-800"
+                    />
                     {first.source === 'import' ? ' · cownect' : ''}
                   </div>
                   <div className="font-medium text-gray-800">{first.diagnosis ?? first.text}</div>

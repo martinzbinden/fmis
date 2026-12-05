@@ -79,7 +79,7 @@ describe('changedFields / mainFields', () => {
 
 describe('rowView', () => {
   it('allgemeiner Rückfall: bei wem aus Laufnummer, Ohrmarke, Name', () => {
-    expect(genericWho(berta)).toBe('12 · 9999.0001 · Berta')
+    expect(genericWho(berta)).toBe('12 · 9999.0001 Berta')
     expect(genericWho({ id: 'x', birth_date: '2024-03-01' })).toBe('1.3.2024')
     expect(genericWho({ title: 'Zaun flicken', due_date: '2026-12-01' })).toBe('Zaun flicken · 1.12.2026')
     expect(genericWho({ id: 'x' })).toBe('')

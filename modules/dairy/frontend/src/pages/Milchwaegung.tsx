@@ -1,4 +1,5 @@
 import { isDrySql } from '../lib/dryOff'
+import { Link } from 'react-router-dom'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PGlite } from '@electric-sql/pglite'
 import { API_URL, getToken } from '@fmis/core/auth'
@@ -15,7 +16,8 @@ import { usePageSettings } from '@fmis/core/pageSettings'
 import Modal from '@fmis/core/Modal'
 import { readMilkingSettings, roundKg, saveMilkingSettings, useMilkingSettings, type MilkingNumKey, type MilkingSettings } from '../lib/milkingSettings'
 import type { Animal, MilkingBank, MilkingSlot } from '../types'
-import { earTagProblem, shortEarTag } from '@fmis/core/earTag'
+import { animalText, earTagProblem, shortEarTag } from '@fmis/core/earTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { inTransaction } from '../db/transaction'
 import { notSupersededSql } from '../lib/journal'
 import { MILK_UNTIL_SQL } from '../lib/treatments'
@@ -213,7 +215,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const shownBank = (pickedBankId && banks.find((b) => b.bank.id === pickedBankId)) || currentBank
 
   // Hervorheben (Einstellung «Hervorheben»): Plätze der gezeigten Bank mit Tieren gewählter Merklisten
-  const slotLabel = (sl: SlotRow) => sl.animal?.lauf_nr ?? shortEarTag(sl.ear_tag ?? sl.animal?.ear_tag ?? '')
+  const slotLabel = (sl: SlotRow) => (sl.animal ? animalText(sl.animal) : shortEarTag(sl.ear_tag ?? ''))
   const activeHl = useMemo(() => activeLists(watch?.lists ?? [], milking.highlightLists), [watch, milking.highlightLists])
   const hlMap = useMemo(
     () => highlightMap(shownBank?.slots ?? [], watch?.lists ?? [], watch?.entries ?? [], milking.highlightLists),
@@ -268,7 +270,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const dayMissing = daySlots.filter((x) => !(x.slot.milk_kg != null && Number(x.slot.milk_kg) > 0))
   const dayTotal = Math.round(dayWeighed.reduce((t, x) => t + Number(x.slot.milk_kg), 0) * 10) / 10
   const dayAnimalIds = useMemo(() => [...new Set(daySlots.flatMap((x) => (x.slot.animal_id ? [x.slot.animal_id] : [])))].sort(), [daySlots])
-  const dayLabels = useMemo(() => Object.fromEntries(daySlots.flatMap((x) => (x.slot.animal_id ? [[x.slot.animal_id, x.slot.animal?.lauf_nr ?? shortEarTag(x.slot.ear_tag ?? x.slot.animal?.ear_tag ?? '')]] : []))), [daySlots])
+  const dayLabels = useMemo(() => Object.fromEntries(daySlots.flatMap((x) => (x.slot.animal_id ? [[x.slot.animal_id, x.slot.animal ? animalText(x.slot.animal) : shortEarTag(x.slot.ear_tag ?? '')]] : []))), [daySlots])
 
   useEffect(() => {
     api<{ enabled: boolean }>(`/${moduleKey}/reader/status`)
@@ -505,7 +507,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       }
       if (animal) {
         const pos = openBank?.slots.find((x) => x.animal_id === animal!.id)?.position
-        if (pos != null) throw new Error(`${animal.lauf_nr ?? shortEarTag(animal.ear_tag)} ist schon auf Platz ${pos}.`)
+        if (pos != null) throw new Error(`${animalText(animal)} ist schon auf Platz ${pos}.`)
       } else if (!unknown) {
         throw new Error(suggestions.length > 1 ? `«${q}» passt auf mehrere Tiere — bitte aus der Liste wählen.` : `Kein Tier «${q}» gefunden. Tippfehler?`)
       } else {
@@ -681,7 +683,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
                   {/* kurzer Grund der Störung in der Zeile, der lange Fehlertext steht nur in den Details */}
                   {rs.kind === 'fault' && rs.reason && ` – ${rs.reason}`}
                 </div>
-                <button type="button" onClick={() => setShowDetails((v) => !v)} aria-expanded={showDetails} title="Verbindungsdetails ein-/ausblenden" className="-my-1 py-1 text-[11px] text-brand-700 underline">
+                <button type="button" onClick={() => setShowDetails((v) => !v)} aria-expanded={showDetails} title="Verbindungsdetails ein-/ausblenden" className="-mx-2 -my-[15px] min-w-11 px-2 py-[15px] text-[11px] text-brand-700 underline">
                   {rs.detail}
                   {showDetails ? ' ▴' : ' ▾'}
                 </button>
@@ -857,7 +859,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         </button>
       )}
             {shownBank ? (
-        <BankTable key={shownBank.bank.id} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} history={milkHistory ?? undefined} />
+        <BankTable key={shownBank.bank.id} moduleKey={moduleKey} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} history={milkHistory ?? undefined} />
       ) : (
         <p className="text-center text-sm text-gray-500">
           {session?.active ? 'Warte auf die erste Lesung…' : 'Leser verbinden, Ohrmarken holen oder unten manuell aufnehmen.'}
@@ -1020,7 +1022,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
                 <GroupCheck moduleKey={moduleKey} date={date} animalIds={dayAnimalIds} labels={dayLabels} />
                 {dayMissing.length > 0 && (
                   <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">
-                    Ohne kg: {dayMissing.map((x) => `Bank ${x.bank} Platz ${x.slot.position} (${x.slot.animal?.lauf_nr ?? x.slot.ear_tag ?? '?'})`).join(', ')}
+                    Ohne kg: {dayMissing.map((x) => `Bank ${x.bank} Platz ${x.slot.position} (${x.slot.animal ? animalText(x.slot.animal) : (x.slot.ear_tag ?? '?')})`).join(', ')}
                   </p>
                 )}
                 <div className="flex gap-2">
@@ -1297,6 +1299,7 @@ function MilkStepper({ value, disabled, onSave, label, step, holdStep }: { value
 }
 
 function BankTable({
+  moduleKey,
   bank,
   terms,
   canWrite,
@@ -1306,6 +1309,7 @@ function BankTable({
   colors,
   history,
 }: {
+  moduleKey: string
   highlight: Map<string, string[]>
   colors: Map<string, HighlightColor>
   history?: Map<string, MilkDay[]>
@@ -1468,6 +1472,10 @@ function BankTable({
   }
 
   function label(s: SlotRow): string {
+    return s.animal ? animalText(s.animal) : (s.ear_tag ? shortEarTag(s.ear_tag) : (s.transponder ?? '?'))
+  }
+  // Kurzform für die enge Spalte «Gelesen»
+  function shortLabel(s: SlotRow): string {
     return s.animal?.lauf_nr ?? s.animal?.name ?? s.ear_tag ?? s.transponder ?? '?'
   }
 
@@ -1546,8 +1554,17 @@ function BankTable({
                         </div>
                       </td>
                       <td className="px-1 py-0.5 text-center align-middle tabular-nums">
-                        <div className="text-[11px] leading-tight text-gray-500">{tag.head || '\u00a0'}</div>
-                        <div className="text-xl font-semibold leading-none text-gray-800">{tvd || '–'}</div>
+                        {s.animal_id ? (
+                          <Link to={tierInfoPath(moduleKey, s.animal_id)} title={`${label(s)} – Tier-Info`} aria-label={`${label(s)}, Tier-Info öffnen`} className="block underline underline-offset-2">
+                            <div className="text-[11px] leading-tight text-gray-500">{tag.head || '\u00a0'}</div>
+                            <div className="text-xl font-semibold leading-none text-gray-800">{tvd || '–'}</div>
+                          </Link>
+                        ) : (
+                          <>
+                            <div className="text-[11px] leading-tight text-gray-500">{tag.head || '\u00a0'}</div>
+                            <div className="text-xl font-semibold leading-none text-gray-800">{tvd || '–'}</div>
+                          </>
+                        )}
                       </td>
                       <td className="px-1 py-0.5 text-center align-middle tabular-nums">
                         <MilkTip text={last ? `Letzte Wägung ${fmtDate(last.date)}` : 'Keine frühere Wägung'} className="block w-full min-w-10 py-0.5">
@@ -1620,7 +1637,7 @@ function BankTable({
                 )}
                 {editing && (
                   <td className="px-1 py-0 align-middle text-xs text-gray-500">
-                    {byOriginal[idx] ? `${byOriginal[idx].original_position}. ${label(byOriginal[idx])}` : ''}
+                    {byOriginal[idx] ? `${byOriginal[idx].original_position}. ${shortLabel(byOriginal[idx])}` : ''}
                   </td>
                 )}
                 {!editing && (

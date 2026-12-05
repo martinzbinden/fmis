@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { animalLabel } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { useQuery } from '../hooks/useQuery'
 import { loadTestReportData } from '../lib/testReportData'
 import { buildReport, summarize, testDates, type ReportRow, type ReportSummary } from '../lib/testReport'
@@ -307,10 +308,7 @@ export default function Pruefbericht({ moduleKey }: { moduleKey: string }) {
                     {sorted.map((r) => (
                       <tr key={r.animal.id} className="border-b last:border-0">
                         <td className="sticky left-0 whitespace-nowrap bg-white px-3 py-1.5">
-                          <Link to={`../tiere/${r.animal.id}`} relative="path" className="text-gray-800">
-                            {r.animal.lauf_nr && <span className="mr-1.5 font-bold">{r.animal.lauf_nr}</span>}
-                            {animalLabel(r.animal)}
-                          </Link>
+                          <AnimalTag animal={r.animal} to={tierInfoPath(moduleKey, r.animal.id)} className="max-w-[14rem] text-gray-800" />
                         </td>
                         {visible.map((c) => (
                           <td

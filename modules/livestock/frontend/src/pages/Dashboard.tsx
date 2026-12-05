@@ -3,7 +3,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { useQuery } from '../hooks/useQuery'
 import { computeForecast, type AmpelStatus } from '../lib/forecast'
 import { num, fmtKg, todayIso } from '../lib/format'
-import { shortEarTag } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
 import PageTitle from '@fmis/core/PageTitle'
 
 interface Row {
@@ -147,7 +147,7 @@ export default function Dashboard() {
                     className={`flex items-center justify-between rounded-lg border p-3 shadow-sm active:opacity-80 ${STATUS_META[s].color}`}
                   >
                     <div>
-                      <div className="font-semibold text-gray-800">{shortEarTag(a.ear_tag)}</div>
+                      <div className="font-semibold text-gray-800"><TvdNr earTag={a.ear_tag} className="underline underline-offset-2" /></div>
                       <div className="text-xs text-gray-600">{a.reason}</div>
                     </div>
                     <div className="text-right">

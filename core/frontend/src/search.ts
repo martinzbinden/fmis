@@ -4,7 +4,7 @@
 
 import type { ModuleDescriptor } from './ModuleDescriptor'
 import { animalProviders, type AnimalRef } from './animals'
-import { animalKey } from './earTag'
+import { animalKey, animalText } from './earTag'
 import { nameAndBirthMatch, parseAnimalQuery } from './animalQuery'
 
 /** Reihenfolge der Gruppen in der Trefferliste */
@@ -58,6 +58,8 @@ export interface SearchHit {
   group: SearchGroup
   title: string
   subtitle?: string
+  /** Tier-Treffer: Laufnummer, Ohrmarke und Name; die Trefferliste zeigt sie als AnimalTag statt `title` */
+  animal?: { ear_tag: string; lauf_nr: string | null; name: string | null }
   icon?: string
   /** Ziel in der App (absolut, z.B. /dairy_schafe/tierinfo?tier=…) */
   to: string
@@ -215,8 +217,9 @@ export async function animalHits(q: string): Promise<SearchHit[]> {
       hits.push({
         key: `a:${moduleKey}:${a.id}`,
         group: 'tiere',
-        title: [a.lauf_nr, a.name].filter(Boolean).join(' ') || a.label,
-        subtitle: [a.label, a.sex === 'm' ? '♂' : a.sex === 'w' ? '♀' : null, a.birth_date ? `geb. ${a.birth_date.slice(8, 10)}.${a.birth_date.slice(5, 7)}.${a.birth_date.slice(0, 4)}` : null, several ? title : null].filter(Boolean).join(' · '),
+        title: animalText(a) || a.label,
+        animal: { ear_tag: a.ear_tag, lauf_nr: a.lauf_nr, name: a.name },
+        subtitle: [a.sex === 'm' ? '♂' : a.sex === 'w' ? '♀' : null, a.birth_date ? `geb. ${a.birth_date.slice(8, 10)}.${a.birth_date.slice(5, 7)}.${a.birth_date.slice(0, 4)}` : null, several ? title : null].filter(Boolean).join(' · '),
         icon: a.species === 'schafe' ? 'schaf' : 'kuh',
         to: link?.to ?? `/${moduleKey}`,
         actions: link?.actions,
@@ -250,7 +253,7 @@ export interface AnimalCaptureSource {
   captureLinks?: (a: AnimalRef) => SearchAction[] | Promise<SearchAction[]>
 }
 
-const animalTitle = (a: Pick<AnimalRef, 'lauf_nr' | 'name' | 'label'>) => [a.lauf_nr, a.name].filter(Boolean).join(' ') || a.label
+const animalTitle = (a: Pick<AnimalRef, 'ear_tag' | 'lauf_nr' | 'name' | 'label'>) => animalText(a) || a.label
 
 /** Tier + Erfassung in einem Begriff: Treffer «Behandlung / Medikament · 101 Berta», die direkt in die Erfassung mit
  * vorgewähltem Tier führen. Nur die besten `maxAnimals` Tiere (von höchstens `maxTried` geprüften). */
@@ -288,7 +291,7 @@ export async function animalCaptureHits(q: string, sources: AnimalCaptureSource[
         key: `c:${c.src.moduleKey}:${c.a.id}:${l.to}:${l.label}`,
         group: 'erfassen',
         title: `${l.label} · ${t}`,
-        subtitle: ['Erfassen für dieses Tier', c.a.label, several ? c.src.title : null].filter(Boolean).join(' · '),
+        subtitle: ['Erfassen für dieses Tier', several ? c.src.title : null].filter(Boolean).join(' · '),
         icon: l.icon,
         to: l.to,
         // zuoberst in «Erfassen», Reihenfolge der Tiere beibehalten

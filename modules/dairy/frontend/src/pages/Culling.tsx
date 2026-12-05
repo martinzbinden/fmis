@@ -18,7 +18,9 @@ import { daysBetween, fmtDate, todayIso } from '../lib/format'
 import { RESULT_LABEL, type PregnancyStatus } from '../lib/pregnancy'
 import { speciesOf, speciesTerms } from '../lib/species'
 import { ReasonChips } from './AnimalDetail'
-import { animalLabel } from '@fmis/core/earTag'
+import { animalText } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import NumberInput from '@fmis/core/NumberInput'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
 import { loadMilkFeedData, milkFeed, milkFeedInputFor, milkFeedPoints, useMilkFeedSettings, type MilkFeed, type MilkFeedSettings } from '../lib/milkFeed'
@@ -58,6 +60,7 @@ interface Row {
   label: string
   laufNr: string | null
   earTag: string
+  name: string | null
   lactation: number | null
   reasons: CullingReason[]
   score: number
@@ -157,9 +160,10 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
         const reasons = cullingReasons(cullingInput(c, species), thresholds)
         return {
           id: c.animal.id,
-          label: animalLabel(c.animal),
+          label: animalText(c.animal),
           laufNr: c.animal.lauf_nr,
           earTag: c.animal.ear_tag,
+          name: c.animal.name,
           lactation: c.lactationNumber,
           reasons,
           score: reasonScore(reasons),
@@ -315,7 +319,7 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
       {loading && !data && <p className="text-center text-gray-500">Lädt…</p>}
 
       {view === 'vorschlag' && data && marks && (
-        <CullingPlanView rows={rows} marks={marks} n={planN} onN={setPlanN} valueThreshold={valueThreshold} onValueThreshold={setValueThreshold} species={species} milkFeedSettings={milkFeedSettings} />
+        <CullingPlanView rows={rows} marks={marks} n={planN} onN={setPlanN} valueThreshold={valueThreshold} onValueThreshold={setValueThreshold} species={species} milkFeedSettings={milkFeedSettings} moduleKey={moduleKey} />
       )}
 
       {view === 'alle' && data && (
@@ -330,10 +334,9 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
         {visible.map((r) => (
           <li key={r.id} id={`tier-${r.id}`} className={`scroll-mt-20 rounded-lg bg-white p-3 shadow-sm ${r.id === jumpTo ? 'ring-2 ring-brand-700' : ''}`}>
             <div className="flex items-start justify-between gap-2">
-              <Link to={`../tiere/${r.id}`} relative="path" className="-my-2 inline-flex min-h-10 items-center font-semibold text-gray-800">
-                {r.laufNr && <span className="mr-2 rounded bg-gray-100 px-1.5 py-0.5 text-sm font-bold">{r.laufNr}</span>}
-                {r.label}
-              </Link>
+              <div className="-my-2 flex min-h-10 min-w-0 items-center font-semibold text-gray-800">
+                <AnimalTag animal={{ lauf_nr: r.laufNr, ear_tag: r.earTag, name: r.name }} to={tierInfoPath(moduleKey, r.id)} />
+              </div>
               {r.score > 0 && (
                 <span className="shrink-0 rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">{r.score}</span>
               )}
@@ -415,7 +418,9 @@ function CullingPlanView({
   onValueThreshold,
   species,
   milkFeedSettings,
+  moduleKey,
 }: {
+  moduleKey: string
   milkFeedSettings: MilkFeedSettings
   rows: Row[]
   marks: Map<string, Mark>
@@ -486,10 +491,9 @@ function CullingPlanView({
               <div className="flex items-stretch gap-2 p-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Link to={`../tiere/${r.id}`} relative="path" className="-my-2 inline-flex min-h-10 items-center font-semibold text-gray-800">
-                      {r.laufNr && <span className="mr-2 rounded bg-gray-100 px-1.5 py-0.5 text-sm font-bold">{r.laufNr}</span>}
-                      {r.label}
-                    </Link>
+                    <div className="-my-2 flex min-h-10 min-w-0 items-center font-semibold text-gray-800">
+                      <AnimalTag animal={{ lauf_nr: r.laufNr, ear_tag: r.earTag, name: r.name }} to={tierInfoPath(moduleKey, r.id)} />
+                    </div>
                     <span aria-label={r.sex === 'm' ? 'männlich' : 'weiblich'} title={r.sex === 'm' ? 'männlich' : 'weiblich'} className="text-base font-bold text-gray-600">
                       {r.sex === 'm' ? '♂' : '♀'}
                     </span>

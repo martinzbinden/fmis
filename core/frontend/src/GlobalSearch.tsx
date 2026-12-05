@@ -23,6 +23,7 @@ import {
   type SearchScope,
 } from './search'
 import AppIcon from './AppIcon'
+import AnimalTag from './AnimalTag'
 import SearchOverlay from './SearchOverlay'
 import { useSearchOverlay } from './searchFocus'
 import {
@@ -392,7 +393,7 @@ function HitList({
               >
                 <AppIcon icon={h.icon ?? 'mehr'} size={36} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-base font-semibold text-gray-900">{h.title}</span>
+                  <span className="block truncate text-base font-semibold text-gray-900">{h.animal ? <AnimalTag animal={h.animal} /> : h.title}</span>
                   {h.subtitle && !hideSubtitle && <span className="block truncate text-sm text-gray-600">{h.subtitle}</span>}
                 </span>
               </Link>

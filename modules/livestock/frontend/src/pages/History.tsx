@@ -9,6 +9,7 @@ import { useServerHistory } from '@fmis/core/historyApi'
 import { fmtDateTime } from '../lib/format'
 import type { DataHistory, HistoryAction } from '../types'
 import { shortEarTag } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
 import { filterFocus } from '@fmis/core/searchFocus'
 
 const TABLE_LABEL: Record<string, string> = {
@@ -38,7 +39,7 @@ const ACTION_COLOR: Record<HistoryAction, string> = {
 }
 
 /** Extrahiert eine sprechende Kurzbeschreibung + optionalen Detail-Link aus dem Snapshot. */
-function describeEntry(entry: DataHistory): { label: string; link: string | null } {
+function describeEntry(entry: DataHistory): { label: string; link: string | null; tvd?: string } {
   let snap: Record<string, unknown> = {}
   try {
     snap = JSON.parse(entry.snapshot)
@@ -50,7 +51,7 @@ function describeEntry(entry: DataHistory): { label: string; link: string | null
 
   switch (entry.table_name) {
     case 'animals':
-      return { label: snap.ear_tag ? shortEarTag(String(snap.ear_tag)) : entry.row_id, link: `/livestock/tiere/${entry.row_id}` }
+      return { label: snap.ear_tag ? shortEarTag(String(snap.ear_tag)) : entry.row_id, link: `/livestock/tiere/${entry.row_id}`, tvd: snap.ear_tag ? String(snap.ear_tag) : undefined }
     case 'animal_groups':
       return { label: s(snap.name) ?? entry.row_id, link: `/livestock/gruppen/${entry.row_id}` }
     case 'weighings':
@@ -156,7 +157,7 @@ export default function History() {
       )}
 
       <ul className="space-y-2">
-        {filtered.map(({ entry, label, link }) => (
+        {filtered.map(({ entry, label, link, tvd }) => (
           <li key={entry.id} className="rounded-lg bg-white p-3 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-gray-500">
@@ -169,7 +170,7 @@ export default function History() {
             <div className="mt-1 font-semibold text-gray-800">
               {link ? (
                 <Link to={link} className="text-brand-700">
-                  {label}
+                  {tvd ? <TvdNr earTag={tvd} className="underline underline-offset-2" /> : label}
                 </Link>
               ) : (
                 label

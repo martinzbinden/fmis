@@ -4,7 +4,7 @@ import PhotoStrip from '@fmis/core/PhotoStrip'
 import { useWorkPhotos } from '../lib/workPhotos'
 import { loadDamYoung, loadProvisionalYoung } from '../lib/provisional'
 import { loadPhotos, uploadPendingPhotos, type JournalPhoto } from '../lib/photos'
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { useDb } from '@fmis/core/DbContext'
@@ -32,7 +32,10 @@ import { animalKey, animalLabel, shortEarTag } from '@fmis/core/earTag'
 import { TRAIT_LABEL, TRAIT_ORDER } from '../lib/breedingTraits'
 import { fmtInbreeding, inbreedingClass } from '../lib/inbreeding'
 import CarcassSection from '../components/CarcassSection'
-import PedigreeTree, { loadPedigreeData, pedigreeLink } from '../components/PedigreeTree'
+import PedigreeTree, { DescendantList, loadPedigreeData, PedigreeName, pedigreeLink } from '../components/PedigreeTree'
+import AnimalTag from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
+import { descendantsOf, type RelBirth } from '../lib/relatives'
 import CertificateDetailsView from '../components/CertificateDetails'
 import { hasCertificateDetails, loadCertificateDetails } from '../lib/certificateData'
 import { loadSireOptions, sireLabel } from '../lib/sires'
@@ -69,6 +72,8 @@ async function loadDetail(pg: PGlite, id: string, species: 'cattle' | 'sheep') {
   return {
     claws: claws.filter((e) => e.animal_id === id),
     ctx,
+    // Geburten aller Mütter: Nachkommen eines Vatertiers
+    births: [...herd.values()].flatMap((c) => c.births.map((b): RelBirth => ({ ...b, dam_id: c.animal.id }))),
     ...pedigreeData,
     sires,
     certificate,
@@ -230,7 +235,7 @@ export default function AnimalDetail({ moduleKey }: { moduleKey: string }) {
       </div>
     )
 
-  const { ctx, inbreeding, sires, pedigreeByKey, herdIdByKey, lactations, tests, journal, certificate, claws } = data
+  const { ctx, inbreeding, sires, pedigreeByKey, herdIdByKey, herdByKey, lactations, tests, journal, certificate, claws } = data
   const a = ctx.animal
   const f = ctx.fertility
   const p = ctx.performance
@@ -253,17 +258,25 @@ export default function AnimalDetail({ moduleKey }: { moduleKey: string }) {
   const checks = records?.checks ?? []
   const weights = records?.weights ?? []
   const weanings = records?.weanings ?? []
+  // Vatertier (oder Tier ohne eigene Geburten): Nachkommen im Abschnitt Abstammung; Mütter sehen sie bei den Geburten
+  const descendants = ctx.births.length === 0 ? descendantsOf({ animalId: a.id, key: offspringKey, births: data.births, pedigree: pedigreeByKey.values(), herdByKey }) : []
+  // Tier aus dem Stammbaum bzw. einer Geburt mit Laufnummer und TVD-Nummer; im Bestand zur Tier-Info
+  const relative = (key: string, fallback: { ear_tag: string | null; name?: string | null }) => {
+    const herd = herdByKey.get(key)
+    const node = pedigreeByKey.get(key)
+    if (!herd && !node) return <AnimalTag animal={{ ear_tag: fallback.ear_tag ?? key, name: fallback.name }} />
+    return <PedigreeName node={node ?? { ear_tag: herd!.ear_tag, name: herd!.name }} herd={herd} to={pedigreeLink(moduleKey, herdIdByKey, key)} />
+  }
   const showChoice = !!origin && ctx.births.length === 0 && (!a.birth_date || daysBetween(a.birth_date, today) <= AUTO_LIST_MAX_DAYS)
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 p-4 pb-24">
       <div>
         <BackLink allLabel={`← Alle ${terms.plural}`} />
-        <h1 className="mt-1 text-xl font-bold text-gray-800">
-          {a.lauf_nr && <span className="mr-2 rounded bg-gray-100 px-1.5 py-0.5 text-lg">{a.lauf_nr}</span>}
-          {animalLabel(a)}
+        <h1 className="mt-1 flex min-w-0 flex-wrap items-baseline gap-x-2 text-xl font-bold text-gray-800">
+          <AnimalTag animal={a} />
           {nursingLambs.length > 0 && (
-            <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 align-middle text-sm font-medium text-sky-900" title="saugende Lämmer">
+            <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-sm font-medium text-sky-900" title="saugende Lämmer">
               🍼 {nursingLambs.length}
             </span>
           )}
@@ -403,8 +416,16 @@ export default function AnimalDetail({ moduleKey }: { moduleKey: string }) {
       )}
 
       <Section title="Abstammung" id="abstammung">
-        <PedigreeTree rootKey={offspringKey} pedigreeByKey={pedigreeByKey} linkFor={(k) => pedigreeLink(moduleKey, herdIdByKey, k)} />
+        <PedigreeTree rootKey={offspringKey} pedigreeByKey={pedigreeByKey} linkFor={(k) => pedigreeLink(moduleKey, herdIdByKey, k)} herdByKey={herdByKey} />
         <InbreedingNote f={inbreeding.inbreeding(offspringKey)} completeness={inbreeding.completeness(offspringKey)} />
+        {descendants.length > 0 && (
+          <div className="mt-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Nachkommen · {descendants.length}
+            </h3>
+            <DescendantList list={descendants} moduleKey={moduleKey} infoLink={(herdId) => tierInfoPath(moduleKey, herdId)} label={`Nachkommen von ${animalLabel(a)}`} />
+          </div>
+        )}
       </Section>
 
       {a.sex !== 'm' && sires.length > 0 && (
@@ -507,29 +528,20 @@ export default function AnimalDetail({ moduleKey }: { moduleKey: string }) {
                   </div>
                   <div className="text-xs text-gray-600">
                     Vater{' '}
-                    {b.sire_key ? (
-                      <Link to={pedigreeLink(moduleKey, herdIdByKey, b.sire_key)} className="link-btn text-brand-700">
-                        {b.sire_name ?? pedigreeByKey.get(b.sire_key)?.name ?? b.sire_ear_tag ?? shortEarTag(b.sire_key)}
-                      </Link>
-                    ) : (
-                      (b.sire_name ?? b.sire_ear_tag ?? 'unbekannt')
-                    )}{' '}
+                    {b.sire_key ? relative(b.sire_key, { ear_tag: b.sire_ear_tag, name: b.sire_name }) : (b.sire_name ?? (b.sire_ear_tag ? shortEarTag(b.sire_ear_tag) : 'unbekannt'))}{' '}
                     ·{' '}
                     {b.offspring.map((o, i) => {
                       const dead = o.stillborn || o.died_24h || o.died_on
-                      const text = `${o.sex === 'w' ? '♀' : o.sex === 'm' ? '♂' : '?'}${dead ? '†' : ''}${o.ear_tag ? ` ${shortEarTag(o.ear_tag)}` : dead ? '' : ' 🏷️ offen'}`
+                      const sign = `${o.sex === 'w' ? '♀' : o.sex === 'm' ? '♂' : '?'}${dead ? '†' : ''}`
                       const key = o.ear_tag ? animalKey(o.ear_tag) : null
                       return (
-                        <span key={o.id}>
+                        <Fragment key={o.id}>
                           {i > 0 && ', '}
-                          {key ? (
-                            <Link to={pedigreeLink(moduleKey, herdIdByKey, key)} className="link-btn text-brand-700">
-                              {text}
-                            </Link>
-                          ) : (
-                            text
-                          )}
-                        </span>
+                          <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
+                            <span className="shrink-0">{sign}</span>
+                            {key ? relative(key, { ear_tag: o.ear_tag }) : dead ? '' : '🏷️ offen'}
+                          </span>
+                        </Fragment>
                       )
                     })}
                   </div>
@@ -559,9 +571,7 @@ export default function AnimalDetail({ moduleKey }: { moduleKey: string }) {
                 <span className="flex items-center gap-1 text-right text-xs text-gray-600">
                   {m.kind === 'kb' ? 'KB' : m.kind === 'natursprung' ? 'Natursprung' : ''} ·{' '}
                   {m.sire_key ? (
-                    <Link to={pedigreeLink(moduleKey, herdIdByKey, m.sire_key)} className="link-btn text-brand-700">
-                      {m.sire_name ?? m.sire_ear_tag ?? shortEarTag(m.sire_key)}
-                    </Link>
+                    relative(m.sire_key, { ear_tag: m.sire_ear_tag, name: m.sire_name })
                   ) : (
                     (m.sire_name ?? m.sire_ear_tag ?? '?')
                   )}

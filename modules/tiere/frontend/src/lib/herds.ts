@@ -9,6 +9,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import type { AnimalRef } from '@fmis/core/animals'
 import { animalProvider, type HerdLocator } from '@fmis/core/animals'
+import { animalText } from '@fmis/core/earTag'
 import { getSyncedDb } from '../db/access'
 import { getSyncedDb as getWiesenjournalDb } from '@fmis/wiesenjournal/db/access'
 import type { BatchWriter } from '@fmis/core/writer'
@@ -204,7 +205,7 @@ async function moveIn(w: W, data: HerdData, input: MoveInput): Promise<void> {
       group_id: toGroup.id,
       module_key: a.moduleKey,
       animal_id: a.id,
-      label: a.name ? `${a.label} ${a.name}` : a.label,
+      label: animalText(a),
       category: input.categories?.[a.id] ?? defaultCategory({ ...a, dry: a.dry || input.dryOff }, toGroup.milking, date),
       from_date: date,
       to_date: null,
@@ -368,7 +369,7 @@ async function identifyIn(
       group_id: group.id,
       module_key: a.moduleKey,
       animal_id: a.id,
-      label: a.name ? `${a.label} ${a.name}` : a.label,
+      label: animalText(a),
       category,
       from_date: date,
       to_date: null,

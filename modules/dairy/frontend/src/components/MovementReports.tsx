@@ -4,17 +4,18 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useDb } from '@fmis/core/DbContext'
-import { shortEarTag } from '@fmis/core/earTag'
+import AnimalTag from '@fmis/core/AnimalTag'
 import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
 import { useQuery } from '../hooks/useQuery'
 import { softDeleteRow } from '../db/write'
 import { countOlderReported, fmtDay, loadMovementDocs, PURPOSES, setMovementReported, tagList, type MovementDoc } from '../lib/begleitdokument'
 import { localTodayIso } from '../lib/format'
+import { tierInfoPath } from '../lib/animalLinks'
 
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 
-export default function MovementReports() {
+export default function MovementReports({ moduleKey }: { moduleKey: string }) {
   const db = useDb()
   const today = localTodayIso()
   // offene immer, gemeldete noch 30 Tage (zum Zurücknehmen), ältere auf Wunsch
@@ -22,6 +23,8 @@ export default function MovementReports() {
   const since = showOld ? '1900-01-01' : addDays(today, -30)
   const { data } = useQuery(async (pg) => ({ docs: await loadMovementDocs(pg, since), older: await countOlderReported(pg, since) }), [since])
   const docs = data?.docs ?? []
+  // Laufnummer und Name aus dem Bestand (das Dokument merkt sich nur ID und Ohrmarke)
+  const { data: known } = useQuery(async (pg) => new Map((await pg.query<{ id: string; lauf_nr: string | null; name: string | null }>('select id, lauf_nr, name from animals')).rows.map((a) => [a.id, a])), [])
   const older = data?.older ?? 0
   const open = docs.filter((d) => !d.tvd_reported_on)
   // ✎ je Dokument: «PDF erneut» und «Löschen»
@@ -109,7 +112,12 @@ export default function MovementReports() {
                 </div>
               )}
               {d.destination && <p className="text-xs text-gray-600">→ {d.destination}</p>}
-              <p className="text-xs text-gray-700">{d.animals.map((a) => shortEarTag(a.ear_tag)).join(', ')}</p>
+              <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-gray-700">
+                {d.animals.map((a) => {
+                  const k = known?.get(a.id)
+                  return <AnimalTag key={a.id} animal={{ ear_tag: a.ear_tag, lauf_nr: k?.lauf_nr, name: k?.name }} to={k ? tierInfoPath(moduleKey, a.id) : undefined} />
+                })}
+              </p>
               {!d.tvd_reported_on && (
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => copy(d)} className="min-h-11 rounded-lg border-2 border-brand-700 px-3 font-medium text-brand-800">

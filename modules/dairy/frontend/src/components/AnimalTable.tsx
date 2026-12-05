@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { fmtDate } from '../lib/format'
 import type { Animal } from '../types'
 import { shortEarTag } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
+import { tierInfoPath } from '../lib/animalLinks'
 import { fmtInbreeding } from '../lib/inbreeding'
 
 export interface AnimalRow extends Animal {
@@ -65,7 +67,7 @@ export function matchesFilter(row: AnimalRow, filter: string): boolean {
   return words.every((w) => haystack.includes(w))
 }
 
-export default function AnimalTable({ animals, storageKey }: { animals: AnimalRow[]; storageKey: string }) {
+export default function AnimalTable({ animals, storageKey, moduleKey }: { animals: AnimalRow[]; storageKey: string; moduleKey: string }) {
   const [columns, setColumns] = useState<(keyof AnimalRow)[]>(() => loadColumns(storageKey))
   const [sortKey, setSortKey] = useState<keyof AnimalRow>('name')
   const [sortDesc, setSortDesc] = useState(false)
@@ -160,7 +162,11 @@ export default function AnimalTable({ animals, storageKey }: { animals: AnimalRo
                       >
                         {a.status}
                       </span>
-                    ) : c.key === 'name' || c.key === 'ear_tag' || c.key === 'lauf_nr' ? (
+                    ) : c.key === 'ear_tag' ? (
+                      <span className="-my-1 flex min-h-12 items-center">
+                        {a.ear_tag ? <TvdNr earTag={a.ear_tag} to={tierInfoPath(moduleKey, a.id)} /> : '–'}
+                      </span>
+                    ) : c.key === 'name' || c.key === 'lauf_nr' ? (
                       <Link to={a.id} className="-my-1 flex min-h-12 items-center hover:text-brand-700 hover:underline">
                         {cellText(c, a) || '–'}
                       </Link>

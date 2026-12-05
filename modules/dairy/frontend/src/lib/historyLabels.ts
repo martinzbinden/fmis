@@ -3,7 +3,8 @@
 // und die Liste «Rückgängig (diese Sitzung)» (lib/undoDescriber.ts).
 
 import type { PGlite } from '@electric-sql/pglite'
-import { animalLabel, shortEarTag } from '@fmis/core/earTag'
+import { animalText, shortEarTag } from '@fmis/core/earTag'
+import { tierInfoPath } from './animalLinks'
 import { fmtDate } from './format'
 import { RESULT_LABEL } from './pregnancy'
 import type { DataHistory } from '../types'
@@ -31,8 +32,8 @@ export async function loadLookup(db: Pick<PGlite, 'query'>): Promise<Lookup> {
 
 export const JOURNAL_LABEL: Record<string, string> = { notiz: 'Notiz', beobachtung: 'Beobachtung', krankheit: 'Krankheit', behandlung: 'Behandlung', brunst: 'Brunst', klauen: 'Klauen', trocken: 'Trockengestellt', fuetterung: 'Fütterung' }
 
-/** Extrahiert eine sprechende Kurzbeschreibung + optionalen Detail-Link aus dem Snapshot. Tiere mit Laufnummer, sonst
- * kurzer Ohrmarke; der Name nur, wenn es einen gibt. */
+/** Extrahiert eine sprechende Kurzbeschreibung + optionalen Detail-Link aus dem Snapshot. Tiere überall gleich
+ * (animalText): Laufnummer, TVD-Nummer, Name; Link zur Tier-Info. */
 export function describeEntry(entry: DataHistory, moduleKey: string, lk?: Lookup): { label: string; link: string | null } {
   let snap: Record<string, unknown> = {}
   try {
@@ -44,26 +45,25 @@ export function describeEntry(entry: DataHistory, moduleKey: string, lk?: Lookup
   return describeRow(entry.table_name, snap, entry.row_id, moduleKey, lk)
 }
 
-/** Wie describeEntry, aber aus einer Zeile (Werte als Text, Datum JJJJ-MM-TT). `full`: Tiere mit Laufnummer UND
- * Ohrmarke (Rückgängig-Liste) — die Verlaufsseite bleibt kurz. Unbekannte Tabelle: label = rowId. */
+/** Wie describeEntry, aber aus einer Zeile (Werte als Text, Datum JJJJ-MM-TT). Unbekannte Tabelle: label = rowId.
+ * `opts.full` bleibt für Aufrufer erhalten; Tiere erscheinen jetzt immer mit Laufnummer und TVD-Nummer. */
 export function describeRow(
   table: string,
   snap: Record<string, unknown>,
   rowId: string,
   moduleKey: string,
   lk?: Lookup,
-  opts: { full?: boolean } = {},
+  _opts: { full?: boolean } = {},
 ): { label: string; link: string | null } {
   const s = (v: unknown) => (v == null ? null : String(v))
   const day = (v: unknown) => (v ? fmtDate(String(v).slice(0, 10)) : '?')
-  /** Tier aus der Liste (Laufnummer · Name), sonst kurze Ohrmarke aus dem Snapshot */
+  /** Tier aus der Liste (Laufnummer · TVD-Nummer Name), sonst kurze Ohrmarke aus dem Snapshot */
   const tier = (id: unknown, earTag?: unknown): string => {
     const a = id ? lk?.animal.get(String(id)) : undefined
-    if (a && opts.full) return [a.lauf_nr, shortEarTag(a.ear_tag), a.name].filter(Boolean).join(' ')
-    if (a) return [a.lauf_nr ?? shortEarTag(a.ear_tag), a.name].filter(Boolean).join(' ')
+    if (a) return animalText(a)
     return earTag ? shortEarTag(String(earTag)) : 'Tier ?'
   }
-  const tierLink = (id: unknown) => (id ? `/${moduleKey}/tiere/${String(id)}` : null)
+  const tierLink = (id: unknown) => (id ? tierInfoPath(moduleKey, String(id)) : null)
   const kg = (v: unknown) => (v == null || v === '' ? null : `${Number(v).toLocaleString('de-CH', { maximumFractionDigits: 2 })} kg`)
 
   switch (table) {
@@ -113,13 +113,13 @@ export function describeRow(
       return { label: `Begleitdokument ${day(snap.doc_date)}: ${s(snap.animal_count) ?? '?'} Tiere${snap.destination ? ` → ${s(snap.destination)}` : ''}${snap.tvd_reported_on ? ' · TVD gemeldet' : ''}`, link: `/${moduleKey}/tvd` }
     case 'animals':
       return {
-        label: snap.ear_tag ? [opts.full ? s(snap.lauf_nr) : null, animalLabel({ ear_tag: String(snap.ear_tag), name: s(snap.name) })].filter(Boolean).join(' ') : rowId,
-        link: `/${moduleKey}/tiere/${rowId}`,
+        label: snap.ear_tag ? animalText({ lauf_nr: s(snap.lauf_nr), ear_tag: String(snap.ear_tag), name: s(snap.name) }) : rowId,
+        link: tierInfoPath(moduleKey, rowId),
       }
     case 'milk_tests':
       return {
         label: `${s(snap.milk_kg) ?? '?'} kg am ${s(snap.test_date) ?? '?'}`,
-        link: snap.animal_id ? `/${moduleKey}/tiere/${s(snap.animal_id)}` : null,
+        link: tierLink(snap.animal_id),
       }
     default:
       return { label: rowId, link: null }

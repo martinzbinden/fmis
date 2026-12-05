@@ -10,6 +10,7 @@ import { fmtDate, fmtChf, num, todayIso } from '../lib/format'
 import { countGroupDependents, groupDeleteBlocker, isoDay, loadGroupOptions, type GroupOption } from '../lib/groups'
 import type { AnimalGroup, AnimalStatus, FeedRecord, Expense, GroupStatus } from '../types'
 import { shortEarTag } from '@fmis/core/earTag'
+import { TvdNr } from '@fmis/core/AnimalTag'
 import NumberInput from '@fmis/core/NumberInput'
 import { errorText, notifyError } from '@fmis/core/toast'
 import PenButton from '../components/PenButton'
@@ -339,7 +340,7 @@ export default function GroupDetail() {
                 <li key={m.membership_id} className="py-1 text-sm">
                   <div className="flex items-center justify-between gap-2">
                     <Link to={`/livestock/tiere/${m.animal_id}`} className="inline-flex min-h-10 items-center font-medium text-brand-700">
-                      {shortEarTag(m.ear_tag)}
+                      <TvdNr earTag={m.ear_tag} className="underline underline-offset-2" />
                     </Link>
                     <span className="flex flex-1 flex-wrap items-center justify-end gap-x-2 text-right text-gray-500">
                       {gone && (

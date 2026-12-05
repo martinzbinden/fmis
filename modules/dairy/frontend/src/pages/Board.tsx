@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStallMode } from '@fmis/core/stallMode'
+import { animalText } from '@fmis/core/earTag'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { animalProvider, refreshHerdData, type AnimalRef } from '@fmis/core/animals'
@@ -421,7 +422,10 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     enabled: true,
     scroller,
     idsFor: (id) => (selected.has(id) ? [...selected] : [id]),
-    labelFor: (ids) => (ids.length === 1 ? `${cardById.get(ids[0])?.laufNr ?? cardById.get(ids[0])?.shortTag ?? 'Tier'}` : `${ids.length} Tiere`),
+    labelFor: (ids) => {
+      const c = ids.length === 1 ? cardById.get(ids[0]) : undefined
+      return ids.length === 1 ? (c ? animalText({ lauf_nr: c.laufNr, ear_tag: c.earTag }) : 'Tier') : `${ids.length} Tiere`
+    },
     onDrop: (ids, key) => {
       const col = columns.find((c) => c.key === key)
       if (!col) return
@@ -526,7 +530,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
             aria-expanded={!isCollapsed}
             aria-label={`Spalte «${col.title}» ${isCollapsed ? 'ausklappen' : 'einklappen'}`}
             title={isCollapsed ? 'Ausklappen' : 'Einklappen (mehrere eingeklappte Spalten stehen gestapelt)'}
-            className="grid h-9 w-8 shrink-0 place-items-center rounded text-base text-gray-600 active:bg-gray-200"
+            className="-my-1 grid h-11 w-11 shrink-0 place-items-center rounded text-base text-gray-600 active:bg-gray-200 sm:my-0 sm:h-9 sm:w-8"
           >
             {isCollapsed ? '▸' : '▾'}
           </button>
@@ -928,7 +932,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
           moduleKey={moduleKey}
           animalId={choiceFor.id}
           earTag={choiceFor.earTag}
-          title={choiceFor.laufNr ? `${choiceFor.laufNr} · ${choiceFor.shortTag}` : choiceFor.shortTag}
+          title={animalText({ lauf_nr: choiceFor.laufNr, ear_tag: choiceFor.earTag, name: choiceFor.name })}
           onClose={() => setChoiceFor(null)}
         />
       )}
@@ -1500,7 +1504,10 @@ function ConfirmDraft({
   const lines = useMemo(() => summarizeDraft(draft, current, groupName), [draft, current, groupName])
   const total = draftSize(draft)
   const milking = (id: string | null) => !!herd.groups.find((g) => g.id === id)?.milking
-  const short = (id: string) => cardById.get(id)?.laufNr ?? cardById.get(id)?.shortTag ?? id.slice(0, 6)
+  const short = (id: string) => {
+    const c = cardById.get(id)
+    return c ? animalText({ lauf_nr: c.laufNr, ear_tag: c.earTag }) : id.slice(0, 6)
+  }
   // saugende Lämmer als solche zeigen: «4501 (Lamm bei 123)»
   const damOf = useMemo(() => {
     const m = new Map<string, string>()
