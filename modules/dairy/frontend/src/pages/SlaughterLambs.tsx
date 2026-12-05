@@ -11,6 +11,7 @@ import { fmtDate, todayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import { loadSettings } from './LambSelection'
 import { useProviandePrices } from '../lib/proviandePrices'
+import PageTitle from '@fmis/core/PageTitle'
 
 const settingsKey = (moduleKey: string) => `${moduleKey}_slaughter_lambs`
 
@@ -97,7 +98,7 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Lämmer zum Schlachttermin</h1>
+        <PageTitle icon="ausmerzen">Lämmer zum Schlachttermin</PageTitle>
         <div className="flex gap-2 print:hidden">
           <button type="button" onClick={() => setShowSettings((v) => !v)} className="link-btn rounded border border-gray-300 px-2 py-1 text-xs text-gray-600">
             ⚙️ Preise

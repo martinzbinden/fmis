@@ -28,6 +28,7 @@ import { MilkFeedChip, MilkFeedSettingsPanel } from '../components/MilkFeedChip'
 import TapInfo from '../components/TapInfo'
 import { loadCattleData, useCattlePrices } from '../lib/carcassData'
 import { cattleBoundary, loadCattleSettings, type CattleBoundary } from '../lib/carcassValue'
+import PageTitle from '@fmis/core/PageTitle'
 
 const THRESHOLD_FIELDS: { key: keyof CullingThresholds; label: string; step?: number }[] = [
   { key: 'intervalDays', label: 'Zwischengeburtszeit über (Tage)' },
@@ -229,7 +230,7 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Ausmerzliste</h1>
+        <PageTitle icon="ausmerzen">Ausmerzliste</PageTitle>
         <div className="flex flex-wrap gap-2 print:hidden">
           <Link to="../gruppen" relative="path" className="link-btn rounded border border-brand-700 px-2 py-1 text-xs font-medium text-brand-700">
             📊 Gruppen vergleichen

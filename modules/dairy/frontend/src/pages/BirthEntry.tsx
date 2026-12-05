@@ -28,6 +28,7 @@ import { fmtDate, isoDate, localTodayIso, num } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import type { Animal } from '../types'
 import { errorText } from '@fmis/core/toast'
+import PageTitle from '@fmis/core/PageTitle'
 
 const RECENT_LIST = 15
 
@@ -205,7 +206,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
 
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">{word.event} erfassen</h1>
+      <PageTitle icon="geburt">{word.event} erfassen</PageTitle>
 
       {(data?.pendingCount ?? 0) > 0 && (
         <Link to="../ohrmarken" relative="path" className="flex min-h-11 items-center justify-between gap-2 rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900">

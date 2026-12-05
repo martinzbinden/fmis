@@ -14,6 +14,7 @@ import type { AnimalStatus } from '../types'
 import { shortEarTag } from '@fmis/core/earTag'
 import { localTodayIso } from '@fmis/core/dates'
 import { errorText } from '@fmis/core/toast'
+import PageTitle from '@fmis/core/PageTitle'
 
 interface Row {
   id: string
@@ -222,7 +223,7 @@ export default function Animals() {
   return (
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-3 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-gray-800">Tiere ({animals.length})</h1>
+        <PageTitle icon="schaf">Tiere ({animals.length})</PageTitle>
         <div className="flex gap-2">
         <button
           type="button"

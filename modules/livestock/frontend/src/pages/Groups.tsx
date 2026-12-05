@@ -3,6 +3,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { useQuery } from '../hooks/useQuery'
 import { fmtDate } from '../lib/format'
 import type { GroupStatus } from '../types'
+import PageTitle from '@fmis/core/PageTitle'
 
 interface Row {
   id: string
@@ -44,7 +45,7 @@ export default function Groups() {
 
   return (
     <div className="mx-auto max-w-2xl p-4">
-      <h1 className="mb-3 text-xl font-bold text-gray-800">Gruppen ({groups.length})</h1>
+      <PageTitle icon="gruppen" className="mb-3">Gruppen ({groups.length})</PageTitle>
       {groups.length === 0 ? (
         <p className="text-gray-500">Noch keine Gruppen angelegt.</p>
       ) : (

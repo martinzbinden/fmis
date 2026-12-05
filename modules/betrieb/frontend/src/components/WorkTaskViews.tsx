@@ -26,6 +26,7 @@ import {
   type TaskArea,
   type WorkTask,
 } from '../lib/workTasks'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 const field = 'min-h-11 rounded-lg border border-gray-300 px-2 py-1.5 text-base'
 
@@ -288,7 +289,7 @@ export function CompleteTaskDialog({ task, onClose, onDone }: { task: WorkTask; 
                   )}
                 </p>
                 <div className="flex gap-2">
-                  <input className={`${field} min-w-0 flex-1`} value={custQ} onChange={(e) => setCustQ(e.target.value)} placeholder="Shop-Kunde suchen (optional)" />
+                  <input onFocus={filterFocus} className={`${field} min-w-0 flex-1`} value={custQ} onChange={(e) => setCustQ(e.target.value)} placeholder="Shop-Kunde suchen (optional)" />
                   <button
                     type="button"
                     className="min-h-11 rounded-lg border border-gray-300 bg-white px-3"

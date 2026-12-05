@@ -43,6 +43,7 @@ import PresetHint from '../components/PresetHint'
 import ResumeGate, { RESUME_HOLD_MS } from '../components/ResumeGate'
 import { undoAction } from '@fmis/core/undo'
 import type { Animal } from '../types'
+import PageTitle from '@fmis/core/PageTitle'
 
 async function loadData(pg: PGlite) {
   const [animals, exams] = await Promise.all([
@@ -325,9 +326,9 @@ export default function ClawEntry({ moduleKey }: { moduleKey: string }) {
         <button type="button" onClick={() => setViewing(null)} className="link-btn text-sm text-brand-700">
           ‹ Alle Durchgänge
         </button>
-        <h1 className="text-xl font-bold text-gray-900">
+        <PageTitle icon="klauen">
           Klauen {fmtDate(viewed.date)} · {viewed.single ? 'Einzeltiere' : (viewed.examiner ?? 'ohne Angabe')}
-        </h1>
+        </PageTitle>
         <p className="text-sm text-gray-700">
           {viewed.n} Tiere, {viewed.affected} mit Befund (zuerst)
         </p>
@@ -377,7 +378,7 @@ export default function ClawEntry({ moduleKey }: { moduleKey: string }) {
     const withLesions = active.filter((s) => s && s.lesionCodes.length > 0).length
     return (
       <div className="mx-auto max-w-lg space-y-3 p-3 pb-24">
-        <h1 className="text-xl font-bold text-gray-900">Klauen</h1>
+        <PageTitle icon="klauen">Klauen</PageTitle>
         {picked && byId.get(picked) && <PresetHint animal={byId.get(picked)!} next={sheep ? undefined : '«Einzeltier» oder Durchgang starten'} />}
         <section className="space-y-3 rounded-2xl border-2 border-brand-700 bg-white p-3 shadow-lg">
           <h2 className="text-lg font-bold text-gray-900">{sheep ? 'Neuer Durchgang' : 'Klauen beurteilen'}</h2>
@@ -523,7 +524,7 @@ export default function ClawEntry({ moduleKey }: { moduleKey: string }) {
   const pendingCode = addCode ? codes.find((c) => c.code === addCode) : undefined
   return (
     <div className="mx-auto max-w-lg space-y-3 p-3 pb-24">
-      <h1 className="text-xl font-bold text-gray-900">Klauen</h1>
+      <PageTitle icon="klauen">Klauen</PageTitle>
       <section className="overflow-hidden rounded-2xl border-2 border-brand-700 bg-white shadow-lg">
         <div className="flex items-center gap-2 bg-brand-700 px-3 py-2 text-white">
           <div className="min-w-0 flex-1">

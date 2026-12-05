@@ -9,6 +9,7 @@ import { applyTemplates, loadMaintenanceData } from '../lib/maintenanceData'
 import { costsByYear, loadDeletedMachines } from '../lib/machineJournal'
 import type { PGlite } from '@electric-sql/pglite'
 import type { MachineCategory } from '../types'
+import PageTitle from '@fmis/core/PageTitle'
 
 const CATEGORIES: MachineCategory[] = ['zugfahrzeug', 'anbaugeraet', 'anhaenger', 'auto', 'uebrige']
 const STORAGE_KEY = 'wiesenjournal_wartung_view'
@@ -102,7 +103,7 @@ export default function Maintenance() {
         <Link to="../maschinen" className="link-btn text-sm text-brand-700">
           ← Maschinen
         </Link>
-        <h1 className="text-xl font-bold text-gray-800">Wartungsjournal</h1>
+        <PageTitle icon="wartung">Wartungsjournal</PageTitle>
       </div>
 
       <div className="flex flex-wrap gap-1.5">

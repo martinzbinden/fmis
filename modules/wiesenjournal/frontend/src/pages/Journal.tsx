@@ -10,6 +10,7 @@ import DayEntryEditor from '../components/DayEntryEditor'
 import type { JournalRow } from '../lib/journal'
 import { useSeasonYear } from '../hooks/useSeasonYear'
 import SeasonYearSelect from '../components/SeasonYearSelect'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 
 const KIND_LABEL: Record<JournalRow['kind'], string> = { nutzung: 'Nutzung', duengung: 'Düngung' }
@@ -101,6 +102,7 @@ export default function Journal() {
         </select>
         <input
           type="text"
+          onFocus={filterFocus}
           placeholder="Parzelle suchen…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}

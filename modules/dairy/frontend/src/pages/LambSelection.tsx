@@ -18,6 +18,7 @@ import NumberInput from '@fmis/core/NumberInput'
 import { useMilkFeedSettings } from '../lib/milkFeed'
 import { DEFAULT_LAMB_VALUE, LAMB_VALUE_FIELDS, lambValue, lambValueTip, loadLambValueSettings, saveLambValueSettings, type LambValue, type LambValueSettings } from '../lib/lambValue'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
+import PageTitle from '@fmis/core/PageTitle'
 
 function settingsKey(moduleKey: string) {
   return `${moduleKey}_lamb_selection`
@@ -172,7 +173,7 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4 pb-24">
       <div className="flex items-baseline justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Selektion {sheep ? 'Lämmer' : 'Kälber'}</h1>
+        <PageTitle icon="selektion">Selektion {sheep ? 'Lämmer' : 'Kälber'}</PageTitle>
         <div className="flex gap-2 print:hidden">
           <button type="button" onClick={exportCsv} className="link-btn rounded border border-gray-300 px-2 py-1 text-xs text-gray-600">
             CSV

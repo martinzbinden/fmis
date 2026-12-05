@@ -10,6 +10,7 @@ import type { MedicationReference } from '../types'
 import { shortEarTag } from '@fmis/core/earTag'
 import NumberInput from '@fmis/core/NumberInput'
 import { groupOptionLabel, loadGroupOptions } from '../lib/groups'
+import PageTitle from '@fmis/core/PageTitle'
 
 interface AnimalOption {
   id: string
@@ -150,7 +151,7 @@ export default function MedicationEntry() {
 
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">Medikamente erfassen</h1>
+      <PageTitle icon="behandlung">Medikamente erfassen</PageTitle>
 
       <label className="flex items-center gap-3 rounded-lg bg-white p-4 shadow-sm">
         <input

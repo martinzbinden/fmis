@@ -30,6 +30,7 @@ import { openPanel } from '@fmis/core/headerPanel'
 import { errorText, notify, notifyError, notifySuccess } from '@fmis/core/toast'
 import { animalProvider, refreshHerdData } from '@fmis/core/animals'
 import { loadHerdData, memberAt, moveAnimals, type HerdData } from '@fmis/tiere/lib/herds'
+import PageTitle from '@fmis/core/PageTitle'
 
 /** Manuell dürfen ausnahmsweise so viele Tiere über die Plätze der Bank hinaus aufgenommen werden. */
 const MANUAL_EXTRA = 2
@@ -574,7 +575,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-3 pb-6">
       <div className="flex snap-start flex-wrap items-center gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Milchwägung</h1>
+        <PageTitle icon="waage">Milchwägung</PageTitle>
         <button type="button" onClick={() => setShowGuide(true)} aria-label="Anleitung" title="Anleitung Schritt für Schritt" className="grid h-11 w-11 place-items-center rounded-full border-2 border-gray-300 bg-white text-lg font-bold text-brand-700">
           ⓘ
         </button>

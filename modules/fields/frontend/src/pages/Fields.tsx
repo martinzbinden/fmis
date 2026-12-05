@@ -27,6 +27,7 @@ import { colorForKultur } from '../lib/kulturColor'
 import type { Farm, FieldDeclaration, PlanLayer, PlanParcel } from '../types'
 import NumberInput from '@fmis/core/NumberInput'
 import { errorText } from '@fmis/core/toast'
+import PageTitle from '@fmis/core/PageTitle'
 
 async function loadFarms(pg: PGlite): Promise<Farm[]> {
   const { rows } = await pg.query<Farm>('select * from farms where deleted_at is null order by name')
@@ -222,7 +223,7 @@ export default function Fields() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">Karte</h1>
+      <PageTitle icon="karte">Karte</PageTitle>
 
       {canWrite && (
       <div className="flex gap-2">

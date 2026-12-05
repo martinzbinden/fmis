@@ -20,6 +20,7 @@ import { speciesOf, speciesTerms } from '../lib/species'
 import type { Animal } from '../types'
 import { useOnUndo } from '@fmis/core/undo'
 import { errorText } from '@fmis/core/toast'
+import PageTitle from '@fmis/core/PageTitle'
 
 const RECENT_LIST = 15
 
@@ -193,7 +194,7 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
 
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">{species === 'sheep' ? 'Belegung' : 'Besamung / Belegung'} erfassen</h1>
+      <PageTitle icon="belegung">{species === 'sheep' ? 'Belegung' : 'Besamung / Belegung'} erfassen</PageTitle>
       {saved != null && <div className="rounded-lg bg-green-50 p-3 text-sm text-green-900">Für {saved} {saved === 1 ? terms.singular : terms.plural} gespeichert.</div>}
 
       <div className="space-y-3 rounded-lg bg-white p-4 shadow-sm">

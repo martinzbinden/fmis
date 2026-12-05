@@ -12,6 +12,7 @@ import { loadToday, type TodayAnimal } from '../lib/today'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import { useHandoverOpen } from '../components/HandoverPanel'
+import PageTitle from '@fmis/core/PageTitle'
 
 const who = (a: TodayAnimal) => `${a.lauf_nr ? `${a.lauf_nr} · ` : ''}${shortEarTag(a.ear_tag)}${a.name ? ` ${a.name}` : ''}`
 
@@ -108,7 +109,7 @@ export default function Today({ moduleKey }: { moduleKey: string }) {
 
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">Heute, {fmtDate(today)}</h1>
+      <PageTitle icon="home">Heute, {fmtDate(today)}</PageTitle>
 
       <div className="grid grid-cols-2 gap-3">
         <Link to="mehr" className="flex min-h-20 flex-col items-center justify-center rounded-xl bg-brand-700 p-3 text-white shadow-sm active:bg-brand-800">

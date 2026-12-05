@@ -17,6 +17,7 @@ import {
   type DocInput,
   type TierDocument,
 } from '../lib/documents'
+import PageTitle from '@fmis/core/PageTitle'
 
 const field = 'min-h-11 w-full rounded-lg border-2 border-gray-400 px-3 text-base focus:border-brand-700 focus:outline-none'
 const EMPTY: DocInput = { title: '', source: '', topic: 'allgemein', url: '', kind: 'merkblatt', form_key: null, edition: '' }
@@ -312,7 +313,7 @@ export default function Documents() {
       onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
       onDrop={(e) => canWrite && onDrop(e)}
     >
-      <h1 className="text-xl font-bold text-gray-900">Merkblätter</h1>
+      <PageTitle icon="beleg">Merkblätter</PageTitle>
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {!docs && !error && <p className="text-center text-sm text-gray-500">Lädt…</p>}
 

@@ -29,6 +29,7 @@ import {
   type StillActive,
   type SlaughterRecord,
 } from '../lib/slaughterRecords'
+import PageTitle from '@fmis/core/PageTitle'
 
 const fr = (v: number) => v.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
@@ -77,7 +78,7 @@ export default function Slaughterings() {
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Schlachtungen</h1>
+        <PageTitle icon="beleg">Schlachtungen</PageTitle>
         <div className="flex flex-wrap gap-2">
           <Link to="/livestock/mastauswertung" className="inline-flex min-h-10 items-center rounded-lg border border-gray-300 bg-white px-3 text-sm text-brand-700">
             Mastauswertung

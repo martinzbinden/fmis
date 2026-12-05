@@ -31,6 +31,7 @@ import type { AnimalCategory, DailyFarmLog, FertilizationEntry, Parcel, UsageEnt
 import { isoDate, num, todayIso } from '../lib/format'
 import { useSeasonYear } from '../hooks/useSeasonYear'
 import SeasonYearSelect from '../components/SeasonYearSelect'
+import PageTitle from '@fmis/core/PageTitle'
 
 
 // ganzes Jahr: Weidegänge und Gülle gibt es auch im Winter
@@ -201,7 +202,7 @@ export default function JournalGridPage() {
     <div className="space-y-4 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-bold text-gray-800">Journal-Raster {seasonYear}</h1>
+          <PageTitle icon="raster">Journal-Raster {seasonYear}</PageTitle>
           <ParcelFilterBar parcels={allParcels} search={search} onSearchChange={setSearch} chips={filterChips} onChipsChange={setFilterChips} />
         </div>
         <div className="flex flex-wrap items-center gap-2">

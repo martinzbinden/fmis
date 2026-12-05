@@ -25,6 +25,7 @@ import PersonPicker from '../components/PersonPicker'
 import PresetHint from '../components/PresetHint'
 import ResumeGate, { RESUME_HOLD_MS } from '../components/ResumeGate'
 import type { Animal, DurationUnit, PregnancyCheck, PregnancyMethod, PregnancyResult } from '../types'
+import PageTitle from '@fmis/core/PageTitle'
 
 async function loadData(pg: PGlite) {
   const [animals, checks, events] = await Promise.all([
@@ -509,7 +510,7 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
   if (!round || editRound) {
     return (
       <div className="mx-auto max-w-lg space-y-3 p-3 pb-24">
-        <h1 className="text-xl font-bold text-gray-900">Trächtigkeit</h1>
+        <PageTitle icon="traechtig">Trächtigkeit</PageTitle>
         {picked && !editRound && byId.get(picked) && <PresetHint animal={byId.get(picked)!} next={cattle ? 'Methode wählen, dann «Einzelbefund»' : undefined} />}
         {cattle && !editRound && fertalysOpen ? <FertalysPaste onDone={() => setFertalysOpen(false)} /> : roundForm}
         {cattle && !editRound && !fertalysOpen && (
@@ -555,7 +556,7 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
 
   return (
     <div className="mx-auto max-w-lg space-y-3 p-3 pb-36">
-      <h1 className="text-xl font-bold text-gray-900">Trächtigkeit</h1>
+      <PageTitle icon="traechtig">Trächtigkeit</PageTitle>
 
       <section className="overflow-hidden rounded-2xl border-2 border-brand-700 bg-white shadow-lg">
         <div className="flex items-center gap-2 bg-brand-700 px-3 py-2 text-white">
@@ -815,7 +816,7 @@ function RoundView({
       <button type="button" onClick={onBack} className="link-btn text-sm text-brand-700">
         ‹ Alle Durchgänge
       </button>
-      <h1 className="text-xl font-bold text-gray-900">{roundTitle(round)}</h1>
+      <PageTitle icon="traechtig">{roundTitle(round)}</PageTitle>
       <p className="text-sm text-gray-700">
         {fmtTimeRange(round.first, round.last)} Uhr · {round.count} {round.count === 1 ? 'Tier' : 'Tiere'}
       </p>

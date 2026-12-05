@@ -28,6 +28,7 @@ import type { DutyAbsence, DutyAbsenceKind, DutyLocation, DutyPerson, DutyReques
 import Modal from '../components/Modal'
 import { errorText } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
+import PageTitle from '@fmis/core/PageTitle'
 
 type Tab = 'woche' | 'meine' | 'antraege' | 'abwesend' | 'planung' | 'einstellungen'
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
@@ -2155,7 +2156,7 @@ export default function Duty() {
   return (
     <div className={`mx-auto space-y-3 p-4 pb-24 ${shown === 'woche' ? 'max-w-6xl' : 'max-w-3xl'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Dienstplan</h1>
+        <PageTitle icon="dienste">Dienstplan</PageTitle>
         <Link to="/betrieb/uebergabe" className="inline-flex min-h-11 items-center rounded-lg border-2 border-amber-400 bg-amber-50 px-3 font-semibold text-amber-900">
           📋 Übergabe
         </Link>

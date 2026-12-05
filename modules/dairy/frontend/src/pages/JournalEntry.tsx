@@ -8,6 +8,7 @@ import { JOURNAL_CATEGORIES } from '../lib/journal'
 import type { Animal } from '../types'
 import { asPickerAnimal, isProvisional, loadProvisionalYoung, offspringIdOf } from '../lib/provisional'
 import { useOnUndo } from '@fmis/core/undo'
+import PageTitle from '@fmis/core/PageTitle'
 
 /** Beobachtung/Krankheit/Behandlung für ein oder mehrere Tiere erfassen. */
 export default function JournalEntry({ moduleKey }: { moduleKey: string }) {
@@ -38,7 +39,7 @@ export default function JournalEntry({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
       <div className="flex items-baseline justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Beobachtung / Behandlung</h1>
+        <PageTitle icon="behandlung">Beobachtung / Behandlung</PageTitle>
         <Link to="../behandlungen" relative="path" className="link-btn text-sm text-brand-700">
           Behandlungsjournal →
         </Link>

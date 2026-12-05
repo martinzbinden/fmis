@@ -13,6 +13,7 @@ import { MACHINE_EXAMPLES, MACHINE_QUERY_FIELDS, MACHINE_SORTS, machineTexts, so
 import MachineForm from '../components/MachineForm'
 import MachineImage from '../components/MachineImage'
 import type { Machine, MachineFile } from '../types'
+import PageTitle from '@fmis/core/PageTitle'
 
 const UNIT_LABEL = { m3: 'm³', t: 't', kg: 'kg' } as const
 
@@ -88,7 +89,7 @@ export default function Machines() {
           <Link to="../arbeitsplan" className="text-sm text-brand-700">
             ← Arbeitsplan
           </Link>
-          <h1 className="text-xl font-bold text-gray-800">Maschinen</h1>
+          <PageTitle icon="traktor">Maschinen</PageTitle>
           <p className="text-xs text-gray-500">
             Fassgrösse bzw. Ladevolumen (Anzahl Fässer im Arbeitsplan), Arbeitsbreite (GPS-Spur) und der Traktor, der zum Gerät
             vorgeschlagen wird.

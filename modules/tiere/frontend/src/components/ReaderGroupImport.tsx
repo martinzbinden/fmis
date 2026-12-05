@@ -10,6 +10,7 @@ import { constituteGroup, loadHerdData, type HerdData } from '../lib/herds'
 import { markPool } from '../lib/readerPools'
 import type { HerdGroup } from '../types'
 import Modal from './Modal'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 interface DeviceGroup {
   group_id: string
@@ -186,7 +187,7 @@ export default function ReaderGroupImport({ onClose, onDone }: { onClose: () => 
             {list && list.length > 0 && (
               <>
                 <div className="flex flex-wrap items-center gap-2">
-                  {list.length > 8 && <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Name suchen" aria-label="Gruppen nach Name filtern" className={`${field} flex-1`} />}
+                  {list.length > 8 && <input onFocus={filterFocus} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Name suchen" aria-label="Gruppen nach Name filtern" className={`${field} flex-1`} />}
                   <button type="button" onClick={() => setPicked((s) => new Set([...s, ...shown.map((g) => g.group_id)]))} className="min-h-11 rounded-lg border border-gray-300 px-3">
                     Alle
                   </button>

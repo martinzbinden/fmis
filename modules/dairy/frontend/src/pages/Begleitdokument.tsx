@@ -14,6 +14,7 @@ import { bdProblems, buildPdf, fmtDay, healthSummary, loadBdAnimals, loadMovemen
 import { localTodayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import type { Animal } from '../types'
+import PageTitle from '@fmis/core/PageTitle'
 
 const HOLDER_KEY = 'fmis_begleit_holder'
 const field = 'min-h-11 w-full rounded-lg border-2 border-gray-300 px-3 text-base focus:border-brand-700 focus:outline-none'
@@ -151,7 +152,7 @@ export default function Begleitdokument({ moduleKey }: { moduleKey: string }) {
 
   return (
     <div className="mx-auto max-w-lg space-y-3 p-3 pb-24">
-      <h1 className="text-xl font-bold text-gray-900">Begleitdokument</h1>
+      <PageTitle icon="beleg">Begleitdokument</PageTitle>
       <p className="text-sm text-gray-700">
         Papierformular des BLV für Klauentiere, z.B. wenn die TVD nicht geht. FMIS füllt aus, was es weiss; ausdrucken, unterschreiben, Original mit den Tieren mitgeben, Kopie 2 drei Jahre aufbewahren.
       </p>

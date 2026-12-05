@@ -10,6 +10,7 @@ import { speciesOf, speciesTerms } from '../lib/species'
 import { loadRules } from '../lib/stallRules'
 import MovementReports from '../components/MovementReports'
 import { ageDays, COLUMNS, deadlineDays, deadlineTone, lambFields, lambState, loadTvdBirths, markReported, reportable, toCsv, toTabText, type TvdBirth } from '../lib/tvdBirths'
+import PageTitle from '@fmis/core/PageTitle'
 
 function addDays(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`)
@@ -78,7 +79,7 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-4 pb-24">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">TVD-Geburtsmeldungen</h1>
+        <PageTitle icon="tvd">TVD-Geburtsmeldungen</PageTitle>
         <Link to="../geburt" relative="path" className="min-h-11 shrink-0 content-center rounded-lg border-2 border-gray-300 bg-white px-3 text-sm font-medium text-gray-800">
           + {terms.calving}
         </Link>

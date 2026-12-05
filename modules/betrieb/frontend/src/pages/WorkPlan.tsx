@@ -23,6 +23,7 @@ import { followUpOf, loadFarmJournal, loadWorkTasks, oldestFarmJournalDate, type
 import { hasOlderJournal, JOURNAL_STEP_DAYS, splitOverdue } from '../lib/workPlanView'
 import { photoIdsByRef } from '../lib/photoRefs'
 import type { Machine, Track } from '../types'
+import PageTitle from '@fmis/core/PageTitle'
 
 const UNIT: Record<string, string> = { m3: 'm³', t: 't', kg: 'kg' }
 
@@ -371,7 +372,7 @@ export default function WorkPlan() {
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-24">
       <div className="flex items-baseline justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">{view === 'journal' ? 'Betriebsjournal' : 'Arbeitsplan'}</h1>
+        <PageTitle icon="plan">{view === 'journal' ? 'Betriebsjournal' : 'Arbeitsplan'}</PageTitle>
         <span className="flex items-baseline gap-3">
           <Link to="../maschinen" className="link-btn text-sm text-brand-700">
             Maschinen

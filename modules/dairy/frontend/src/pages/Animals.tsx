@@ -17,6 +17,7 @@ import { speciesOf } from '../lib/species'
 import { localTodayIso } from '../lib/format'
 import { loadNursingDams } from '../lib/lambs'
 import { ActionChips, ActionPanel, eligibleFor, type ListAction } from '../components/ListActions'
+import PageTitle from '@fmis/core/PageTitle'
 
 async function loadAnimals(pg: PGlite): Promise<AnimalRow[]> {
   const { rows } = await pg.query<AnimalRow>(`
@@ -103,7 +104,7 @@ export default function Animals({ moduleKey }: { moduleKey: string }) {
 
   return (
     <div className={`mx-auto space-y-6 p-4 pb-24 ${view === 'list' ? 'max-w-5xl' : 'max-w-2xl'}`}>
-      <h1 className="text-xl font-bold text-gray-800">Tiere</h1>
+      <PageTitle icon="tierliste">Tiere</PageTitle>
 
       <div className="flex gap-2">
         <Link to="../tierinfo" relative="path" className="min-w-0 flex-1 rounded-lg bg-white p-3 text-sm shadow-sm active:bg-gray-50">

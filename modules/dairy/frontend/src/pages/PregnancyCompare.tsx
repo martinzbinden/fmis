@@ -7,6 +7,7 @@ import { fmtDate, isoDate, num } from '../lib/format'
 import { agreement, classifyAgreement, compareRounds, fmtDuration, fmtTimeRange, groupRounds, METHOD_LABEL, METHOD_RANK, RESULT_LABEL } from '../lib/pregnancy'
 import type { AgreementClass, RoundSummary } from '../lib/pregnancy'
 import type { Animal, PregnancyCheck, PregnancyMethod, PregnancyResult } from '../types'
+import PageTitle from '@fmis/core/PageTitle'
 
 async function loadData(pg: PGlite) {
   const [animals, checks] = await Promise.all([
@@ -82,7 +83,7 @@ export default function PregnancyCompare() {
   return (
     <div className="mx-auto max-w-3xl space-y-3 p-3 pb-24">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-900">Trächtigkeit vergleichen</h1>
+        <PageTitle icon="traechtig">Trächtigkeit vergleichen</PageTitle>
         <Link to=".." relative="path" className="min-h-11 shrink-0 content-center rounded-lg border-2 border-gray-300 bg-white px-3 text-sm font-medium text-gray-800">
           ‹ Erfassen
         </Link>

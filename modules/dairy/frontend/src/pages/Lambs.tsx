@@ -24,6 +24,8 @@ import { loadLambs, unmarkedLabel, WEAN_FROM_DAYS, type Lamb } from '../lib/lamb
 import { speciesOf } from '../lib/species'
 import { saveDecisions } from '../lib/stallData'
 import type { JournalCategory } from '../types'
+import { filterFocus } from '@fmis/core/searchFocus'
+import PageTitle from '@fmis/core/PageTitle'
 
 type Action = '' | 'absetzen' | 'eimer' | 'waegen' | 'muetter' | 'fuetterung' | 'behandlung' | 'beobachtung'
 const ACTIONS: { key: Exclude<Action, ''>; icon: string; label: string }[] = [
@@ -163,7 +165,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-3xl space-y-3 p-3 pb-40">
       <div className="flex items-baseline justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-900">{word.many}</h1>
+        <PageTitle icon="jungtiere">{word.many}</PageTitle>
         <span className="text-sm text-gray-600">
           {lambs.filter((l) => l.nursing).length} saugend · {due} ab {WEAN_FROM_DAYS} Tagen
         </span>
@@ -206,7 +208,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suche: Nummer, Ohrmarke, Mutter" aria-label="Lämmer suchen: Nummer, Ohrmarke, Mutter" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base" />
+          <input type="search" onFocus={filterFocus} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suche: Nummer, Ohrmarke, Mutter" aria-label="Lämmer suchen: Nummer, Ohrmarke, Mutter" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base" />
           <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Reihenfolge" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm">
             {SORTS.map((o) => (
               <option key={o.key} value={o.key}>

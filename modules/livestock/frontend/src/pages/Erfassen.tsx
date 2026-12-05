@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom'
 import AppIcon from '@fmis/core/AppIcon'
 import { ERFASSEN_ITEMS } from '../lib/erfassenItems'
+import PageTitle from '@fmis/core/PageTitle'
 
 export default function Erfassen() {
   return (
     <div className="mx-auto max-w-lg space-y-3 p-4">
-      <h1 className="mb-2 text-xl font-bold text-gray-800">Erfassen</h1>
+      <PageTitle icon="erfassen" className="mb-2">Erfassen</PageTitle>
       {ERFASSEN_ITEMS.map((item) => (
         <Link
           key={item.to}

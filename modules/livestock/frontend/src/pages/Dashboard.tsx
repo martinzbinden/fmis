@@ -4,6 +4,7 @@ import { useQuery } from '../hooks/useQuery'
 import { computeForecast, type AmpelStatus } from '../lib/forecast'
 import { num, fmtKg, todayIso } from '../lib/format'
 import { shortEarTag } from '@fmis/core/earTag'
+import PageTitle from '@fmis/core/PageTitle'
 
 interface Row {
   id: string
@@ -119,7 +120,7 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 p-4">
-      <h1 className="text-xl font-bold text-gray-800">Dashboard</h1>
+      <PageTitle icon="home">Dashboard</PageTitle>
       <div className="grid grid-cols-3 gap-2 text-center">
         {order.map((s) => (
           <div key={s} className={`rounded-lg border p-3 ${STATUS_META[s].color}`}>

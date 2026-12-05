@@ -8,6 +8,7 @@ import type { FeedReference } from '../types'
 import NumberInput from '@fmis/core/NumberInput'
 import { groupOptionLabel, loadGroupOptions } from '../lib/groups'
 import { FEED_UNITS } from '../lib/pasteFeed'
+import PageTitle from '@fmis/core/PageTitle'
 
 
 async function loadFeedReferences(pg: PGlite): Promise<FeedReference[]> {
@@ -77,7 +78,7 @@ export default function FeedEntry() {
 
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">Futter erfassen</h1>
+      <PageTitle icon="wiese">Futter erfassen</PageTitle>
       <form onSubmit={handleSubmit} className="space-y-3 rounded-lg bg-white p-4 shadow-sm">
         <Field label="Gruppe">
           <select

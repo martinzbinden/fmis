@@ -14,6 +14,7 @@ import { addToWatchlist, createWatchlist, duplicateEntries, loadWatchlists, remo
 import type { Animal } from '../types'
 import { autoListName, AUTO_LIST_MAX_DAYS, loadAutoList } from '../lib/breedingChoice'
 import { speciesOf } from '../lib/species'
+import PageTitle from '@fmis/core/PageTitle'
 
 async function loadData(pg: PGlite) {
   const [lists, animals, auto] = await Promise.all([
@@ -66,7 +67,7 @@ export default function Watchlists({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-lg space-y-3 p-4 pb-24">
       <div className="flex items-baseline justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Merklisten</h1>
+        <PageTitle icon="merkliste">Merklisten</PageTitle>
         <span className="flex gap-3">
           <Link to="../gruppen" relative="path" className="link-btn text-sm text-brand-700">
             📊 vergleichen

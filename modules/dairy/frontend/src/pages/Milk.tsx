@@ -10,6 +10,7 @@ import { speciesTerms } from '../lib/species'
 import type { AnimalMilkCurrent } from '../types'
 import LactationView from '../components/LactationView'
 import { animalLabel } from '@fmis/core/earTag'
+import PageTitle from '@fmis/core/PageTitle'
 
 type SortKey =
   | 'name'
@@ -149,7 +150,7 @@ export default function Milk({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4 pb-24">
       <div className="flex items-baseline justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Leistung{onlyName ? ` · ${onlyName}` : ''}</h1>
+        <PageTitle icon="milch">Leistung{onlyName ? ` · ${onlyName}` : ''}</PageTitle>
         <Link to="../pruefbericht" relative="path" className="inline-flex min-h-11 items-center text-sm text-brand-700">
           Prüfbericht →
         </Link>

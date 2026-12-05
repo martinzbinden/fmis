@@ -13,6 +13,7 @@ import type { HistoryAction } from '../types'
 import { useQuery } from '../hooks/useQuery'
 import { fmtDate } from '../lib/format'
 import { describeEntry, loadLookup } from '../lib/historyLabels'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 const TABLE_LABEL: Record<string, string> = {
   milk_tests: 'Milchtest',
@@ -132,6 +133,7 @@ export default function History({ moduleKey }: { moduleKey: string }) {
           type="text"
           placeholder="Suche…"
           aria-label="Verlauf durchsuchen"
+          onFocus={filterFocus}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="min-w-0 flex-1 rounded border border-gray-300 px-3 py-2 text-sm"

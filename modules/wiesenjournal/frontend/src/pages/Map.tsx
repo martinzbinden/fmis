@@ -29,6 +29,7 @@ import type { Paddock, Parcel, WeedObservation } from '../types'
 import { notifyError, errorText } from '@fmis/core/toast'
 import { useSeasonYear } from '../hooks/useSeasonYear'
 import SeasonYearSelect from '../components/SeasonYearSelect'
+import PageTitle from '@fmis/core/PageTitle'
 
 
 async function loadMapData(pg: PGlite, seasonYear: number, showAcker: boolean, showSmall: boolean) {
@@ -319,7 +320,7 @@ export default function Map() {
   return (
     <div className="space-y-4 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Karte · Weidegänge {seasonYear}</h1>
+        <PageTitle icon="karte">Karte · Weidegänge {seasonYear}</PageTitle>
         <div className="flex flex-wrap items-center gap-2">
           <AckerToggle />
           <SeasonYearSelect value={seasonYear} onChange={setSeasonYear} />

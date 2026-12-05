@@ -22,6 +22,7 @@ import TreatmentJournal from './TreatmentJournal'
 import { loadVet, type VetData } from '../lib/vetVisit'
 import { loadMilk, sortMilkRows, summarize, type MilkRow, type MilkSort } from '../lib/milkAmounts'
 import HandoverPanel from '../components/HandoverPanel'
+import PageTitle from '@fmis/core/PageTitle'
 
 // Stallkalender mit Arbeitsfokus: Jungtiere (Hinweise + Tränkeplan), Melken, Tierarzt, Milchwägung.
 // Jeder Fokus hat unten seine Werkzeugleiste; die Tier-Info lässt sich über jeden Fokus ein- und
@@ -164,7 +165,7 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
       {/* in den eingebetteten Seiten (Milchwägung, Tierarzt ausser «Besuch») steht deren eigener Titel */}
       {!(focus === 'milchwaegung' || (focus === 'tierarzt' && vetView !== 'besuch')) && (
         <div className="flex items-baseline justify-between gap-2">
-          <h1 className="text-xl font-bold text-gray-800">Stall</h1>
+          <PageTitle icon="home">Stall</PageTitle>
           <span className="text-sm text-gray-600">{fmtDate(today)}</span>
         </div>
       )}

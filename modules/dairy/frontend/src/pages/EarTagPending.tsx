@@ -21,6 +21,7 @@ import { fmtDate, localTodayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import type { Animal } from '../types'
 import { errorText } from '@fmis/core/toast'
+import PageTitle from '@fmis/core/PageTitle'
 
 async function loadData(pg: PGlite, requestedId: string | null) {
   const [pending, animals, stock, weights] = await Promise.all([loadPendingOffspring(pg, requestedId), pg.query<Animal>('select * from animals where deleted_at is null'), loadTagStock(pg), loadPendingWeights(pg)])
@@ -65,7 +66,7 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-lg space-y-3 p-4 pb-24">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Ohrmarken nachtragen</h1>
+        <PageTitle icon="ohrmarke">Ohrmarken nachtragen</PageTitle>
         <Link to="../geburt" relative="path" className="min-h-11 shrink-0 content-center rounded-lg border-2 border-gray-300 bg-white px-3 text-sm font-medium text-gray-800">
           + {word.event}
         </Link>

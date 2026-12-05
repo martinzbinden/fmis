@@ -25,6 +25,7 @@ import {
 } from '../lib/directPayments'
 import { cropLabel } from '../lib/rotationRules'
 import { filterFocus } from '@fmis/core/searchFocus'
+import PageTitle from '@fmis/core/PageTitle'
 
 const HANG_LABEL = ['18–35 %', 'über 35–50 %', 'über 50 %']
 
@@ -145,7 +146,7 @@ export default function DirectPayments() {
   return (
     <div className="mx-auto max-w-3xl space-y-3 p-4 pb-24">
       <div>
-        <h1 className="text-xl font-bold text-gray-800">Direktzahlungen {year}</h1>
+        <PageTitle icon="geld">Direktzahlungen {year}</PageTitle>
         <p className="text-sm text-gray-600">Schätzung nach DZV Anhang 7. Massgebend ist die Abrechnung des Kantons.</p>
       </div>
 

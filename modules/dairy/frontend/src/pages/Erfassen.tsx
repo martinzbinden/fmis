@@ -10,6 +10,7 @@ import { loadTvdBirths, reportable } from '../lib/tvdBirths'
 import { loadLambs, WEAN_FROM_DAYS } from '../lib/lambs'
 import { localTodayIso } from '../lib/format'
 import AppIcon from '@fmis/core/AppIcon'
+import PageTitle from '@fmis/core/PageTitle'
 
 export default function Erfassen({ moduleKey }: { moduleKey: string }) {
   const sheep = speciesOf(moduleKey) === 'sheep'
@@ -32,7 +33,7 @@ export default function Erfassen({ moduleKey }: { moduleKey: string }) {
   const onImport = (to: string) => (to === '/import' ? (e: MouseEvent) => (e.preventDefault(), openImport()) : undefined)
   return (
     <div className="mx-auto max-w-lg space-y-3 p-4 pb-24">
-      <h1 className="mb-2 text-xl font-bold text-gray-800">Mehr</h1>
+      <PageTitle icon="mehr" className="mb-2">Mehr</PageTitle>
       {recent.length > 0 && (
         <section aria-label="Zuletzt benutzt" className="grid grid-cols-2 gap-3">
           {recent.map((item) => (

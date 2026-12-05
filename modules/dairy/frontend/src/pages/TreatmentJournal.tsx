@@ -18,6 +18,7 @@ import { DEFAULT_WITHDRAWAL_FACTOR, parseCownect, parseItems, suggestTemplates, 
 import type { AnimalJournalEntry, TemplateItem, TreatmentTemplate } from '../types'
 import { errorText } from '@fmis/core/toast'
 import { filterFocus } from '@fmis/core/searchFocus'
+import PageTitle from '@fmis/core/PageTitle'
 
 type Row = AnimalJournalEntry & { a_name: string | null; a_lauf_nr: string | null; a_ear_tag: string | null }
 interface Case {
@@ -346,7 +347,7 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
         <Link to="../erfassen" relative="path" className="link-btn text-sm text-brand-700">
           ← Erfassen
         </Link>
-        <h1 className="text-xl font-bold text-gray-800">Behandlungsjournal</h1>
+        <PageTitle icon="journal">Behandlungsjournal</PageTitle>
         <p className="text-xs text-gray-500">
           Tierarzneimittel nach den Mindestanforderungen der amtlichen Kontrolle: Datum erste/letzte Anwendung, Tier, Indikation, Handelsname, Menge,
           Absetzfristen mit Freigabedatum, behandelnde Person, Abgabestelle.

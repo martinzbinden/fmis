@@ -7,6 +7,7 @@ import { restoreRowState } from '../db/write'
 import { useServerHistory } from '@fmis/core/historyApi'
 import { fmtDateTime } from '../lib/format'
 import type { DataHistory, HistoryAction } from '../types'
+import { filterFocus } from '@fmis/core/searchFocus'
 
 const TABLE_LABEL: Record<string, string> = {
   projects: 'Projekt',
@@ -89,6 +90,7 @@ export default function History() {
           type="text"
           placeholder="Suche…"
           aria-label="Verlauf durchsuchen"
+          onFocus={filterFocus}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="min-w-0 flex-1 rounded border border-gray-300 px-3 py-2 text-sm"

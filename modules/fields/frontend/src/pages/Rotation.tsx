@@ -15,6 +15,7 @@ import type { FieldDeclaration, FieldLineageSummary } from '../types'
 import NumberInput from '@fmis/core/NumberInput'
 import { errorText, notifyError } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
+import PageTitle from '@fmis/core/PageTitle'
 
 const FILTERS: ('alle' | KulturCategory)[] = ['alle', 'acker', 'futter']
 const FILTER_LABEL: Record<'alle' | KulturCategory, string> = {
@@ -140,7 +141,7 @@ export default function Rotation() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-3 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">Fruchtfolge</h1>
+      <PageTitle icon="fruchtfolge">Fruchtfolge</PageTitle>
 
       <OelnCheck farms={oeln} plannedYears={plannedYears} />
 

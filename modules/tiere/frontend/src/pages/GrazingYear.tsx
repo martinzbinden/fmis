@@ -8,6 +8,7 @@ import { todayIso } from '../lib/format'
 import { loadHerdData } from '../lib/herds'
 import { compositionAt, compositionText } from '../lib/herdModel'
 import { accessIndex, groupYear, RAUS_SUMMER_WEIDE_DAYS, RAUS_WINTER_ACCESS_DAYS } from '../lib/outdoorAccess'
+import PageTitle from '@fmis/core/PageTitle'
 
 /** Weidenutzung je Monat: Gruppen × Monate mit Weide- und Laufhoftagen,
  * eingefärbt nach dem RAUS-Zähler, dazu Tier-Weidetage aller Gruppen. */
@@ -33,7 +34,7 @@ export default function GrazingYear() {
   return (
     <div className="mx-auto max-w-6xl space-y-3 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Weidenutzung</h1>
+        <PageTitle icon="weide">Weidenutzung</PageTitle>
         <div className="flex items-center gap-2">
           <div className="flex items-center rounded-lg bg-white shadow-sm" role="group" aria-label="Jahr wählen">
             <button type="button" onClick={() => setYear(year - 1)} className="grid h-11 w-11 place-items-center text-lg text-gray-600" aria-label="Vorjahr">

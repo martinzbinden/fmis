@@ -27,6 +27,7 @@ import {
   type FatteningSettings,
   type LambResult,
 } from '../lib/fattening'
+import PageTitle from '@fmis/core/PageTitle'
 
 const fr = (v: number) => v.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const n1 = (v: number) => v.toLocaleString('de-CH', { maximumFractionDigits: 1 })
@@ -84,7 +85,7 @@ export default function Fattening() {
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Mastauswertung</h1>
+        <PageTitle icon="geld">Mastauswertung</PageTitle>
         <Link to="/livestock/schlachtungen" className="inline-flex min-h-10 items-center text-sm text-brand-700">
           Schlachtungen →
         </Link>

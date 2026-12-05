@@ -18,6 +18,7 @@ import { shortEarTag } from '@fmis/core/earTag'
 import NumberInput from '@fmis/core/NumberInput'
 import { errorText } from '@fmis/core/toast'
 import { groupOptionLabel, loadGroupOptions } from '../lib/groups'
+import PageTitle from '@fmis/core/PageTitle'
 
 
 interface AnimalRow {
@@ -290,7 +291,7 @@ export default function WeighIn() {
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-32">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-gray-800">Gewichte erfassen</h1>
+        <PageTitle icon="waage">Gewichte erfassen</PageTitle>
         <button
           type="button"
           onClick={() => setShowCsvImport((v) => !v)}

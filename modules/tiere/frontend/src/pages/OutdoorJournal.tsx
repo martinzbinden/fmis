@@ -7,6 +7,7 @@ import { fmtDate, todayIso } from '../lib/format'
 import { loadHerdData, setLaufhof } from '../lib/herds'
 import { compositionAt, compositionText } from '../lib/herdModel'
 import { accessIndex, ACCESS_LABEL, daysInMonth, isWinterMonth, monthCounter, RAUS_SUMMER_WEIDE_DAYS, RAUS_WINTER_ACCESS_DAYS } from '../lib/outdoorAccess'
+import PageTitle from '@fmis/core/PageTitle'
 
 const CELL: Record<string, { text: string; cls: string }> = {
   weide: { text: 'W', cls: 'bg-emerald-100 text-emerald-800' },
@@ -55,7 +56,7 @@ export default function OutdoorJournal() {
   return (
     <div className="space-y-3 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Auslaufjournal {monthLabel}</h1>
+        <PageTitle icon="auslauf">Auslaufjournal {monthLabel}</PageTitle>
         {/* am Handy umbrechen: bei 375 px ragte der Kopf sonst seitlich hinaus */}
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 print:hidden">
           <div className="flex min-w-0 items-center gap-1">

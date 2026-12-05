@@ -9,6 +9,7 @@ import { speciesOf, speciesTerms } from '../lib/species'
 import { InbreedingBadge } from './AnimalDetail'
 import type { Animal } from '../types'
 import { filterFocus } from '@fmis/core/searchFocus'
+import PageTitle from '@fmis/core/PageTitle'
 
 async function loadData(pg: PGlite) {
   const [females, sires, inbreeding] = await Promise.all([
@@ -62,7 +63,7 @@ export default function MatingPlanner({ moduleKey }: { moduleKey: string }) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">Anpaarungsplaner</h1>
+      <PageTitle icon="anpaarung">Anpaarungsplaner</PageTitle>
       <p className="text-xs text-gray-500">
         Erwartete Inzucht der Nachkommen je {terms.singular} und {species === 'sheep' ? 'Widder' : 'Stier'}. Ab 6.25 % rot
         (entspricht einer Cousin-Paarung), ab 3.1 % gelb. Unbekannte Vorfahren gelten als unverwandt — «Gen.» zeigt, wie

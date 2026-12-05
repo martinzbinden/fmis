@@ -8,6 +8,7 @@ import { loadProjects } from '../lib/data'
 import { fmtDate } from '../lib/format'
 import { fmtLength } from '../lib/geometry'
 import type { ProjectStatus } from '../types'
+import PageTitle from '@fmis/core/PageTitle'
 
 const STATUS_STYLE: Record<ProjectStatus, string> = {
   idee: 'bg-gray-100 text-gray-700',
@@ -29,7 +30,7 @@ export default function Projects() {
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Bauprojekte</h1>
+        <PageTitle icon="bau">Bauprojekte</PageTitle>
         {canWrite && (
           <button type="button" onClick={() => setCreating(true)} className="min-h-12 rounded-lg bg-brand-600 px-4 text-base font-medium text-white">
             + Projekt

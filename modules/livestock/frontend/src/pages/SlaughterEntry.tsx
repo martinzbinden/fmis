@@ -12,6 +12,7 @@ import { loadMarketing } from '../lib/marketingData'
 import type { Animal } from '../types'
 import { shortEarTag } from '@fmis/core/earTag'
 import NumberInput from '@fmis/core/NumberInput'
+import PageTitle from '@fmis/core/PageTitle'
 
 interface AnimalOption {
   id: string
@@ -141,7 +142,7 @@ export default function SlaughterEntry() {
 
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
-      <h1 className="text-xl font-bold text-gray-800">Schlachtung erfassen</h1>
+      <PageTitle icon="beleg">Schlachtung erfassen</PageTitle>
       <form onSubmit={handleSubmit} className="space-y-3 rounded-lg bg-white p-4 shadow-sm">
         <Field label="Ohrmarke">
           <div className="mb-2">

@@ -22,6 +22,7 @@ import type { HerdGroup, HerdLocation, HerdSpecies, HerdStay, LaufhofMode, Locat
 import { errorText, notifySuccess } from '@fmis/core/toast'
 import SelectAllBox from '@fmis/core/SelectAllBox'
 import { filterFocus } from '@fmis/core/searchFocus'
+import PageTitle from '@fmis/core/PageTitle'
 
 const SPECIES_ICON: Record<HerdSpecies, string> = { schafe: '🐑', rinder: '🐄' }
 const SPECIES_LABEL: Record<HerdSpecies, string> = { schafe: 'Schafe', rinder: 'Rinder' }
@@ -1167,7 +1168,7 @@ export default function Herds() {
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Herden & Standorte</h1>
+        <PageTitle icon="gruppen">Herden & Standorte</PageTitle>
         <label className="flex items-center gap-2 text-sm text-gray-600">
           Stand am
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="rounded border border-gray-300 px-2 py-1" />

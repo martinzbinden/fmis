@@ -5,6 +5,7 @@ import { useQuery } from '../hooks/useQuery'
 import { fmtChf, num } from '../lib/format'
 import type { AnimalEconomics } from '../types'
 import { shortEarTag } from '@fmis/core/earTag'
+import PageTitle from '@fmis/core/PageTitle'
 
 interface Row extends AnimalEconomics {
   animal_id: string
@@ -67,7 +68,7 @@ export default function Economics() {
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-800">Wirtschaftlichkeit</h1>
+        <PageTitle icon="geld">Wirtschaftlichkeit</PageTitle>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           <Link to="/livestock/mastauswertung" className="inline-flex min-h-10 items-center text-sm text-brand-700">
             Mastauswertung →
