@@ -14,7 +14,9 @@ import { fmtDate, fmtDateTime, isoDate } from '../lib/format'
 import { speciesOf, speciesTerms } from '../lib/species'
 import { usePageSettings } from '@fmis/core/pageSettings'
 import Modal from '@fmis/core/Modal'
-import { readMilkingSettings, roundKg, saveMilkingSettings, useMilkingSettings, type MilkingNumKey, type MilkingSettings } from '../lib/milkingSettings'
+import { readMilkingSettings, saveMilkingSettings, useMilkingSettings, type MilkingNumKey, type MilkingSettings } from '../lib/milkingSettings'
+import { bumpDraft, cancelEntry, confirmEntry, fmtKg, kgOf, pendingSave, setDraft, startEdit as startEntryEdit, syncEntry, tapRow, type MilkEntryState } from '../lib/milkEntry'
+import MilkEntryBar from '../components/MilkEntryBar'
 import type { Animal, MilkingBank, MilkingSlot } from '../types'
 import { animalText, earTagProblem, shortEarTag } from '@fmis/core/earTag'
 import { tierInfoPath } from '../lib/animalLinks'
@@ -22,7 +24,7 @@ import { inTransaction } from '../db/transaction'
 import { notSupersededSql } from '../lib/journal'
 import { MILK_UNTIL_SQL } from '../lib/treatments'
 import NumberInput from '@fmis/core/NumberInput'
-import { activeLists, earTagParts, highlightColors, highlightLegend, highlightMap, lastMilk, loadMilkHistory, newAlerts, type HighlightColor, type MilkDay } from '../lib/milkHighlight'
+import { activeLists, alertSummary, earTagParts, highlightColors, highlightLegend, highlightMap, lastMilk, loadMilkHistory, newAlerts, type HighlightColor, type MilkDay } from '../lib/milkHighlight'
 import { loadWatchlists, type Watchlist } from '../lib/watchlists'
 import { isBusy, isUnreachable, quality, readerStatus, type SessionState } from '../lib/milkReader'
 import DeviceGroupsDialog, { ListDownIcon } from '../components/DeviceGroupsDialog'
@@ -34,6 +36,8 @@ import { errorText, notify, notifyError, notifySuccess } from '@fmis/core/toast'
 import { animalProvider, refreshHerdData } from '@fmis/core/animals'
 import { loadHerdData, memberAt, moveAnimals, type HerdData } from '@fmis/tiere/lib/herds'
 import PageTitle from '@fmis/core/PageTitle'
+import { useSoftSnap } from '@fmis/core/useSoftSnap'
+import MilkDayStats from '../components/MilkDayStats'
 
 /** Manuell dürfen ausnahmsweise so viele Tiere über die Plätze der Bank hinaus aufgenommen werden. */
 const MANUAL_EXTRA = 2
@@ -244,7 +248,9 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       alertBaseline.current = true
       return
     }
-    for (const a of found) notify('info', a.text, 8000)
+    // eine einzige kurze Meldung; welche Plätze es sind, steht dauerhaft in der Legende über der Tabelle
+    const summary = alertSummary(found)
+    if (summary) notify('info', summary, 2000)
     if (found.length > 0) {
       try {
         navigator.vibrate?.([200, 100, 200])
@@ -579,15 +585,9 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       delete document.body.dataset.autohideHeader
     }
   }, [])
-  // Sanftes Einrasten (nur Annäherung, nie zwingend): Seitenanfang und Block «12 Plätze + Bänke» sind Rastpunkte
-  useEffect(() => {
-    const el = document.documentElement
-    const before = el.style.scrollSnapType
-    el.style.scrollSnapType = 'y proximity'
-    return () => {
-      el.style.scrollSnapType = before
-    }
-  }, [])
+  // Sanftes Einrasten: nur wenn das Scrollen nahe am Block «12 Plätze + Bänke» endet, rückt er an den oberen Rand.
+  // Wer weiter hinunter (Statistik, Abschluss) oder hinauf (Leser, Meldungen) scrollt, bleibt dort.
+  useSoftSnap(bankRef)
   // Beim Öffnen gleich zur Bank: Datum, Leser und Anleitung stehen darüber (hinaufscrollen)
   useEffect(() => {
     if (scrolledToBank.current || !data || readerEnabled === null) return
@@ -602,7 +602,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-3 pb-6">
-      <div className="flex snap-start flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <PageTitle icon="waage">Milchwägung</PageTitle>
         <button type="button" onClick={() => setShowGuide(true)} aria-label="Anleitung" title="Anleitung Schritt für Schritt" className="grid h-11 w-11 place-items-center rounded-full border-2 border-gray-300 bg-white text-lg font-bold text-brand-700">
           ⓘ
@@ -655,21 +655,6 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         <span className="font-normal text-gray-600 no-underline">{activeHl.length > 0 ? `(${activeHl.length} Liste${activeHl.length === 1 ? '' : 'n'} gewählt)` : '(aus)'}</span>
       </button>
       {showGuide && <MilkingGuide plural={terms.plural} onClose={() => setShowGuide(false)} />}
-
-      {/* Legende der sichtbaren Hervorhebungen: je Liste eine kleine Zeile, über dem Leser */}
-      {hlLegend.length > 0 && (
-        <div className="space-y-0.5" aria-live="polite">
-          {hlLegend.map((l) => {
-            const c = hlColors.get(l.name)
-            return (
-              <p key={l.name} className={`truncate rounded border-l-4 px-2 py-0.5 text-sm font-semibold text-gray-900 ${l.places.length > 0 && c ? `${c.border} ${c.bg}` : 'border-gray-300 bg-gray-50 text-gray-600'}`}>
-                <span className={`mr-1 ${c?.text ?? ''}`}>★</span>
-                {l.name}: {l.places.length > 0 ? `Platz ${l.places.join(', ')}` : 'keine in dieser Staffel'}
-              </p>
-            )
-          })}
-        </div>
-      )}
 
       {/* Leser: eine schmale Zeile (Ampel + Status, Umlaufzeit als Link auf die Details, Verbinden/Trennen, Ohrmarken holen) */}
       <div className="rounded-lg bg-white px-2 py-1 shadow-sm">
@@ -828,10 +813,25 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         />
       )}
 
+      {/* Legende der sichtbaren Hervorhebungen: bleiben stehen, je Liste eine kleine Zeile direkt über der Tabelle (hinaufscrollen) */}
+      {hlLegend.length > 0 && (
+        <div className="space-y-0.5" aria-live="polite">
+          {hlLegend.map((l) => {
+            const c = hlColors.get(l.name)
+            return (
+              <p key={l.name} className={`rounded border-l-4 px-2 py-0.5 text-sm font-semibold text-gray-900 ${l.places.length > 0 && c ? `${c.border} ${c.bg}` : 'border-gray-300 bg-gray-50 text-gray-600'}`}>
+                <span className={`mr-1 ${c?.text ?? ''}`}>★</span>
+                {l.name}: {l.places.length > 0 ? `Platz ${l.places.join(', ')}` : 'keine in dieser Staffel'}
+              </p>
+            )
+          })}
+        </div>
+      )}
+
       {/* Gewählte Bank (Vorgabe: die offene bzw. letzte); Seitenwähler und «+» (neue Bank) darunter */}
       {/* Block «12 Plätze + Bänke»: passt in die sichtbare Höhe (Kopfzeile blendet beim Scrollen aus; unten Rückgängig-Leiste +
           Menü ≈ 6.5 rem) und rastet sanft ein. Die Tabelle scrollt bei kleinen Schirmen in sich, der Seitenwähler bleibt unten sichtbar. */}
-      <section ref={bankRef} className="flex max-h-[calc(100dvh-6.5rem-env(safe-area-inset-bottom,0px))] min-h-[22rem] scroll-mt-1 snap-start flex-col gap-1">
+      <section ref={bankRef} className="flex max-h-[calc(100dvh-6.5rem-env(safe-area-inset-bottom,0px))] min-h-[22rem] scroll-mt-1 flex-col gap-1">
       <div className="flex shrink-0 items-baseline gap-2">
         <h2 className="text-lg font-bold text-gray-800">{shownBank ? `Bank ${shownBank.bank.bank_number}` : 'Keine Bank'}</h2>
         {shownBank && !shownBank.bank.closed_at && <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-semibold text-green-800">offen</span>}
@@ -979,14 +979,14 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         </form>
       )}
 
+      {/* Laufender Stand des Tages (alle Bänke): gewogen, Schnitt, Verteilung der Milchmengen */}
+      {daySlots.length > 0 && <MilkDayStats kgs={daySlots.map((x) => x.slot.milk_kg)} singular={terms.singular} plural={terms.plural} />}
+
       {/* Abschluss der Wägung: Übersicht, fehlende kg, danach alles gesperrt */}
       {dayClosed ? (
         <section className="space-y-2 rounded-xl border-2 border-green-600 bg-green-50 p-3">
           <p className="font-semibold text-green-900">✓ Milchwägung vom {fmtDate(date)} abgeschlossen</p>
-          <p className="text-sm text-green-900">
-            {dayWeighed.length} von {daySlots.length} Tieren gewogen, zusammen {dayTotal.toLocaleString('de-CH')} kg
-            {dayWeighed.length > 0 ? ` (Ø ${(dayTotal / dayWeighed.length).toFixed(2)} kg)` : ''}. Alle Bänke sind gesperrt; einzelne lassen sich mit «✏️ Korrigieren» freigeben.
-          </p>
+          <p className="text-sm text-green-900">Alle Bänke sind gesperrt; einzelne lassen sich mit «✏️ Korrigieren» freigeben.</p>
           <GroupCheck moduleKey={moduleKey} date={date} animalIds={dayAnimalIds} labels={dayLabels} />
           {canWrite && (
             <div className="flex flex-wrap gap-2">
@@ -1174,7 +1174,7 @@ function MilkingGuide({ plural, onClose }: { plural: string; onClose: () => void
   const steps: [string, string, string][] = [
     ['📡', 'Leser verbinden', 'In der schmalen Zeile oben «Verbinden» (der Pfeil nach unten holt die letzten Lesungen, der Knopf mit der Liste daneben lässt Lesungen auf dem Gerät auswählen; die ms-Angabe klappt die Verbindungsdetails auf). Jede gelesene Ohrmarke kommt der Reihe nach in die offene Bank.'],
     ['⬇', 'Oder: Ohrmarken holen', `Wurde ohne Verbindung gelesen, holt «Neu gelesene Ohrmarken holen» die letzten (höchstens 12) ${plural} aus dem Gerät.`],
-    ['⚖️', 'Milch eintragen', 'Mit + und − (antippen: kleiner Schritt, gedrückt halten: grosser Sprung) oder die Zahl antippen und tippen. Grün = gewogen, gespeichert wird von selbst.'],
+    ['⚖️', 'Milch eintragen', 'Zeile antippen. Darunter erscheinen grosse Knöpfe. Mit + und − die Milch einstellen (antippen: kleiner Schritt, gedrückt halten: grosser Sprung) oder die Zahl antippen und tippen. Mit ✓ speichern, mit ✕ abbrechen. Hat die Zeile schon Milch, fragt sie zuerst «ändern?». Grün = gewogen.'],
     ['✍️', 'Fehlt ein Tier?', 'Unter dem Seitenwähler Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach.'],
     ['➕', 'Nächste Bank', 'Im Seitenwähler unter der Tabelle «+»: schliesst die Bank und öffnet eine neue, leere. Mit den Zahlen davor springst du zu früheren Bänken des Tages.'],
     ['✎', 'Korrigieren', '«Bearbeiten» über der Bank: Reihenfolge ändern, Notiz, Zeile löschen.'],
@@ -1201,98 +1201,24 @@ function MilkingGuide({ plural, onClose }: { plural: string; onClose: () => void
   )
 }
 
-/** Milch in kg mit grossen Knöpfen − und + (für Handschuhe): antippen = `step`, gedrückt halten = wiederholt `holdStep`.
- * Die Zahl lässt sich auch antippen und tippen. Gespeichert wird kurz nach der letzten Änderung und beim Verlassen. */
-function MilkStepper({ value, disabled, onSave, label, step, holdStep }: { value: number | string | null | undefined; disabled: boolean; onSave: (kg: number | null) => void; label: string; step: number; holdStep: number }) {
-  const stored = value == null || value === '' ? null : Number(value)
-  const [kg, setKg] = useState<number | null>(stored)
-  const [text, setText] = useState<string | null>(null)
-  const dirty = useRef(false)
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const hold = useRef<{ start: ReturnType<typeof setTimeout> | null; repeat: ReturnType<typeof setInterval> | null; held: boolean }>({ start: null, repeat: null, held: false })
-  const latest = useRef(onSave)
-  latest.current = onSave
-  const kgRef = useRef(kg)
-  kgRef.current = kg
-
-  // Neuer Stand aus der Datenbank nur übernehmen, solange hier nichts ungespeichert ist
-  useEffect(() => {
-    if (!dirty.current && text == null) setKg(stored)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stored])
-
-  const flush = () => {
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-    saveTimer.current = null
-    if (!dirty.current) return
-    dirty.current = false
-    latest.current(kgRef.current)
-  }
-  useEffect(() => () => flush(), [])
-
-  function change(next: number | null) {
-    const v = next == null ? null : Math.max(0, Math.min(99, roundKg(next)))
-    setKg(v)
-    kgRef.current = v
-    dirty.current = true
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-    saveTimer.current = setTimeout(flush, 700)
-  }
-  const bump = (d: number) => change((kgRef.current ?? 0) + d)
-
-  function press(dir: 1 | -1) {
-    if (disabled) return
-    hold.current.held = false
-    hold.current.start = setTimeout(() => {
-      hold.current.held = true
-      bump(dir * holdStep)
-      hold.current.repeat = setInterval(() => bump(dir * holdStep), 220)
-    }, 400)
-  }
-  function release(dir: 1 | -1, cancelled = false) {
-    if (hold.current.start) clearTimeout(hold.current.start)
-    if (hold.current.repeat) clearInterval(hold.current.repeat)
-    hold.current.start = hold.current.repeat = null
-    if (!hold.current.held && !cancelled) bump(dir * step)
-    hold.current.held = false
-  }
-  const btn = 'grid h-11 w-12 shrink-0 [@media(max-height:700px)]:h-10 select-none place-items-center rounded-xl border-2 text-2xl font-bold touch-none disabled:opacity-40'
+/** Milch-Zelle einer Zeile: Wert im Feld (grün = gewogen). Mit Schreibrecht ein Knopf, der die Zeile wählt;
+ * eingegeben wird in der Bedienzeile darunter (MilkEntryBar), gespeichert erst mit ✓. */
+function MilkValue({ kg, canWrite, selected, label, onTap }: { kg: number | null; canWrite: boolean; selected: boolean; label: string; onTap: () => void }) {
   const done = kg != null && kg > 0
+  const look = `grid h-11 w-16 [@media(max-height:700px)]:h-10 place-items-center rounded-xl border-2 px-1 text-xl font-bold tabular-nums ${
+    selected ? 'border-brand-600 bg-white text-gray-900' : done ? 'border-green-600 bg-green-50 text-green-900' : 'border-gray-300 bg-white text-gray-900'
+  }`
+  const shown = kg == null ? <span className="text-base font-normal text-gray-400">kg</span> : fmtKg(kg)
   return (
-    <div className="flex items-center justify-end gap-1">
-{!disabled && (
-      <button type="button" disabled={disabled} aria-label={`${label}: weniger`} onPointerDown={() => press(-1)} onPointerUp={() => release(-1)} onPointerLeave={() => release(-1, true)} onPointerCancel={() => release(-1, true)} onContextMenu={(e) => e.preventDefault()} className={`${btn} border-gray-400 bg-white text-gray-800 active:bg-gray-100`}>
-        −
-      </button>
-      )}
-      <input
-        type="text"
-        inputMode="decimal"
-        enterKeyHint="next"
-        value={text ?? (kg == null ? '' : kg.toFixed(kg * 10 === Math.round(kg * 10) ? 1 : 2))}
-        disabled={disabled}
-        placeholder="kg"
-        aria-label={`Milch kg ${label}`}
-        onFocus={(e) => {
-          setText(kg == null ? '' : String(kg))
-          e.currentTarget.select()
-        }}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          const t = (text ?? '').trim().replace(',', '.')
-          setText(null)
-          if (t === '') {
-            if (kg != null) change(null)
-          } else if (Number.isFinite(Number(t)) && Number(t) >= 0) change(Number(t))
-          flush()
-        }}
-        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        className={`h-11 w-16 [@media(max-height:700px)]:h-10 rounded-xl border-2 px-1 text-center text-xl font-bold tabular-nums ${done ? 'border-green-600 bg-green-50 text-green-900' : 'border-gray-300 bg-white text-gray-900'}`}
-      />
-{!disabled && (
-      <button type="button" disabled={disabled} aria-label={`${label}: mehr`} onPointerDown={() => press(1)} onPointerUp={() => release(1)} onPointerLeave={() => release(1, true)} onPointerCancel={() => release(1, true)} onContextMenu={(e) => e.preventDefault()} className={`${btn} border-brand-700 bg-brand-700 text-white active:bg-brand-800`}>
-        +
-      </button>
+    <div className="flex justify-end">
+      {canWrite ? (
+        <button type="button" onClick={onTap} aria-label={`Milch kg ${label} eingeben`} aria-expanded={selected} className={look}>
+          {shown}
+        </button>
+      ) : (
+        <span className={look} aria-label={`Milch kg ${label}`}>
+          {shown}
+        </span>
       )}
     </div>
   )
@@ -1330,7 +1256,46 @@ function BankTable({
   const slots = bank.slots
   const byOriginal = useMemo(() => [...slots].sort((a, b) => a.original_position - b.original_position), [slots])
 
+  // Milch eingeben: eine Zeile aufs Mal, gespeichert erst mit ✓ (Regeln in lib/milkEntry)
+  const [entry, setEntry] = useState<MilkEntryState>(null)
+  const entryRowRef = useRef<HTMLTableRowElement | null>(null)
+  const entryBarRef = useRef<HTMLTableRowElement | null>(null)
+  // Datenbank frisch (Leser, Sync): Entwurf bleibt stehen, verschwundene Zeile schliesst die Eingabe
+  useEffect(() => {
+    setEntry((e) => syncEntry(e, slots.map((s) => ({ id: s.id, kg: kgOf(s.milk_kg) }))))
+  }, [slots])
+  // Verlassen ohne ✓/✕ (Bankwechsel, andere Seite, Bank gesperrt): Getipptes trotzdem speichern
+  const leaveEntry = useRef(() => {})
+  leaveEntry.current = () => {
+    const p = pendingSave(entry)
+    const s = p && slots.find((x) => x.id === p.slotId)
+    if (p && s) void saveMilk(s, p.kg)
+  }
+  useEffect(() => () => leaveEntry.current(), [])
+  useEffect(() => {
+    if (canWrite) return
+    leaveEntry.current()
+    setEntry(null)
+  }, [canWrite])
+  // geöffnete Zeile samt Bedienzeile sichtbar machen
+  useEffect(() => {
+    entryBarRef.current?.scrollIntoView({ block: 'nearest' })
+    entryRowRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [entry?.slotId, entry?.phase])
+
+  function tapSlot(s: SlotRow) {
+    if (!canWrite || editing) return
+    setEntry((e) => tapRow(e, s.id, kgOf(s.milk_kg)))
+  }
+  function confirmMilk() {
+    const { state, save } = confirmEntry(entry)
+    setEntry(state)
+    const s = save && slots.find((x) => x.id === save.slotId)
+    if (save && s) void saveMilk(s, save.kg)
+  }
+
   function startEdit() {
+    if (entry) return
     setOrder([...slots].sort((a, b) => a.position - b.position))
     setEditing(true)
   }
@@ -1504,7 +1469,7 @@ function BankTable({
               <th className="px-2 py-1">{editing ? 'Nr.' : <span className="leading-tight">Platz<br />Laufnr.</span>}</th>
               {editing ? <th className="px-2 py-1">{terms.singular}</th> : <th className="px-1 py-1 text-center">TVD</th>}
               {!editing && (
-                <th className="px-1 py-1 text-center leading-tight">
+                <th className="whitespace-nowrap px-1 py-1 text-center leading-tight">
                   Letzte kg
                   <br />
                   Tage
@@ -1515,7 +1480,7 @@ function BankTable({
                 <th className="px-1 py-0.5 text-right">
                   <span className="flex items-center justify-end gap-1">
                     {canWrite && slots.length > 0 && (
-                      <button type="button" onClick={startEdit} title="Reihenfolge ändern, Notiz, Zeile löschen" className="min-h-11 rounded px-2 text-sm font-medium text-brand-700">
+                      <button type="button" onClick={startEdit} disabled={!!entry} title="Reihenfolge ändern, Notiz, Zeile löschen" className="min-h-11 rounded px-0.5 text-sm font-medium text-brand-700 disabled:opacity-40">
                         ✎ Bearbeiten
                       </button>
                     )}
@@ -1536,13 +1501,25 @@ function BankTable({
                 const done = s.milk_kg != null && Number(s.milk_kg) > 0
                 const hl = highlight.get(s.id)
                 const last = s.animal_id ? lastMilk(history?.get(s.animal_id) ?? [], sessionDate) : null
+                const selected = entry?.slotId === s.id
+                // offene Zeile verändert: andere Zeilen abgeblendet und taub, ein Fehltipp tut nichts
+                const muted = !!entry?.dirty && !selected
+                const milkLabel = s.animal?.lauf_nr ?? tvd
                 return (
                   <Fragment key={s.id}>
-                    <tr className={`border-b ${done ? 'bg-green-50/60' : ''}`}>
-                      <td className="px-1.5 py-0 align-middle">
+                    <tr
+                      ref={selected ? entryRowRef : undefined}
+                      onClick={(e) => {
+                        // TVD-Link und Hinweise (MilkTip) behalten ihre eigene Wirkung
+                        if ((e.target as Element).closest('a, button, input, form')) return
+                        tapSlot(s)
+                      }}
+                      className={`scroll-mt-12 ${selected ? 'border-t-2 border-brand-600 bg-brand-50' : `border-b ${done ? 'bg-green-50/60' : ''}`} ${muted ? 'pointer-events-none opacity-50' : ''} ${canWrite && !selected ? 'cursor-pointer' : ''}`}
+                    >
+                      <td className={`px-1.5 py-0 align-middle ${selected ? 'shadow-[inset_4px_0_0_var(--brand-600)]' : ''}`}>
                         <div className="text-[11px] leading-tight text-gray-500">{s.position}.</div>
                         <div className="flex items-baseline gap-1">
-                          <span className="text-2xl font-bold leading-none text-gray-900" title={s.animal?.name ?? undefined}>
+                          <span className={`${selected ? 'text-3xl' : 'text-2xl'} font-bold leading-none text-gray-900`} title={s.animal?.name ?? undefined}>
                             {s.animal?.lauf_nr ?? (s.animal ? '–' : <span className="text-base text-amber-700">unbekannt</span>)}
                           </span>
                           {s.withdrawalUntil && s.withdrawalUntil >= sessionDate && (
@@ -1557,12 +1534,12 @@ function BankTable({
                         {s.animal_id ? (
                           <Link to={tierInfoPath(moduleKey, s.animal_id)} title={`${label(s)} – Tier-Info`} aria-label={`${label(s)}, Tier-Info öffnen`} className="block underline underline-offset-2">
                             <div className="text-[11px] leading-tight text-gray-500">{tag.head || '\u00a0'}</div>
-                            <div className="text-xl font-semibold leading-none text-gray-800">{tvd || '–'}</div>
+                            <div className={`${selected ? 'text-2xl' : 'text-xl'} font-semibold leading-none text-gray-800`}>{tvd || '–'}</div>
                           </Link>
                         ) : (
                           <>
                             <div className="text-[11px] leading-tight text-gray-500">{tag.head || '\u00a0'}</div>
-                            <div className="text-xl font-semibold leading-none text-gray-800">{tvd || '–'}</div>
+                            <div className={`${selected ? 'text-2xl' : 'text-xl'} font-semibold leading-none text-gray-800`}>{tvd || '–'}</div>
                           </>
                         )}
                       </td>
@@ -1584,9 +1561,26 @@ function BankTable({
                         )}
                       </td>
                       <td className="px-1 py-0 align-middle">
-                        <MilkStepper value={s.milk_kg} disabled={!canWrite} onSave={(kg) => void saveMilk(s, kg)} label={s.animal?.lauf_nr ?? tvd} step={milking.step} holdStep={milking.holdStep} />
+                        <MilkValue kg={selected && entry ? entry.draft : kgOf(s.milk_kg)} canWrite={canWrite} selected={selected} label={milkLabel} onTap={() => tapSlot(s)} />
                       </td>
                     </tr>
+                    {selected && entry && (
+                      <tr ref={entryBarRef} className="border-b-2 border-brand-600 bg-brand-50">
+                        <td colSpan={5} className="px-1 pb-2 pt-1 shadow-[inset_4px_0_0_var(--brand-600)]">
+                          <MilkEntryBar
+                            entry={entry}
+                            label={milkLabel}
+                            step={milking.step}
+                            holdStep={milking.holdStep}
+                            onBump={(d) => setEntry((e) => bumpDraft(e, d))}
+                            onSet={(kg) => setEntry((e) => setDraft(e, kg))}
+                            onStartEdit={() => setEntry((e) => startEntryEdit(e))}
+                            onConfirm={confirmMilk}
+                            onCancel={() => setEntry((e) => cancelEntry(e))}
+                          />
+                        </td>
+                      </tr>
+                    )}
                     {noteFor === s.id && (
                       <tr className="border-b bg-gray-50">
                         <td colSpan={5} className="px-2 py-2">

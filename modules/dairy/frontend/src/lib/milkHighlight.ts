@@ -47,6 +47,7 @@ export function highlightMap(
 export interface HighlightAlert {
   key: string
   text: string
+  position: number
 }
 
 /** Hinweise für hervorgehobene Tiere, die in dieser Bank noch nicht gemeldet wurden (`seen` enthält «Bank|Tier»). */
@@ -59,9 +60,16 @@ export function newAlerts(bankId: string, slots: HighlightSlot[], map: Map<strin
     const key = `${bankId}|${s.animal_id}`
     if (seen.has(key) || local.has(key)) continue
     local.add(key)
-    out.push({ key, text: `Platz ${s.position}: ${s.label ?? '?'} – ${names.join(' / ')}` })
+    out.push({ key, text: `Platz ${s.position}: ${s.label ?? '?'} – ${names.join(' / ')}`, position: s.position })
   }
   return out
+}
+
+/** Eine einzige kurze Meldung für alle neu eingelesenen Hervorhebungen (Einzelheiten stehen in der Legende über der Tabelle). */
+export function alertSummary(alerts: Pick<HighlightAlert, 'position'>[]): string | null {
+  if (alerts.length === 0) return null
+  const places = alerts.map((a) => a.position).sort((a, b) => a - b)
+  return `★ ${alerts.length} ${alerts.length === 1 ? 'Hervorhebung' : 'Hervorhebungen'}: Platz ${places.join(', ')}`
 }
 
 export interface MilkDay {

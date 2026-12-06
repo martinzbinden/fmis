@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeLists, earTagParts, HIGHLIGHT_COLORS, highlightColors, highlightLegend, highlightMap, lastMilk, newAlerts } from './milkHighlight'
+import { activeLists, alertSummary, earTagParts, HIGHLIGHT_COLORS, highlightColors, highlightLegend, highlightMap, lastMilk, newAlerts } from './milkHighlight'
 
 const lists = [
   { id: 'L1', name: 'Lämmer weg 4.12.' },
@@ -47,6 +47,11 @@ describe('newAlerts', () => {
     first.forEach((a) => seen.add(a.key))
     expect(newAlerts('bank1', slots, m, seen)).toEqual([])
     expect(newAlerts('bank2', slots, m, seen)).toHaveLength(2)
+  })
+  it('fasst neue Hervorhebungen in einer Meldung zusammen', () => {
+    expect(alertSummary([])).toBeNull()
+    expect(alertSummary([{ position: 7 }])).toBe('★ 1 Hervorhebung: Platz 7')
+    expect(alertSummary(newAlerts('bank3', slots, m, new Set()))).toBe('★ 2 Hervorhebungen: Platz 3, 7')
   })
 })
 

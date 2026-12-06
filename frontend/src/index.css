@@ -104,6 +104,10 @@ html[data-stall='on'] main a:not([class]) {
   textarea {
     font-size: 16px !important;
   }
+  /* grosse Zahlenfelder (z.B. Milchwägung: Wert zwischen − und +) bleiben gross */
+  input.input-xl:not([type='checkbox']):not([type='radio']) {
+    font-size: 1.75rem !important;
+  }
 }
 
 /* Leiste, die unter der Kopfzeile klebt (z.B. Umschalter + Schnellauswahl der Karten): blendet sich die Kopfzeile beim
