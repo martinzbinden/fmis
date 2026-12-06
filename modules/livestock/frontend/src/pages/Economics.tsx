@@ -6,6 +6,7 @@ import { fmtChf, num } from '../lib/format'
 import type { AnimalEconomics } from '../types'
 import { TvdNr } from '@fmis/core/AnimalTag'
 import PageTitle from '@fmis/core/PageTitle'
+import DataCard, { CardStat } from '@fmis/core/DataCard'
 
 interface Row extends AnimalEconomics {
   animal_id: string
@@ -30,6 +31,22 @@ async function loadEconomics(pg: PGlite): Promise<Row[]> {
 }
 
 type SortKey = 'profit' | 'ear_tag' | 'total_revenue'
+
+// Gemeinsam für Tabelle und Karte
+const profitTone = (v: number) => (v >= 0 ? 'text-green-700' : 'text-red-600')
+const butcherText = (r: Row) => (num(r.butcher_cost) ? fmtChf(r.butcher_cost) : '–')
+
+function AnimalLink({ r, className = 'min-h-10' }: { r: Row; className?: string }) {
+  return (
+    <Link to={`/livestock/tiere/${r.animal_id}`} className={`inline-flex max-w-full min-w-0 items-center font-medium text-brand-700 ${className}`}>
+      <TvdNr earTag={r.ear_tag} className="underline underline-offset-2" />
+    </Link>
+  )
+}
+
+function Profit({ value, className = '' }: { value: number; className?: string }) {
+  return <span className={`whitespace-nowrap font-semibold tabular-nums ${profitTone(value)} ${className}`}>{fmtChf(value)}</span>
+}
 
 export default function Economics() {
   const { data, loading } = useQuery(loadEconomics)
@@ -81,7 +98,28 @@ export default function Economics() {
 
       <section>
         <h2 className="mb-2 text-sm font-semibold text-gray-600">Nach Gruppe</h2>
-        <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
+        <ul className="space-y-2 sm:hidden print:hidden">
+          {byGroup.map((g) => (
+            <DataCard
+              key={g.name}
+              head={<span className="block truncate font-semibold text-gray-800">{g.name}</span>}
+              aside={
+                <>
+                  <span className="block text-xs text-gray-500">Gewinn</span>
+                  <Profit value={g.profit} className="block text-lg leading-tight" />
+                </>
+              }
+              stats={
+                <>
+                  <CardStat label="Tiere">{g.count}</CardStat>
+                  <CardStat label="Erlös">{fmtChf(g.revenue)}</CardStat>
+                  <CardStat label="Kosten">{fmtChf(g.cost)}</CardStat>
+                </>
+              }
+            />
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto rounded-lg bg-white shadow-sm sm:block print:block">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
               <tr>
@@ -99,11 +137,7 @@ export default function Economics() {
                   <td className="px-3 py-2 text-right">{g.count}</td>
                   <td className="px-3 py-2 text-right">{fmtChf(g.revenue)}</td>
                   <td className="px-3 py-2 text-right">{fmtChf(g.cost)}</td>
-                  <td
-                    className={`px-3 py-2 text-right font-semibold ${g.profit >= 0 ? 'text-green-700' : 'text-red-600'}`}
-                  >
-                    {fmtChf(g.profit)}
-                  </td>
+                  <td className={`px-3 py-2 text-right font-semibold ${profitTone(g.profit)}`}>{fmtChf(g.profit)}</td>
                 </tr>
               ))}
             </tbody>
@@ -112,9 +146,10 @@ export default function Economics() {
       </section>
 
       <section>
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2 flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-gray-600">Nach Tier</h2>
           <select
+            aria-label="Sortieren nach"
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as SortKey)}
             className="min-h-11 rounded border border-gray-300 px-2 py-1 text-sm sm:min-h-0"
@@ -124,7 +159,35 @@ export default function Economics() {
             <option value="ear_tag">Sortiert nach Ohrmarke</option>
           </select>
         </div>
-        <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
+        <ul className="space-y-2 sm:hidden print:hidden">
+          {rows.map((r) => (
+            <DataCard
+              key={r.animal_id}
+              head={
+                <>
+                  <AnimalLink r={r} className="min-h-11" />
+                  <div className="truncate text-xs text-gray-500">{r.group_name ?? 'Ohne Gruppe'}</div>
+                </>
+              }
+              aside={
+                <>
+                  <span className="block text-xs text-gray-500">Gewinn</span>
+                  <Profit value={num(r.profit) ?? 0} className="block text-lg leading-tight" />
+                </>
+              }
+              stats={
+                <>
+                  <CardStat label="Erlös">{fmtChf(r.total_revenue)}</CardStat>
+                  <CardStat label="Anschaffung">{fmtChf(r.purchase_cost)}</CardStat>
+                  <CardStat label="Medikamente">{fmtChf(r.medication_cost)}</CardStat>
+                  <CardStat label="Anteil Gruppenkosten">{fmtChf(r.allocated_group_cost)}</CardStat>
+                  <CardStat label="Metzger">{butcherText(r)}</CardStat>
+                </>
+              }
+            />
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto rounded-lg bg-white shadow-sm sm:block print:block">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
               <tr>
@@ -142,23 +205,15 @@ export default function Economics() {
               {rows.map((r) => (
                 <tr key={r.animal_id} className="border-t">
                   <td className="px-3 py-2">
-                    <Link to={`/livestock/tiere/${r.animal_id}`} className="inline-flex min-h-10 items-center font-medium text-brand-700">
-                      <TvdNr earTag={r.ear_tag} className="underline underline-offset-2" />
-                    </Link>
+                    <AnimalLink r={r} />
                   </td>
                   <td className="px-3 py-2 text-gray-500">{r.group_name ?? '–'}</td>
                   <td className="px-3 py-2 text-right">{fmtChf(r.purchase_cost)}</td>
                   <td className="px-3 py-2 text-right">{fmtChf(r.medication_cost)}</td>
                   <td className="px-3 py-2 text-right">{fmtChf(r.allocated_group_cost)}</td>
-                  <td className="px-3 py-2 text-right">{num(r.butcher_cost) ? fmtChf(r.butcher_cost) : '–'}</td>
+                  <td className="px-3 py-2 text-right">{butcherText(r)}</td>
                   <td className="px-3 py-2 text-right">{fmtChf(r.total_revenue)}</td>
-                  <td
-                    className={`px-3 py-2 text-right font-semibold ${
-                      (num(r.profit) ?? 0) >= 0 ? 'text-green-700' : 'text-red-600'
-                    }`}
-                  >
-                    {fmtChf(r.profit)}
-                  </td>
+                  <td className={`px-3 py-2 text-right font-semibold ${profitTone(num(r.profit) ?? 0)}`}>{fmtChf(r.profit)}</td>
                 </tr>
               ))}
             </tbody>

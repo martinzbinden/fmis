@@ -29,6 +29,7 @@ import {
   type LambResult,
 } from '../lib/fattening'
 import PageTitle from '@fmis/core/PageTitle'
+import DataCard, { CardStat } from '@fmis/core/DataCard'
 
 const fr = (v: number) => v.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const n1 = (v: number) => v.toLocaleString('de-CH', { maximumFractionDigits: 1 })
@@ -50,7 +51,7 @@ export default function Fattening() {
   const sexes = ['m', 'w', 'k', 'x'].filter((k) => rows.some((r) => sexKey(r.input.sex) === k))
   const shown = inYear.filter((r) => (!delivery || r.input.slaughter_date === delivery) && (!sex || sexKey(r.input.sex) === sex))
   const sum = summarize(shown)
-  const chip = (on: boolean) => `min-h-10 rounded-full border px-3 text-sm ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-300 bg-white text-gray-700'}`
+  const chip = (on: boolean) => `min-h-11 sm:min-h-10 rounded-full border px-3 text-sm ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-300 bg-white text-gray-700'}`
 
   if (loading && !data) return <div className="p-4 text-center text-gray-500">Lädt…</div>
 
@@ -87,7 +88,7 @@ export default function Fattening() {
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <PageTitle icon="geld">Mastauswertung</PageTitle>
-        <Link to="/livestock/schlachtungen" className="inline-flex min-h-10 items-center text-sm text-brand-700">
+        <Link to="/livestock/schlachtungen" className="inline-flex min-h-11 sm:min-h-10 items-center text-sm text-brand-700">
           Schlachtungen →
         </Link>
       </div>
@@ -103,7 +104,7 @@ export default function Fattening() {
           <button
             type="button"
             onClick={() => document.getElementById('methode')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            className="min-h-10 rounded-lg border border-amber-400 bg-white px-3 font-medium"
+            className="min-h-11 sm:min-h-10 rounded-lg border border-amber-400 bg-white px-3 font-medium"
           >
             Zu den Annahmen
           </button>
@@ -247,21 +248,64 @@ function LtzHistogram({ rows }: { rows: LambResult[] }) {
   )
 }
 
+type GroupSummary = FatteningGroup['summary']
+
+/** Kennzahlen je Gruppe für Tabelle und Karte; `card` = Bezeichnung in der Karte. */
+const GROUP_STATS: { key: string; label: string; card: string; value: (s: GroupSummary) => string }[] = [
+  { key: 'age', label: 'Ø Alter', card: 'Ø Alter', value: (s) => dash(s.meanAge, (v) => `${v} T.`) },
+  { key: 'sg', label: 'Ø SG', card: 'Ø Schlachtgewicht', value: (s) => dash(s.meanSg, (v) => `${n1(v)} kg`) },
+  { key: 'ntz', label: 'Ø NTZ', card: 'Ø NTZ', value: (s) => dash(s.meanNtz, (v) => `${v} g`) },
+  { key: 'ltz', label: 'Ø LTZ', card: 'Ø LTZ', value: (s) => dash(s.meanLtz, (v) => `${v} g`) },
+  { key: 'dm', label: 'Ø TS/Tier', card: 'Ø TS je Tier', value: (s) => dash(s.meanDm, (v) => `${n1(v)} kg`) },
+]
+const groupDb = (s: GroupSummary) => dash(s.meanMargin, fr)
+const groupPerHour = (s: GroupSummary) => dash(s.marginPerHour, fr)
+
 function GroupTable({ title, groups, labour }: { title: string; groups: FatteningGroup[]; labour?: boolean }) {
   return (
     <section className="rounded-lg bg-white p-3 shadow-sm">
       <h2 className="mb-1 text-sm font-semibold text-gray-700">{title}</h2>
-      <div className="overflow-x-auto">
+      <ul className="space-y-2 sm:hidden print:hidden">
+        {groups.map((g) => (
+          <DataCard
+            key={g.key}
+            className="border border-gray-200"
+            head={
+              <>
+                <div className="break-words font-medium text-gray-800">{g.label}</div>
+                <div className="text-xs text-gray-500">n = {g.summary.n}</div>
+              </>
+            }
+            aside={
+              <>
+                <span className="block text-xs text-gray-500">Ø DB Fr.</span>
+                <span className="block font-semibold tabular-nums">{groupDb(g.summary)}</span>
+              </>
+            }
+            stats={
+              <>
+                {GROUP_STATS.map((c) => (
+                  <CardStat key={c.key} label={c.card}>
+                    {c.value(g.summary)}
+                  </CardStat>
+                ))}
+                {labour && <CardStat label="Fr./h Arbeit">{groupPerHour(g.summary)}</CardStat>}
+              </>
+            }
+          />
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto sm:block print:block">
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-gray-500">
             <tr>
               <th className="py-1 pr-2" />
               <th className="whitespace-nowrap pr-2 text-right">n</th>
-              <th className="whitespace-nowrap pr-2 text-right">Ø Alter</th>
-              <th className="whitespace-nowrap pr-2 text-right">Ø SG</th>
-              <th className="whitespace-nowrap pr-2 text-right">Ø NTZ</th>
-              <th className="whitespace-nowrap pr-2 text-right">Ø LTZ</th>
-              <th className="whitespace-nowrap pr-2 text-right">Ø TS/Tier</th>
+              {GROUP_STATS.map((c) => (
+                <th key={c.key} className="whitespace-nowrap pr-2 text-right">
+                  {c.label}
+                </th>
+              ))}
               <th className="whitespace-nowrap pr-2 text-right">Ø DB</th>
               {labour && <th className="whitespace-nowrap pr-2 text-right">Fr./h</th>}
             </tr>
@@ -271,13 +315,13 @@ function GroupTable({ title, groups, labour }: { title: string; groups: Fattenin
               <tr key={g.key}>
                 <td className="py-1 pr-2 text-gray-700">{g.label}</td>
                 <td className="whitespace-nowrap pr-2 text-right tabular-nums text-gray-600">{g.summary.n}</td>
-                <td className="whitespace-nowrap pr-2 text-right tabular-nums">{dash(g.summary.meanAge, (v) => `${v} T.`)}</td>
-                <td className="whitespace-nowrap pr-2 text-right tabular-nums">{dash(g.summary.meanSg, (v) => `${n1(v)} kg`)}</td>
-                <td className="whitespace-nowrap pr-2 text-right tabular-nums">{dash(g.summary.meanNtz, (v) => `${v} g`)}</td>
-                <td className="whitespace-nowrap pr-2 text-right tabular-nums">{dash(g.summary.meanLtz, (v) => `${v} g`)}</td>
-                <td className="whitespace-nowrap pr-2 text-right tabular-nums">{dash(g.summary.meanDm, (v) => `${n1(v)} kg`)}</td>
-                <td className="whitespace-nowrap pr-2 text-right font-semibold tabular-nums">{dash(g.summary.meanMargin, fr)}</td>
-                {labour && <td className="whitespace-nowrap pr-2 text-right tabular-nums">{dash(g.summary.marginPerHour, fr)}</td>}
+                {GROUP_STATS.map((c) => (
+                  <td key={c.key} className="whitespace-nowrap pr-2 text-right tabular-nums">
+                    {c.value(g.summary)}
+                  </td>
+                ))}
+                <td className="whitespace-nowrap pr-2 text-right font-semibold tabular-nums">{groupDb(g.summary)}</td>
+                {labour && <td className="whitespace-nowrap pr-2 text-right tabular-nums">{groupPerHour(g.summary)}</td>}
               </tr>
             ))}
           </tbody>
@@ -308,7 +352,7 @@ const COLUMNS: Column[] = [
       const tag = r.input.animal_key ?? r.input.ear_tag
       if (!tag) return '–'
       return r.input.livestock_id ? (
-        <Link to={`/livestock/tiere/${r.input.livestock_id}`} className="inline-flex min-h-10 items-center font-medium text-brand-700">
+        <Link to={`/livestock/tiere/${r.input.livestock_id}`} className="inline-flex min-h-11 items-center font-medium text-brand-700 sm:min-h-10">
           <TvdNr earTag={tag} className="underline underline-offset-2" />
         </Link>
       ) : (
@@ -394,6 +438,41 @@ const COLUMNS: Column[] = [
   { key: 'dbday', label: 'DB/Tag', value: (r) => r.marginPerDay, right: true, render: (r) => dash(r.marginPerDay, fr) },
 ]
 
+const COLUMN = Object.fromEntries(COLUMNS.map((c) => [c.key, c])) as Record<string, Column>
+
+/** Zelleninhalt, gleich in Tabelle und Karte. */
+function cellEl(c: Column, r: LambResult): ReactNode {
+  return c.render ? c.render(r) : dash(c.value(r) as number | null, (v) => (typeof v === 'number' ? n1(v) : String(v)))
+}
+
+/** Karte (unter sm): Kennzahlen oben bzw. hinter «mehr», mit ausgeschriebener Bezeichnung. */
+const CARD_STATS: [string, string][] = [
+  ['sg', 'SG kg'],
+  ['lg', 'LG kg'],
+  ['ntz', 'NTZ g/Tag'],
+  ['ltz', 'LTZ g/Tag'],
+  ['fcr', 'FVW kg TS/kg'],
+  ['dbday', 'DB/Tag Fr.'],
+]
+const CARD_MORE: [string, string][] = [
+  ['start', 'Mastbeginn'],
+  ['days', 'Masttage'],
+  ['mtz', 'MTZ g/Tag'],
+  ['dm', 'TS kg'],
+  ['ed', 'NEV/TS MJ/kg'],
+  ['rev', 'Erlös Fr.'],
+  ['cost', 'Kosten Fr.'],
+]
+
+/** Auswahlfeld «Sortieren nach» in der Kartenansicht. */
+const SORT_LABEL: Record<string, string> = {
+  ...Object.fromEntries([...CARD_STATS, ...CARD_MORE]),
+  sex: 'Geschlecht',
+  age: 'Alter Tage',
+  tax: 'Taxation',
+  db: 'DB Fr.',
+}
+
 /** Zusätzliche Spalten nur in der CSV. */
 const CSV_EXTRA: Column[] = [
   { key: 'date', label: 'Schlachtdatum', value: (r) => r.input.slaughter_date },
@@ -460,48 +539,108 @@ function AnimalTable({ rows }: { rows: LambResult[] }) {
   return (
     <section className="rounded-lg bg-white p-3 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="min-h-10 text-sm font-semibold text-brand-700">
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="min-h-11 text-sm font-semibold text-brand-700 sm:min-h-10">
           {open ? '▾' : '▸'} Einzelne Lämmer ({rows.length})
         </button>
-        <button type="button" onClick={() => downloadCsv(sorted)} className="min-h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700">
+        <button type="button" onClick={() => downloadCsv(sorted)} className="min-h-11 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 sm:min-h-10">
           CSV
         </button>
       </div>
       {open && (
-        <div className="mt-2 overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-gray-500">
-              <tr>
-                {COLUMNS.map((c) => {
-                  const active = sort.key === c.key
-                  return (
-                    <th key={c.key} className={`pr-2 ${c.right ? 'text-right' : ''}`} aria-sort={active ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
-                      <button
-                        type="button"
-                        title={c.title}
-                        onClick={() => setSort({ key: c.key, asc: active ? !sort.asc : true })}
-                        className={`min-h-10 whitespace-nowrap ${active ? 'font-semibold text-gray-900' : ''}`}
-                      >
-                        {c.label}
-                        {active ? (sort.asc ? ' ▲' : ' ▼') : ''}
-                      </button>
-                    </th>
-                  )
-                })}
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {sorted.map((r) => (
-                <tr key={r.input.id}>
+        <div className="mt-2">
+          <div className="space-y-2 sm:hidden print:hidden">
+            <div className="flex items-center gap-2">
+              <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-gray-700">
+                <span className="shrink-0">Sortieren nach</span>
+                <select
+                  value={sort.key}
+                  onChange={(e) => setSort({ key: e.target.value, asc: true })}
+                  className="min-h-11 min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 text-sm"
+                >
                   {COLUMNS.map((c) => (
-                    <td key={c.key} className={`whitespace-nowrap py-1 pr-2 tabular-nums ${c.right ? 'text-right' : ''}`}>
-                      {c.render ? c.render(r) : dash(c.value(r) as number | null, (v) => (typeof v === 'number' ? n1(v) : String(v)))}
-                    </td>
+                    <option key={c.key} value={c.key}>
+                      {SORT_LABEL[c.key] ?? c.label}
+                    </option>
                   ))}
-                </tr>
+                </select>
+              </label>
+              <button
+                type="button"
+                onClick={() => setSort({ key: sort.key, asc: !sort.asc })}
+                aria-label={sort.asc ? 'aufsteigend, umkehren' : 'absteigend, umkehren'}
+                className="min-h-11 min-w-11 shrink-0 rounded border border-gray-300 bg-white px-2 text-sm text-gray-700"
+              >
+                {sort.asc ? '▲' : '▼'}
+              </button>
+            </div>
+            <ul className="space-y-2">
+              {sorted.map((r) => (
+                <DataCard
+                  key={r.input.id}
+                  className="border border-gray-200"
+                  head={
+                    <>
+                      <span className="inline-flex min-h-11 min-w-0 max-w-full items-center font-semibold">{cellEl(COLUMN.tag, r)}</span>
+                      <div className="text-xs text-gray-500">
+                        {cellEl(COLUMN.sex, r)} · {dash(r.ageDays, (v) => `${v} Tage`)} · Tax. {r.input.classification ?? '–'}
+                      </div>
+                    </>
+                  }
+                  aside={
+                    <>
+                      <span className="block text-xs text-gray-500">DB Fr.</span>
+                      <span className="block text-lg leading-tight tabular-nums">{cellEl(COLUMN.db, r)}</span>
+                    </>
+                  }
+                  stats={CARD_STATS.map(([k, label]) => (
+                    <CardStat key={k} label={label}>
+                      {cellEl(COLUMN[k], r)}
+                    </CardStat>
+                  ))}
+                  more={CARD_MORE.map(([k, label]) => (
+                    <CardStat key={k} label={label} className={k === 'start' ? 'col-span-2' : ''}>
+                      {cellEl(COLUMN[k], r)}
+                    </CardStat>
+                  ))}
+                />
               ))}
-            </tbody>
-          </table>
+            </ul>
+          </div>
+          <div className="hidden overflow-x-auto sm:block print:block">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-gray-500">
+                <tr>
+                  {COLUMNS.map((c) => {
+                    const active = sort.key === c.key
+                    return (
+                      <th key={c.key} className={`pr-2 ${c.right ? 'text-right' : ''}`} aria-sort={active ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
+                        <button
+                          type="button"
+                          title={c.title}
+                          onClick={() => setSort({ key: c.key, asc: active ? !sort.asc : true })}
+                          className={`min-h-10 whitespace-nowrap ${active ? 'font-semibold text-gray-900' : ''}`}
+                        >
+                          {c.label}
+                          {active ? (sort.asc ? ' ▲' : ' ▼') : ''}
+                        </button>
+                      </th>
+                    )
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {sorted.map((r) => (
+                  <tr key={r.input.id}>
+                    {COLUMNS.map((c) => (
+                      <td key={c.key} className={`whitespace-nowrap py-1 pr-2 tabular-nums ${c.right ? 'text-right' : ''}`}>
+                        {cellEl(c, r)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-gray-600">
             <dt className="font-semibold">Alter</dt>
             <dd>Alter am Schlachttag in Tagen</dd>
@@ -590,7 +729,7 @@ function Method({ settings, onSave }: { settings: FatteningSettings; onSave: (s:
                   step={step}
                   value={value[key]}
                   onChange={(e) => set({ ...value, [key]: Number(e.target.value) })}
-                  className="min-h-10 w-24 rounded border border-gray-300 px-2 py-1 text-right text-sm"
+                  className="min-h-11 sm:min-h-10 w-24 rounded border border-gray-300 px-2 py-1 text-right text-sm"
                 />
               ) : (
                 <ReadValue>{value[key]}</ReadValue>
@@ -605,7 +744,7 @@ function Method({ settings, onSave }: { settings: FatteningSettings; onSave: (s:
               <label className="flex items-center justify-between gap-2 text-xs text-gray-600">
                 Wachstumspotenzial
                 {editing ? (
-                  <select value={value.growthPotential} onChange={(e) => set({ ...value, growthPotential: e.target.value === 'gering' ? 'gering' : 'hoch' })} className="min-h-10 rounded border border-gray-300 px-2 text-sm">
+                  <select value={value.growthPotential} onChange={(e) => set({ ...value, growthPotential: e.target.value === 'gering' ? 'gering' : 'hoch' })} className="min-h-11 sm:min-h-10 rounded border border-gray-300 px-2 text-sm">
                     <option value="hoch">hoch</option>
                     <option value="gering">gering</option>
                   </select>

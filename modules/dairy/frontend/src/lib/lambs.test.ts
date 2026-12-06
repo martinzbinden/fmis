@@ -72,6 +72,8 @@ describe('buildLambs', () => {
   it('kennzeichnet Lämmer ohne Ohrmarke mit Meldezeitpunkt, Nummer im Wurf und Mutter', () => {
     expect(unmarkedLabel({ reportedAt: '2026-11-02T13:32:00', birthDate: '2026-11-02', litter: 3, litterIndex: 2 }, '101')).toBe('prov. 101-2 · gemeldet 2.11. 13:32 · 2/3 · Mutter 101')
     expect(unmarkedLabel({ reportedAt: null, birthDate: '2026-11-02', litter: 1, litterIndex: 1 }, null)).toBe('geboren 2.11.')
+    // in Listen, die die Mutter daneben als Link zeigen
+    expect(unmarkedLabel({ reportedAt: '2026-11-02T13:32:00', birthDate: '2026-11-02', litter: 3, litterIndex: 2 }, '101', { dam: false })).toBe('prov. 101-2 · gemeldet 2.11. 13:32 · 2/3')
   })
 
   it('lässt abgegangene Tiere weg', () => {

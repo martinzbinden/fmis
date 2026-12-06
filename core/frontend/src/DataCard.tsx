@@ -1,5 +1,7 @@
-// Karte je Tier für schmale Schirme (unter sm), anstelle einer breiten Tabellenzeile: oben das Tier, darunter
-// Eltern, dann Kennzahlen als Paare «Bezeichnung Wert» im 2-Spalten-Raster; Weniger Wichtiges hinter «mehr ▾».
+// Karte je Zeile für schmale Schirme (unter sm), anstelle einer breiten Tabellenzeile: oben der Titel (Tier, Gruppe …),
+// darunter Zusatzzeilen (z.B. Eltern), dann Kennzahlen als Paare «Bezeichnung Wert» im 2-Spalten-Raster; weniger
+// Wichtiges hinter «mehr ▾». Muster auf der Seite: Karten `sm:hidden print:hidden` in einer <ul>, Tabelle
+// `hidden sm:block print:block` – Filter, Sortierung und Handler gelten für beide.
 
 import { useEffect, useState, type ReactNode } from 'react'
 
@@ -28,7 +30,7 @@ export function CardStat({ label, children, className = '' }: { label: ReactNode
   )
 }
 
-export default function AnimalCard({
+export default function DataCard({
   id,
   className = '',
   head,
@@ -40,10 +42,11 @@ export default function AnimalCard({
 }: {
   id?: string
   className?: string
-  /** Tier (AnimalTag) und Kurzangaben */
+  /** Titel: Tier (AnimalTag), Gruppe … und Kurzangaben */
   head: ReactNode
   /** rechts oben, z.B. Rang oder Index */
   aside?: ReactNode
+  /** Zusatzzeilen unter dem Titel, z.B. Mutter und Vater */
   parents?: ReactNode
   /** CardStat-Paare */
   stats?: ReactNode

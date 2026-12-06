@@ -13,7 +13,7 @@ import { speciesOf } from '../lib/species'
 import { loadSettings } from './LambSelection'
 import { useProviandePrices } from '../lib/proviandePrices'
 import PageTitle from '@fmis/core/PageTitle'
-import AnimalCard, { CardStat } from '../components/AnimalCard'
+import AnimalCard, { CardStat } from '@fmis/core/DataCard'
 
 const settingsKey = (moduleKey: string) => `${moduleKey}_slaughter_lambs`
 

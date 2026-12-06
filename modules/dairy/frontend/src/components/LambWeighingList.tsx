@@ -20,7 +20,7 @@ export default function LambWeighingList({
   onDate,
 }: {
   moduleKey: string
-  lambs: (Lamb & { title: string })[]
+  lambs: (Lamb & { title: string; /** in der Zeile, ohne die Mutter (steht daneben als Link) */ shown?: string })[]
   damRefs: Map<string, DamRef>
   word: { one: string; many: string }
   date: string
@@ -132,7 +132,7 @@ export default function LambWeighingList({
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-baseline gap-x-2">
                           <b className={`min-w-0 ${tagged ? 'text-gray-900' : 'font-semibold text-gray-700'}`}>
-                            <LambTag lamb={l} title={l.title} moduleKey={moduleKey} />
+                            <LambTag lamb={l} title={l.shown ?? l.title} moduleKey={moduleKey} />
                           </b>
                           <span className="text-gray-700">{l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : ''}</span>
                           <span className="text-sm text-gray-700">{r.ageDays} T.</span>

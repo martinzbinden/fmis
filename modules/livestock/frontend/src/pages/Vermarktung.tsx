@@ -26,6 +26,7 @@ import {
   type StoredMarketPrices,
 } from '../lib/marketingData'
 import NumberInput from '@fmis/core/NumberInput'
+import DataCard, { CardStat } from '@fmis/core/DataCard'
 
 interface ActiveAnimal {
   id: string
@@ -75,6 +76,47 @@ function ageDays(birth: string | null, at: string): number | null {
   return Math.floor((new Date(at).getTime() - new Date(birth).getTime()) / 86_400_000)
 }
 
+type AnimalRow = {
+  a: ActiveAnimal
+  live: number | null
+  age: number | null
+  adult: boolean
+  carcass: number | null
+  market: ReturnType<typeof marketValue> | null
+  direct: ReturnType<typeof directValue> | null
+}
+
+// Gemeinsam für Tabelle und Karte
+function betterWay(r: AnimalRow): 'direkt' | 'markt' | null {
+  return r.market && r.direct ? (r.direct.net > r.market.revenue ? 'direkt' : 'markt') : null
+}
+
+function hintText({ adult, live, market }: AnimalRow): string {
+  return adult
+    ? 'Schaf (über 420 Tage)'
+    : live == null
+      ? 'keine Wägung'
+      : live > LA_MAX_LG
+        ? 'Schafpreis'
+        : live > LA_DEDUCTION_FROM_LG
+          ? `Abzug ${market?.weightDeduction.toFixed(2)}/kg`
+          : `noch ${(LA_DEDUCTION_FROM_LG - live).toFixed(1)} kg bis Abzug`
+}
+
+const betterTone = (r: AnimalRow, way: 'direkt' | 'markt') => (betterWay(r) === way ? 'font-semibold text-green-700' : '')
+const marketText = (r: AnimalRow) => (r.market ? fmtChf(r.market.revenue) : '–')
+const directText = (r: AnimalRow) => (r.direct ? fmtChf(r.direct.net) : '–')
+const deductionText = (d: number) => (d > 0 ? `−${d.toFixed(2)}` : '–')
+const deductionTone = (d: number) => (d > 0 ? 'text-red-600' : '')
+
+function AnimalLink({ a, className = 'min-h-10' }: { a: ActiveAnimal; className?: string }) {
+  return (
+    <Link to={`/livestock/tiere/${a.id}`} className={`inline-flex max-w-full min-w-0 items-center font-medium text-brand-700 ${className}`}>
+      <TvdNr earTag={a.ear_tag} className="underline underline-offset-2" />
+    </Link>
+  )
+}
+
 export default function Vermarktung() {
   const { data, loading } = useQuery(loadPage)
   // Der Betrieb schätzt seine Tiere im Mittel auf T3+.
@@ -84,7 +126,7 @@ export default function Vermarktung() {
   const [editDirect, setEditDirect] = useState<boolean | StoredDirectMarketing>(false)
   const grade = parseGrade(gradeText)
 
-  const rows = useMemo(() => {
+  const rows = useMemo((): AnimalRow[] => {
     if (!data) return []
     const today = todayIso()
     return data.animals.map((a) => {
@@ -130,9 +172,9 @@ export default function Vermarktung() {
       </p>
 
       <section className="rounded-lg bg-white p-4 shadow-sm">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-gray-600">Am Markt — Lebendgewicht bis zum Abzug</h2>
-          <label className="flex items-center gap-2 text-sm text-gray-600">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="min-w-0 text-sm font-semibold text-gray-600">Am Markt — Lebendgewicht bis zum Abzug</h2>
+          <label className="flex shrink-0 items-center gap-2 text-sm text-gray-600">
             Klasse
             <input
               value={gradeText}
@@ -142,7 +184,37 @@ export default function Vermarktung() {
             />
           </label>
         </div>
-        <div className="overflow-x-auto">
+        <ul className="space-y-2 sm:hidden print:hidden">
+          {examples.map((e) => (
+            <DataCard
+              key={e.live}
+              className="border border-gray-200 shadow-none"
+              head={
+                <>
+                  <span className="block font-semibold text-gray-800 tabular-nums">{e.live} kg LG</span>
+                  <span className="block text-xs text-gray-500 tabular-nums">{e.carcass.toFixed(1)} kg SG</span>
+                </>
+              }
+              aside={
+                <>
+                  <span className="block text-xs text-gray-500">Markt</span>
+                  <span className="block whitespace-nowrap font-semibold tabular-nums">{fmtChf(e.market.revenue)}</span>
+                </>
+              }
+              stats={
+                <>
+                  <CardStat label="Direkt netto">
+                    <span className="whitespace-nowrap">{fmtChf(e.direct.net)}</span>
+                  </CardStat>
+                  <CardStat label="Abzug/kg">
+                    <span className={deductionTone(e.market.weightDeduction)}>{deductionText(e.market.weightDeduction)}</span>
+                  </CardStat>
+                </>
+              }
+            />
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block print:block">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase text-gray-500">
               <tr>
@@ -158,8 +230,8 @@ export default function Vermarktung() {
                 <tr key={e.live} className="border-t">
                   <td className="py-1">{e.live} kg</td>
                   <td className="py-1 text-right">{e.carcass.toFixed(1)} kg</td>
-                  <td className={`py-1 text-right ${e.market.weightDeduction > 0 ? 'text-red-600' : ''}`}>
-                    {e.market.weightDeduction > 0 ? `−${e.market.weightDeduction.toFixed(2)}` : '–'}
+                  <td className={`py-1 text-right ${deductionTone(e.market.weightDeduction)}`}>
+                    {deductionText(e.market.weightDeduction)}
                   </td>
                   <td className="py-1 text-right">{fmtChf(e.market.revenue)}</td>
                   <td className="py-1 text-right">{fmtChf(e.direct.net)}</td>
@@ -185,7 +257,46 @@ export default function Vermarktung() {
         <h2 className="mb-2 text-sm font-semibold text-gray-600">
           Aktive Tiere — geschätzt mit {formatGrade(grade)} und letzter Wägung
         </h2>
-        <div className="overflow-x-auto">
+        <ul className="space-y-2 sm:hidden print:hidden">
+          {rows.map((r) => {
+            const way = betterWay(r)
+            return (
+              <DataCard
+                key={r.a.id}
+                className="border border-gray-200 shadow-none"
+                head={
+                  <>
+                    <AnimalLink a={r.a} className="min-h-11" />
+                    <div className="truncate text-xs text-gray-500">{hintText(r)}</div>
+                  </>
+                }
+                aside={
+                  way && (
+                    <>
+                      <span className="block text-xs text-gray-500">{way === 'direkt' ? 'Direkt netto' : 'Markt'}</span>
+                      <span className="block whitespace-nowrap text-lg font-semibold leading-tight text-green-700 tabular-nums">
+                        {way === 'direkt' ? directText(r) : marketText(r)}
+                      </span>
+                    </>
+                  )
+                }
+                stats={
+                  <>
+                    <CardStat label="Markt">
+                      <span className={`whitespace-nowrap ${betterTone(r, 'markt')}`}>{marketText(r)}</span>
+                    </CardStat>
+                    <CardStat label="Direkt netto">
+                      <span className={`whitespace-nowrap ${betterTone(r, 'direkt')}`}>{directText(r)}</span>
+                    </CardStat>
+                    <CardStat label="LG">{r.live != null ? `${r.live.toFixed(1)} kg` : '–'}</CardStat>
+                    <CardStat label="SG geschätzt">{r.carcass != null ? `${r.carcass.toFixed(1)} kg` : '–'}</CardStat>
+                  </>
+                }
+              />
+            )
+          })}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block print:block">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase text-gray-500">
               <tr>
@@ -198,33 +309,18 @@ export default function Vermarktung() {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ a, live, adult, carcass, market, direct: d }) => {
-                const better = market && d ? (d.net > market.revenue ? 'direkt' : 'markt') : null
-                const hint = adult
-                  ? 'Schaf (über 420 Tage)'
-                  : live == null
-                    ? 'keine Wägung'
-                    : live > LA_MAX_LG
-                      ? 'Schafpreis'
-                      : live > LA_DEDUCTION_FROM_LG
-                        ? `Abzug ${market?.weightDeduction.toFixed(2)}/kg`
-                        : `noch ${(LA_DEDUCTION_FROM_LG - live).toFixed(1)} kg bis Abzug`
+              {rows.map((r) => {
+                const { a, live, carcass } = r
                 return (
                   <tr key={a.id} className="border-t">
                     <td className="py-1">
-                      <Link to={`/livestock/tiere/${a.id}`} className="inline-flex min-h-10 items-center font-medium text-brand-700">
-                        <TvdNr earTag={a.ear_tag} className="underline underline-offset-2" />
-                      </Link>
+                      <AnimalLink a={a} />
                     </td>
                     <td className="py-1 text-right">{live != null ? `${live.toFixed(1)}` : '–'}</td>
                     <td className="py-1 text-right">{carcass != null ? carcass.toFixed(1) : '–'}</td>
-                    <td className={`py-1 text-right ${better === 'markt' ? 'font-semibold text-green-700' : ''}`}>
-                      {market ? fmtChf(market.revenue) : '–'}
-                    </td>
-                    <td className={`py-1 text-right ${better === 'direkt' ? 'font-semibold text-green-700' : ''}`}>
-                      {d ? fmtChf(d.net) : '–'}
-                    </td>
-                    <td className="py-1 text-xs text-gray-500">{hint}</td>
+                    <td className={`py-1 text-right ${betterTone(r, 'markt')}`}>{marketText(r)}</td>
+                    <td className={`py-1 text-right ${betterTone(r, 'direkt')}`}>{directText(r)}</td>
+                    <td className="py-1 text-xs text-gray-500">{hintText(r)}</td>
                   </tr>
                 )
               })}

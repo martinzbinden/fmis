@@ -49,7 +49,7 @@ const JOURNAL: Partial<Record<Action, JournalCategory>> = { fuetterung: 'fuetter
 type Status = 'alle' | 'saugend' | 'abgesetzt'
 
 /** Lamm mit Anzeige: Nummer/Ohrmarke, ohne Ohrmarke der Meldezeitpunkt der Ablammung */
-type Row = Lamb & { title: string }
+type Row = Lamb & { title: string; /** in der Zeile: ohne «Mutter …», die steht als Link darunter */ shown: string }
 const label = (l: Row) => l.title
 
 /** Lämmer (Kälber): Übersicht mit Filtern, Mehrfachauswahl und Aktionen. Eine gewählte
@@ -70,10 +70,11 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   }, [today, sheep])
   const lambs = useMemo<Row[]>(
     () =>
-      (data?.lambs ?? []).map((l) => ({
-        ...l,
-        title: l.earTag ? animalText({ lauf_nr: l.lauf_nr, ear_tag: l.earTag, name: l.name }) : unmarkedLabel(l, l.damId ? (data?.damLabel.get(l.damId) ?? null) : null),
-      })),
+      (data?.lambs ?? []).map((l) => {
+        const dam = l.damId ? (data?.damLabel.get(l.damId) ?? null) : null
+        const title = l.earTag ? animalText({ lauf_nr: l.lauf_nr, ear_tag: l.earTag, name: l.name }) : unmarkedLabel(l, dam)
+        return { ...l, title, shown: l.earTag ? title : unmarkedLabel(l, dam, { dam: false }) }
+      }),
     [data],
   )
 
@@ -253,7 +254,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-x-2">
                         <b className={`min-w-0 ${l.earTag ? 'text-gray-900' : 'font-semibold text-gray-700'}`}>
-                          <LambTag lamb={l} title={l.title} moduleKey={moduleKey} />
+                          <LambTag lamb={l} title={l.shown} moduleKey={moduleKey} />
                         </b>
                         <span className="text-gray-700">{l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : ''}</span>
                         <span className="text-sm text-gray-700">{l.ageDays} T.</span>

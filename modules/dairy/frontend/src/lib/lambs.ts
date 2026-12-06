@@ -338,10 +338,11 @@ export function litterIndexOf(importKey: string | null | undefined, fallback: nu
  * Wurf, z.B. «101-2». Bleibt gleich, bis die Ohrmarke erfasst ist (Nummer im Wurf aus der Erfassung der Geburt). */
 export const provisionalNr = (damLabel: string | null, litterIndex: number) => `${damLabel ?? '?'}-${litterIndex}`
 
-export function unmarkedLabel(l: Pick<Lamb, 'reportedAt' | 'birthDate' | 'litter' | 'litterIndex'>, damLabel: string | null): string {
+/** Kennung eines Jungtiers ohne Ohrmarke. `dam: false` lässt «Mutter …» weg, wo die Mutter gleich daneben als Link steht. */
+export function unmarkedLabel(l: Pick<Lamb, 'reportedAt' | 'birthDate' | 'litter' | 'litterIndex'>, damLabel: string | null, opts: { dam?: boolean } = {}): string {
   const d = l.reportedAt ? new Date(l.reportedAt) : null
   const when = d
     ? `gemeldet ${d.getDate()}.${d.getMonth() + 1}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
     : `geboren ${Number(l.birthDate.slice(8, 10))}.${Number(l.birthDate.slice(5, 7))}.`
-  return [damLabel ? `prov. ${provisionalNr(damLabel, l.litterIndex)}` : null, when, l.litter > 1 ? `${l.litterIndex}/${l.litter}` : null, damLabel ? `Mutter ${damLabel}` : null].filter(Boolean).join(' · ')
+  return [damLabel ? `prov. ${provisionalNr(damLabel, l.litterIndex)}` : null, when, l.litter > 1 ? `${l.litterIndex}/${l.litter}` : null, damLabel && opts.dam !== false ? `Mutter ${damLabel}` : null].filter(Boolean).join(' · ')
 }

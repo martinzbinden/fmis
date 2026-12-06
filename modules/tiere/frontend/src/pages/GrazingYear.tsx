@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import YearBarsChart from '@fmis/core/YearBarsChart'
 import { fmtNum, MONTHS } from '@fmis/core/yearSummary'
@@ -7,8 +7,12 @@ import { COUNTER_STYLE, COUNTER_TEXT } from '../components/CounterBadge'
 import { todayIso } from '../lib/format'
 import { loadHerdData } from '../lib/herds'
 import { compositionAt, compositionText } from '../lib/herdModel'
-import { accessIndex, groupYear, RAUS_SUMMER_WEIDE_DAYS, RAUS_WINTER_ACCESS_DAYS } from '../lib/outdoorAccess'
+import { accessIndex, groupYear, RAUS_SUMMER_WEIDE_DAYS, RAUS_WINTER_ACCESS_DAYS, type MonthUsage } from '../lib/outdoorAccess'
 import PageTitle from '@fmis/core/PageTitle'
+
+/** Angaben zu einem Monatsfeld (Tabelle: title, Handy: Zeile unter dem Raster). */
+const usageText = (u: MonthUsage) =>
+  `${u.weide} Weidetage, ${u.laufhof} Laufhoftage, ${u.present} Tage mit Tieren${u.counter ? ` — RAUS ${u.counter.done} von ${u.counter.target}: ${COUNTER_TEXT[u.counter.state]}` : ''}`
 
 /** Weidenutzung je Monat: Gruppen × Monate mit Weide- und Laufhoftagen,
  * eingefärbt nach dem RAUS-Zähler, dazu Tier-Weidetage aller Gruppen. */
@@ -16,8 +20,13 @@ export default function GrazingYear() {
   const today = todayIso()
   const thisYear = Number(today.slice(0, 4))
   const [params, setParams] = useSearchParams()
+  // Handy: offenes Monatsfeld (Gruppe + Monatsindex), eines gleichzeitig
+  const [open, setOpen] = useState<{ g: string; i: number } | null>(null)
   const year = Number(params.get('jahr')) || thisYear
-  const setYear = (y: number) => setParams({ jahr: String(y) }, { replace: true })
+  const setYear = (y: number) => {
+    setOpen(null)
+    setParams({ jahr: String(y) }, { replace: true })
+  }
   const { data, loading } = useQuery(() => loadHerdData(), [])
 
   const rows = useMemo(() => {
@@ -60,7 +69,61 @@ export default function GrazingYear() {
 
       {rows.length > 0 && (
         <>
-          <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
+          {/* Handy: je Gruppe eine Karte mit 4 × 3 Monaten */}
+          <div className="space-y-3 sm:hidden print:hidden">
+            {rows.map(({ g, usage }) => {
+              const comp = compositionAt(g.id, data!.members, data!.counts, compDate)
+              const sel = open?.g === g.id ? usage[open.i] : null
+              return (
+                <section key={g.id} className="rounded-lg bg-white p-3 shadow-sm">
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="truncate font-medium text-gray-800">{g.name}</h2>
+                      <p className="truncate text-xs text-gray-500">{comp.total ? `${comp.total}: ${compositionText(comp)}` : '—'}</p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <span className="block text-lg font-semibold tabular-nums text-gray-800">{fmtNum(usage.reduce((s, u) => s + u.weide, 0))}</span>
+                      <span className="block text-xs text-gray-500">Weidetage</span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 text-center">
+                    {usage.map((u, i) => {
+                      if (u.present <= 0) {
+                        return (
+                          <div key={u.month} className="flex min-h-14 flex-col items-center justify-center rounded bg-gray-50 text-gray-300">
+                            <span className="block text-xs text-gray-400">{MONTHS[i]}</span>
+                            <span className="block text-lg">·</span>
+                          </div>
+                        )
+                      }
+                      const isOpen = open?.g === g.id && open.i === i
+                      return (
+                        <button
+                          key={u.month}
+                          type="button"
+                          aria-expanded={isOpen}
+                          aria-label={`${MONTHS[i]}: ${usageText(u)}`}
+                          onClick={() => setOpen(isOpen ? null : { g: g.id, i })}
+                          className={`flex min-h-14 flex-col items-center justify-center rounded ${u.counter ? COUNTER_STYLE[u.counter.state] : 'bg-white text-gray-800 border border-gray-100'} ${isOpen ? 'ring-2 ring-brand-600' : ''}`}
+                        >
+                          <span className="block text-xs opacity-80">{MONTHS[i]}</span>
+                          <span className="block text-lg font-semibold leading-tight tabular-nums">{u.weide}</span>
+                          <span className="block text-[11px] leading-tight opacity-80">{u.laufhof ? `L ${u.laufhof}` : '\u00a0'}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {sel && (
+                    <p className="mt-2 text-xs text-gray-700" aria-live="polite">
+                      <b>{MONTHS[open!.i]}:</b> {usageText(sel)}
+                    </p>
+                  )}
+                </section>
+              )
+            })}
+          </div>
+
+          <div className="hidden overflow-x-auto rounded-lg bg-white shadow-sm sm:block print:block">
             <table className="w-full border-collapse text-xs">
               <thead>
                 <tr className="text-gray-500">
@@ -89,7 +152,7 @@ export default function GrazingYear() {
                             {u.present > 0 ? (
                               <span
                                 className={`block rounded px-1 py-1 ${c ? COUNTER_STYLE[c.state] : ''}`}
-                                title={`${u.weide} Weidetage, ${u.laufhof} Laufhoftage, ${u.present} Tage mit Tieren${c ? ` — RAUS ${c.done} von ${c.target}: ${COUNTER_TEXT[c.state]}` : ''}`}
+                                title={usageText(u)}
                               >
                                 <span className="block text-sm font-semibold">{u.weide}</span>
                                 <span className="block text-[10px] leading-tight opacity-80">{u.laufhof ? `L ${u.laufhof}` : ' '}</span>

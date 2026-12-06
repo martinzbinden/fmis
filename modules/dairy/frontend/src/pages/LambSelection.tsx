@@ -20,7 +20,7 @@ import { useMilkFeedSettings } from '../lib/milkFeed'
 import { DEFAULT_LAMB_VALUE, LAMB_VALUE_FIELDS, lambValue, lambValueTip, loadLambValueSettings, saveLambValueSettings, type LambValue, type LambValueSettings } from '../lib/lambValue'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
 import PageTitle from '@fmis/core/PageTitle'
-import AnimalCard, { CardStat, useNarrow } from '../components/AnimalCard'
+import AnimalCard, { CardStat, useNarrow } from '@fmis/core/DataCard'
 
 function settingsKey(moduleKey: string) {
   return `${moduleKey}_lamb_selection`

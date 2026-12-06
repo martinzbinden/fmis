@@ -6,13 +6,27 @@ import CounterBadge from '../components/CounterBadge'
 import { fmtDate, todayIso } from '../lib/format'
 import { loadHerdData, setLaufhof } from '../lib/herds'
 import { compositionAt, compositionText } from '../lib/herdModel'
-import { accessIndex, ACCESS_LABEL, daysInMonth, isWinterMonth, monthCounter, RAUS_SUMMER_WEIDE_DAYS, RAUS_WINTER_ACCESS_DAYS } from '../lib/outdoorAccess'
+import { monthGrid, WEEKDAYS_SHORT } from '../lib/monthGrid'
+import { accessIndex, ACCESS_LABEL, daysInMonth, isWinterMonth, monthCounter, RAUS_SUMMER_WEIDE_DAYS, RAUS_WINTER_ACCESS_DAYS, type GroupDay } from '../lib/outdoorAccess'
 import PageTitle from '@fmis/core/PageTitle'
 
 const CELL: Record<string, { text: string; cls: string }> = {
   weide: { text: 'W', cls: 'bg-emerald-100 text-emerald-800' },
   laufhof: { text: 'L', cls: 'bg-sky-200 text-sky-900' },
   laufhof_staendig: { text: 'L', cls: 'bg-sky-50 font-normal text-sky-400' },
+}
+
+/** Zelleninhalt für Tabelle und Handy-Kalender; null = Tag ohne Tiere. */
+function cellView(c: GroupDay | null, date: string, canWrite: boolean) {
+  if (!c || c.animals <= 0) return null
+  const look = c.kind ? CELL[c.kind] : null
+  const togglable = canWrite && c.kind !== 'weide' && c.stallLaufhof !== 'staendig'
+  return {
+    togglable,
+    text: look?.text ?? (togglable ? '·' : ''),
+    cls: look?.cls ?? (togglable ? 'text-gray-300 hover:bg-sky-50' : ''),
+    title: `${date}: ${c.kind ? ACCESS_LABEL[c.kind] : 'kein Auslauf'} (${c.animals} Tiere)`,
+  }
 }
 
 const shiftMonth = (month: string, by: number) => {
@@ -52,6 +66,16 @@ export default function OutdoorJournal() {
   const winter = isWinterMonth(month)
   const monthLabel = new Date(`${month}-15T12:00:00`).toLocaleDateString('de-CH', { month: 'long', year: 'numeric' })
   const lastDay = days[days.length - 1]
+  const grid = useMemo(() => monthGrid(month), [month])
+  const compDate = today < lastDay ? (today < days[0] ? days[0] : today) : lastDay
+  const view = idx
+    ? rows.map((r) => ({
+        ...r,
+        counter: monthCounter(idx, r.g.id, month, today),
+        comp: compositionAt(r.g.id, data!.members, data!.counts, compDate),
+        views: r.cells.map((c, i) => cellView(c, days[i], canWrite)),
+      }))
+    : []
 
   return (
     <div className="space-y-3 p-4 pb-24">
@@ -90,60 +114,109 @@ export default function OutdoorJournal() {
       {loading && !data && <p className="text-center text-gray-500">Lädt…</p>}
       {data && rows.length === 0 && <p className="rounded-lg bg-white p-4 text-sm text-gray-500 shadow-sm">Keine Gruppen mit Tieren in diesem Monat.</p>}
 
-      {rows.length > 0 && idx && (
-        <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
-          <table className="border-collapse text-xs">
-            <thead>
-              <tr className="text-gray-500">
-                <th className="sticky left-0 z-10 bg-white p-1 text-left font-medium">Gruppe</th>
-                {days.map((d) => {
-                  const dow = new Date(`${d}T12:00:00`).getDay()
-                  return (
-                    <th key={d} className={`w-6 min-w-6 p-0.5 text-center font-normal ${dow === 0 || dow === 6 ? 'text-gray-500' : ''} ${d === today ? 'text-brand-700 underline' : ''}`}>
-                      {Number(d.slice(8))}
-                    </th>
-                  )
-                })}
-                <th className="p-1 text-left font-medium">Tage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(({ g, cells }) => {
-                const counter = monthCounter(idx, g.id, month, today)
-                const compDate = today < lastDay ? (today < days[0] ? days[0] : today) : lastDay
-                const comp = compositionAt(g.id, data!.members, data!.counts, compDate)
-                return (
+      {view.length > 0 && (
+        <>
+          {/* Handy: je Gruppe eine Karte mit Monatskalender (Mo–So) */}
+          <div className="space-y-3 sm:hidden print:hidden">
+            {view.map(({ g, cells, counter, comp, views }) => (
+              <section key={g.id} className="rounded-lg bg-white p-3 shadow-sm">
+                <div className="mb-2 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="truncate font-medium text-gray-800">{g.name}</h2>
+                    <p className="truncate text-xs text-gray-500">{comp.total ? `${comp.total}: ${compositionText(comp)}` : '—'}</p>
+                  </div>
+                  {counter && (
+                    <div className="shrink-0">
+                      <CounterBadge c={counter} compact />
+                    </div>
+                  )}
+                </div>
+                <div className="grid grid-cols-7 gap-1 text-center">
+                  {WEEKDAYS_SHORT.map((w, i) => (
+                    <div key={w} className={`text-xs ${i >= 5 ? 'text-gray-400' : 'text-gray-500'}`}>
+                      {w}
+                    </div>
+                  ))}
+                  {grid.map((d, i) => {
+                    if (!d) return <div key={`leer-${i}`} />
+                    const di = Number(d.slice(8)) - 1
+                    const v = views[di]
+                    const isToday = d === today
+                    const ring = isToday ? 'ring-2 ring-brand-600' : ''
+                    const dayNum = <span className={`block text-[11px] leading-none ${isToday ? 'font-bold text-brand-700' : 'opacity-70'}`}>{di + 1}</span>
+                    if (!v) {
+                      return (
+                        <div key={d} className={`flex min-h-11 flex-col items-center justify-start rounded bg-gray-50 pt-1 text-gray-300 ${ring}`}>
+                          {dayNum}
+                        </div>
+                      )
+                    }
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        disabled={!v.togglable || busy}
+                        aria-label={v.title}
+                        onClick={() => void toggle(g.id, d, !cells[di]!.laufhofEntry)}
+                        className={`flex min-h-11 flex-col items-center justify-start rounded border border-gray-100 pt-1 font-semibold ${v.cls || 'text-gray-700'} ${ring}`}
+                      >
+                        {dayNum}
+                        <span className="block text-lg leading-tight">{v.text}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+
+          <div className="hidden overflow-x-auto rounded-lg bg-white shadow-sm sm:block print:block">
+            <table className="border-collapse text-xs">
+              <thead>
+                <tr className="text-gray-500">
+                  <th className="sticky left-0 z-10 bg-white p-1 text-left font-medium">Gruppe</th>
+                  {days.map((d) => {
+                    const dow = new Date(`${d}T12:00:00`).getDay()
+                    return (
+                      <th key={d} className={`w-6 min-w-6 p-0.5 text-center font-normal ${dow === 0 || dow === 6 ? 'text-gray-500' : ''} ${d === today ? 'text-brand-700 underline' : ''}`}>
+                        {Number(d.slice(8))}
+                      </th>
+                    )
+                  })}
+                  <th className="p-1 text-left font-medium">Tage</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.map(({ g, cells, counter, comp, views }) => (
                   <tr key={g.id} className="border-t">
                     <td className="sticky left-0 z-10 max-w-40 bg-white p-1">
                       <span className="block truncate font-medium text-gray-800">{g.name}</span>
                       <span className="block truncate text-xs text-gray-500">{comp.total ? `${comp.total}: ${compositionText(comp)}` : '—'}</span>
                     </td>
-                    {cells.map((c, i) => {
+                    {views.map((v, i) => {
                       const d = days[i]
-                      if (!c || c.animals <= 0) return <td key={d} className="border-l border-gray-100 bg-gray-50" />
-                      const look = c.kind ? CELL[c.kind] : null
-                      const togglable = canWrite && c.kind !== 'weide' && c.stallLaufhof !== 'staendig'
+                      if (!v) return <td key={d} className="border-l border-gray-100 bg-gray-50" />
                       return (
                         <td key={d} className="border-l border-gray-100 p-0">
                           <button
                             type="button"
-                            disabled={!togglable || busy}
-                            title={`${d}: ${c.kind ? ACCESS_LABEL[c.kind] : 'kein Auslauf'} (${c.animals} Tiere)`}
-                            onClick={() => void toggle(g.id, d, !c.laufhofEntry)}
-                            className={`block h-7 w-6 text-center font-semibold ${look?.cls ?? (togglable ? 'text-gray-300 hover:bg-sky-50' : '')}`}
+                            disabled={!v.togglable || busy}
+                            title={v.title}
+                            onClick={() => void toggle(g.id, d, !cells[i]!.laufhofEntry)}
+                            className={`block h-7 w-6 text-center font-semibold ${v.cls}`}
                           >
-                            {look?.text ?? (togglable ? '·' : '')}
+                            {v.text}
                           </button>
                         </td>
                       )
                     })}
                     <td className="whitespace-nowrap p-1">{counter && <CounterBadge c={counter} compact />}</td>
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       <p className="text-xs text-gray-500 print:hidden">Stand {fmtDate(today)}. Laufhof je Ort unter Herden → Orte.</p>
     </div>
