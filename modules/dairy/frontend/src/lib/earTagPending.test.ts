@@ -43,7 +43,7 @@ beforeAll(async () => {
     create table births (id uuid primary key, dam_id uuid, birth_date date, sire_key text, sire_ear_tag text, sire_name text,
       source text, import_key text, updated_at timestamptz not null default now(), deleted_at timestamptz);
     create table birth_offspring (id uuid primary key, birth_id uuid, ear_tag text, animal_key text, sex text, stillborn boolean, died_24h boolean,
-      died_on date, import_key text, loss_cause text, birth_weight_kg numeric(5,1), deleted_at timestamptz);
+      died_on date, import_key text, loss_cause text, birth_weight_kg numeric(5,1), color text, tail_length_cm numeric(4,1), deleted_at timestamptz);
     create table animal_weights (id uuid primary key, animal_id uuid, offspring_id uuid, weigh_date date not null, weight_kg numeric(5,1) not null, notes text, created_by text, updated_at timestamptz not null default now(), deleted_at timestamptz);
     create table lamb_selection (animal_key text, offspring_id uuid, purpose text, leaning text, updated_at timestamptz default now(), deleted_at timestamptz);
     insert into animals (id, ear_tag, lauf_nr) values ('${DAM}', 'CH1', '2106');

@@ -25,6 +25,8 @@ from psycopg_pool import AsyncConnectionPool
 # (die Testtiere des Mastplaners nutzen CH9999 mit tiefen Nummern)
 TAG_PREFIX = "CH1139999"
 NOTE = "Testdaten (lokal)"
+# (Farbe, Schwanzlänge cm) der Test-Lämmer; None = nicht erfasst
+SEED_COLOR_TAIL = [("weiss", 22.5), (None, None), ("schwarz", 24.0), ("braunweiss", None)]
 
 
 def _id() -> str:
@@ -82,9 +84,12 @@ async def _seed_lambs(pool: AsyncConnectionPool) -> int:
                         (_id(), _tag(n), birth_day, sex, NOTE),
                     )
                     created += 1
+                # Farbe und Schwanzlänge (TVD-Geburtsmeldung, schema/0042): teils erfasst, teils leer (= weiss)
+                color, tail = SEED_COLOR_TAIL[(i + j) % len(SEED_COLOR_TAIL)]
                 await conn.execute(
-                    "insert into birth_offspring (id, birth_id, ear_tag, animal_key, sex, birth_weight_kg, import_key) values (%s, %s, %s, %s, %s, %s, %s)",
-                    (_id(), birth, _tag(n) if tagged else None, key, sex, 4.0, f"{birth_key}|{key or f'#{j}'}"),
+                    "insert into birth_offspring (id, birth_id, ear_tag, animal_key, sex, birth_weight_kg, import_key, color, tail_length_cm)"
+                    " values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (_id(), birth, _tag(n) if tagged else None, key, sex, 4.0, f"{birth_key}|{key or f'#{j}'}", color, tail),
                 )
         return created
 

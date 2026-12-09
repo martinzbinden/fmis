@@ -38,6 +38,12 @@ describe('validateBirth', () => {
       'Ohrmarke CH2123.4567 gibt es schon (2601).',
     )
   })
+  it('prüft die Schwanzlänge (cm), leer ist erlaubt', () => {
+    const o = { ear_tag: '', sex: 'w' as const, fate: 'lebend' as const, birth_weight_kg: null, tag_later: true }
+    expect(validateBirth(birth([{ ...o, tail_length_cm: 225 }]), [])).toBe('Nachkomme 1: Schwanzlänge in cm prüfen.')
+    expect(validateBirth(birth([{ ...o, tail_length_cm: 22.5 }]), [])).toBeNull()
+    expect(validateBirth(birth([{ ...o, tail_length_cm: null }]), [])).toBeNull()
+  })
   it('erkennt doppelt erfasste Ohrmarken', () => {
     const o = { ear_tag: 'CH21234567', sex: 'm' as const, fate: 'lebend' as const, birth_weight_kg: null }
     expect(validateBirth(birth([o, { ...o, ear_tag: 'ch 2123 4567' }]), [])).toBe('Ohrmarke ch 2123 4567 doppelt erfasst.')

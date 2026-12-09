@@ -106,6 +106,9 @@ export default function BirthCard({
                       <span className="inline-flex min-h-10 items-center text-gray-500">ohne Ohrmarke</span>
                     )}
                     {o.birth_weight_kg != null && <span className="tabular-nums text-gray-700">{o.birth_weight_kg} kg</span>}
+                    {/* Farbe nur, wenn nicht die Vorgabe «weiss» (Schafe) */}
+                    {o.color && o.color !== 'weiss' && <span className="text-gray-700">{o.color}</span>}
+                    {o.tail_length_cm != null && <span className="tabular-nums text-gray-700">Schwanz {o.tail_length_cm} cm</span>}
                   </div>
                   <div className="text-xs text-gray-600">
                     {o.death ? <span className="font-medium text-gray-800">† {o.death}</span> : 'lebend'}

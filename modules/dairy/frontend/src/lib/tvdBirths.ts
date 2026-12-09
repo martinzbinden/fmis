@@ -1,13 +1,15 @@
 // Geburtsmeldung an die TVD (pages/TvdBirths.tsx). FMIS meldet nicht selbst: die Seite bereitet je Nachkomme
-// die Angaben vor, die das Agate-Portal verlangt (Ereignisdatum, Ohrmarke, Geschlecht, Rasse, Mutter, Vater,
-// Totgeburt, Wurfgrösse), und hält fest, was schon gemeldet ist (birth_offspring.tvd_reported_on, schema/0031).
+// die Angaben vor, die das Agate-Portal verlangt (Ereignisdatum, Ohrmarke, Geschlecht, Rasse, bei Schafen Farbe,
+// Geburtsgewicht und Schwanzlänge, Mutter, Vater, Totgeburt, Wurfgrösse), und hält fest, was schon gemeldet
+// ist (birth_offspring.tvd_reported_on, schema/0031). Farbe und Schwanzlänge: schema/0042, nur Schafe.
 
 import type { PGlite } from '@electric-sql/pglite'
 import { animalKey } from '@fmis/core/earTag'
 import { upsertRow } from '../db/write'
-import { isoDate } from './format'
+import { isoDate, num } from './format'
 import { MARKING_DAYS } from './earTagPending'
 import type { Species } from './fertility'
+import { DEFAULT_SHEEP_COLOR } from './recordBirth'
 import { loadSireDoubts } from './sireCheck'
 
 export interface TvdLamb {
@@ -18,6 +20,12 @@ export interface TvdLamb {
   /** vor der Ohrmarke verendet (tot geboren oder < 24 h): meist keine Meldung nötig */
   diedUntagged: boolean
   breed: string | null
+  /** nur Schafe: Farbe nach TVD-Liste, ohne Eintrag «weiss»; bei Rindern null */
+  color: string | null
+  /** Geburtsgewicht wie bei der Geburt erfasst (keine späteren Wägungen) */
+  birthWeightKg: number | null
+  /** nur Schafe */
+  tailLengthCm: number | null
   reportedOn: string | null
 }
 
@@ -56,6 +64,7 @@ export async function loadTvdBirths(pg: PGlite, sinceIso: string, species: Speci
     `select b.id as birth_id, b.birth_date, b.sire_ear_tag, b.sire_name,
             d.ear_tag as dam_ear_tag, d.lauf_nr as dam_lauf_nr, d.name as dam_name, d.breed_code as dam_breed,
             o.id, o.ear_tag, o.sex, o.stillborn, o.died_24h, o.died_on, o.tvd_reported_on, o.import_key,
+            o.color, o.birth_weight_kg, o.tail_length_cm,
             la.breed_code as lamb_breed
      from births b
      join birth_offspring o on o.birth_id = b.id and o.deleted_at is null
@@ -91,6 +100,9 @@ export async function loadTvdBirths(pg: PGlite, sinceIso: string, species: Speci
       stillborn: !!r.stillborn,
       diedUntagged: !r.ear_tag && !!(r.stillborn || r.died_24h || r.died_on),
       breed: ((r.lamb_breed as string | null) || (r.dam_breed as string | null)) ?? null,
+      color: species === 'sheep' ? ((r.color as string | null) || DEFAULT_SHEEP_COLOR) : null,
+      birthWeightKg: num(r.birth_weight_kg),
+      tailLengthCm: species === 'sheep' ? num(r.tail_length_cm) : null,
       reportedOn: isoDate(r.tvd_reported_on),
     })
     b.litter = b.offspring.length
@@ -105,20 +117,46 @@ export function ddmmyyyy(iso: string): string {
   return `${d}.${m}.${y}`
 }
 
-export const COLUMNS = ['Ereignisdatum', 'Ohrmarke', 'Geschlecht', 'Rasse', 'Mutter', 'Vater', 'Totgeburt', 'Wurfgrösse'] as const
+/** Spalten der Kopie/CSV für Schafe, in der Reihenfolge der Geburtsmeldung im Portal. */
+export const COLUMNS = ['Ereignisdatum', 'Ohrmarke', 'Geschlecht', 'Rasse', 'Farbe', 'Gewicht kg', 'Schwanzlänge cm', 'Mutter', 'Vater', 'Totgeburt', 'Wurfgrösse'] as const
+/** Rinder: wie bisher, ohne Farbe, Gewicht und Schwanzlänge (die drei Felder sind aus der Geburtsmeldung für Schafe abgelesen). */
+export const CATTLE_COLUMNS = ['Ereignisdatum', 'Ohrmarke', 'Geschlecht', 'Rasse', 'Mutter', 'Vater', 'Totgeburt', 'Wurfgrösse'] as const
+type Column = (typeof COLUMNS)[number]
 
-/** Die Werte einer Meldungszeile für ein Lamm, in der Reihenfolge von COLUMNS. */
-export function lambFields(b: TvdBirth, l: TvdLamb): string[] {
-  return [
-    ddmmyyyy(b.birth_date),
-    l.ear_tag ? (animalKey(l.ear_tag) ?? l.ear_tag) : '',
-    l.sex === 'w' ? 'weiblich' : l.sex === 'm' ? 'männlich' : '',
-    l.breed ?? '',
-    b.dam_ear_tag ? (animalKey(b.dam_ear_tag) ?? b.dam_ear_tag) : '',
-    b.sire && !b.sireDoubt ? (animalKey(b.sire) ?? b.sire) : 'unbekannt',
-    l.stillborn ? 'ja' : 'nein',
-    String(b.litter),
-  ]
+export function tvdColumns(species: Species = 'sheep'): readonly Column[] {
+  return species === 'cattle' ? CATTLE_COLUMNS : COLUMNS
+}
+
+/** Zahl mit Punkt, ohne unnötige Nullen (4.9, 22.5); leer, wenn nicht erfasst. */
+const numText = (v: number | null) => (v != null && v > 0 ? String(v) : '')
+
+/** Die Werte einer Meldungszeile für ein Lamm, in der Reihenfolge von tvdColumns(species). */
+export function lambFields(b: TvdBirth, l: TvdLamb, species: Species = 'sheep'): string[] {
+  const v: Record<Column, string> = {
+    Ereignisdatum: ddmmyyyy(b.birth_date),
+    Ohrmarke: l.ear_tag ? (animalKey(l.ear_tag) ?? l.ear_tag) : '',
+    Geschlecht: l.sex === 'w' ? 'weiblich' : l.sex === 'm' ? 'männlich' : '',
+    Rasse: l.breed ?? '',
+    Farbe: l.color || DEFAULT_SHEEP_COLOR,
+    'Gewicht kg': numText(l.birthWeightKg),
+    'Schwanzlänge cm': numText(l.tailLengthCm),
+    Mutter: b.dam_ear_tag ? (animalKey(b.dam_ear_tag) ?? b.dam_ear_tag) : '',
+    Vater: b.sire && !b.sireDoubt ? (animalKey(b.sire) ?? b.sire) : 'unbekannt',
+    Totgeburt: l.stillborn ? 'ja' : 'nein',
+    Wurfgrösse: String(b.litter),
+  }
+  return tvdColumns(species).map((c) => v[c])
+}
+
+/** Knapp für die Seite: «weiss · 4.9 kg · 22.5 cm»; nur Schafe (bei Rindern leer), Gewicht und Schwanzlänge nur, wenn erfasst. */
+export function lambDetails(l: TvdLamb, species: Species = 'sheep'): string {
+  if (species !== 'sheep') return ''
+  return [l.color || DEFAULT_SHEEP_COLOR, l.birthWeightKg ? `${l.birthWeightKg} kg` : null, l.tailLengthCm ? `${l.tailLengthCm} cm` : null].filter(Boolean).join(' · ')
+}
+
+/** Kopfzeile und eine Meldungszeile, Tabulator getrennt («Zeile kopieren»). */
+export function lambTabText(b: TvdBirth, l: TvdLamb, species: Species = 'sheep'): string {
+  return [tvdColumns(species).join('\t'), lambFields(b, l, species).join('\t')].join('\n')
 }
 
 /** Offene Nachkommen mit Ohrmarke einer Geburt: das, was jetzt gemeldet werden kann. */
@@ -127,16 +165,16 @@ export function reportable(b: TvdBirth): TvdLamb[] {
 }
 
 /** Zum Einfügen (Tabulator getrennt): je Lamm eine Zeile, mit Kopfzeile. */
-export function toTabText(births: TvdBirth[]): string {
-  const lines = births.flatMap((b) => reportable(b).map((l) => lambFields(b, l).join('\t')))
-  return lines.length ? [COLUMNS.join('\t'), ...lines].join('\n') : ''
+export function toTabText(births: TvdBirth[], species: Species = 'sheep'): string {
+  const lines = births.flatMap((b) => reportable(b).map((l) => lambFields(b, l, species).join('\t')))
+  return lines.length ? [tvdColumns(species).join('\t'), ...lines].join('\n') : ''
 }
 
 /** CSV für Excel (Semikolon, UTF-8 mit BOM wie die anderen Exporte). */
-export function toCsv(births: TvdBirth[]): string {
+export function toCsv(births: TvdBirth[], species: Species = 'sheep'): string {
   const cell = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
-  const lines = births.flatMap((b) => reportable(b).map((l) => lambFields(b, l).map(cell).join(';')))
-  return '﻿' + [COLUMNS.join(';'), ...lines].join('\r\n')
+  const lines = births.flatMap((b) => reportable(b).map((l) => lambFields(b, l, species).map(cell).join(';')))
+  return '﻿' + [tvdColumns(species).join(';'), ...lines].join('\r\n')
 }
 
 /** Tage seit der Geburt; negativ, falls das Datum in der Zukunft liegt. */

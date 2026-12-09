@@ -16,11 +16,12 @@ import { loadBirthForEdit, saveBirthEdit, validateBirthEdit, type EditBirth, typ
 import { loadTagStock } from '../lib/earTagStock'
 import { fmtDate, isoDate, localTodayIso } from '../lib/format'
 import { planBirthRemoval, planOffspringRemoval, removeBirth, removeOffspring, type BirthRemoval, type OffspringRemoval } from '../lib/removeBirth'
-import type { OffspringFate } from '../lib/recordBirth'
+import { DEFAULT_SHEEP_COLOR, type OffspringFate } from '../lib/recordBirth'
 import { loadSireOptions } from '../lib/sires'
 import { speciesOf } from '../lib/species'
 import type { Animal } from '../types'
 import EarTagSuggestions from './EarTagSuggestions'
+import OffspringSheepFields from './OffspringSheepFields'
 import SireSelect from './SireSelect'
 
 const FATES: { key: OffspringFate; label: string }[] = [
@@ -29,7 +30,7 @@ const FATES: { key: OffspringFate; label: string }[] = [
   { key: 'verendet', label: 'verendet < 24 h' },
 ]
 const MAX_OFFSPRING = 5
-const NEW: EditOffspring = { id: null, ear_tag: '', sex: null, fate: 'lebend', birth_weight_kg: null, tag_later: false, animalId: null, tagged: false, diedOn: null }
+const NEW: EditOffspring = { id: null, ear_tag: '', sex: null, fate: 'lebend', birth_weight_kg: null, color: null, tail_length_cm: null, tag_later: false, animalId: null, tagged: false, diedOn: null }
 
 export default function BirthEdit({ birthId, moduleKey, onClose }: { birthId: string; moduleKey: string; onClose: () => void }) {
   const db = useDb()
@@ -244,6 +245,9 @@ export default function BirthEdit({ birthId, moduleKey, onClose }: { birthId: st
                 className={input}
               />
             </div>
+            {species === 'sheep' && (
+              <OffspringSheepFields color={o.color} tailCm={o.tail_length_cm} onChange={(p) => patchO(i, p)} label={`${word.young} ${i + 1}`} inputClass={input} />
+            )}
             {!o.tagged && !o.animalId && !o.tag_later && o.fate === 'lebend' && (
               <EarTagSuggestions free={data.freeTags} slots={tagSlots} index={i} value={o.ear_tag} onPick={(t) => patchO(i, { ear_tag: t })} label={`${word.young} ${i + 1}`} />
             )}
@@ -251,7 +255,7 @@ export default function BirthEdit({ birthId, moduleKey, onClose }: { birthId: st
         ),
       )}
       {edit.offspring.length < MAX_OFFSPRING && (
-        <button type="button" onClick={() => setEdit({ ...edit, offspring: [...edit.offspring, { ...NEW }] })} className="min-h-11 w-full rounded-lg border-2 border-dashed border-brand-700 font-semibold text-brand-800">
+        <button type="button" onClick={() => setEdit({ ...edit, offspring: [...edit.offspring, { ...NEW, color: species === 'sheep' ? DEFAULT_SHEEP_COLOR : null }] })} className="min-h-11 w-full rounded-lg border-2 border-dashed border-brand-700 font-semibold text-brand-800">
           ＋ weiteres {word.young}
         </button>
       )}

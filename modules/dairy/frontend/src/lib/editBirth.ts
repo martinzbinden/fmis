@@ -1,5 +1,5 @@
 // Erfasste Geburt nachträglich bearbeiten (components/BirthEdit.tsx): Datum, Vater, Verlauf, Bemerkung und die
-// Nachkommen (Geschlecht, Verbleib, Gewicht, Ohrmarke nachtragen, weiteres Jungtier, vergessenes entfernen).
+// Nachkommen (Geschlecht, Verbleib, Gewicht, bei Schafen Farbe und Schwanzlänge, Ohrmarke nachtragen, weiteres Jungtier, vergessenes entfernen).
 // Datum und Vater nur bei selbst erfassten Geburten: Beim Herdebuch-Import (lib/importAdis.ts) hängt der Abgleich am
 // import_key «Mutter|Datum», eine Änderung hier würde beim nächsten Import verdoppelt.
 
@@ -8,7 +8,7 @@ import { animalKey } from '@fmis/core/earTag'
 import { softDeleteRow, upsertRow } from '../db/write'
 import { assignEarTag } from './earTagPending'
 import { isoDate, num } from './format'
-import { addOffspringAnimal, compactEarTag, offspringProblem, pedigreeEnsurer, type OffspringFate } from './recordBirth'
+import { addOffspringAnimal, compactEarTag, offspringProblem, pedigreeEnsurer, SHEEP_COLORS, tailCm, type OffspringFate, type SheepColor } from './recordBirth'
 import type { Animal } from '../types'
 
 export interface EditOffspring {
@@ -18,6 +18,10 @@ export interface EditOffspring {
   sex: 'w' | 'm' | null
   fate: OffspringFate
   birth_weight_kg: number | null
+  /** nur Schafe: Farbe nach TVD-Liste; null = nicht erfasst (gilt als «weiss») */
+  color: SheepColor | null
+  /** nur Schafe: Schwanzlänge in cm */
+  tail_length_cm: number | null
   /** lebend, Ohrmarke später (nur neue) */
   tag_later?: boolean
   /** Tier im Bestand angelegt: Verbleib nur noch über die Tierseite (Abgang) */
@@ -66,6 +70,8 @@ export async function loadBirthForEdit(pg: PGlite, birthId: string, animals: Ani
         sex: (r.sex as 'w' | 'm' | null) ?? null,
         fate: r.stillborn ? 'totgeboren' : r.died_24h ? 'verendet' : 'lebend',
         birth_weight_kg: num(r.birth_weight_kg),
+        color: SHEEP_COLORS.includes(r.color as SheepColor) ? (r.color as SheepColor) : null,
+        tail_length_cm: num(r.tail_length_cm),
         animalId: (key && byKey.get(key)) || null,
         tagged: !!tag,
         diedOn: isoDate(r.died_on),
@@ -85,6 +91,7 @@ export function validateBirthEdit(edit: EditBirth, before: EditBirth, animals: A
     const key = animalKey(o.ear_tag)
     if (key && keys.has(key)) return `Ohrmarke ${o.ear_tag} doppelt erfasst.`
     if (key) keys.add(key)
+    if (o.tail_length_cm != null && !(o.tail_length_cm > 0 && o.tail_length_cm < 100)) return `Nachkomme ${i + 1}: Schwanzlänge in cm prüfen.`
     // schon gesetzte Ohrmarke und angelegte Tiere nicht erneut gegen den Bestand prüfen
     if (o.tagged || o.animalId) continue
     const p = offspringProblem({ ...o, tag_later: o.tag_later || (o.id != null && !o.ear_tag.trim()) }, animals, `Nachkomme ${i + 1}`)
@@ -148,6 +155,8 @@ export async function saveBirthEdit(pg: PGlite, edit: EditBirth, before: EditBir
         stillborn: o.fate === 'totgeboren',
         died_24h: o.fate === 'verendet',
         birth_weight_kg: o.birth_weight_kg,
+        color: o.color ?? null,
+        tail_length_cm: tailCm(o.tail_length_cm),
         import_key: importKey,
         died_on: null,
       })
@@ -172,6 +181,9 @@ export async function saveBirthEdit(pg: PGlite, edit: EditBirth, before: EditBir
     const patch: Record<string, unknown> = {
       sex: o.sex,
       birth_weight_kg: o.birth_weight_kg,
+      // unverändert (z.B. leer bei Rindern) bleibt der gespeicherte Wert stehen
+      ...(o.color !== prev.color ? { color: o.color } : {}),
+      ...(o.tail_length_cm !== prev.tail_length_cm ? { tail_length_cm: tailCm(o.tail_length_cm) } : {}),
       import_key: reKey(row.import_key),
       ...(fateChanged ? { stillborn: o.fate === 'totgeboren', died_24h: o.fate === 'verendet', died_on: null } : {}),
     }

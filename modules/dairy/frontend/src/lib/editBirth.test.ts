@@ -6,7 +6,7 @@ const animal = (ear_tag: string, extra: Partial<Animal> = {}): Animal => ({
   id: ear_tag, ear_tag, name: null, breed_code: 'LAC', birth_date: null, sex: 'w', status: 'aktiv',
   entry_date: null, exit_date: null, notes: null, updated_at: '', deleted_at: null, lauf_nr: null, ...extra,
 })
-const lamb = (p: Partial<EditOffspring> = {}): EditOffspring => ({ id: 'o1', ear_tag: '', sex: 'w', fate: 'lebend', birth_weight_kg: null, animalId: null, tagged: false, diedOn: null, ...p })
+const lamb = (p: Partial<EditOffspring> = {}): EditOffspring => ({ id: 'o1', ear_tag: '', sex: 'w', fate: 'lebend', birth_weight_kg: null, color: null, tail_length_cm: null, animalId: null, tagged: false, diedOn: null, ...p })
 const birth = (offspring: EditOffspring[], p: Partial<EditBirth> = {}): EditBirth => ({
   id: 'b1', dam: animal('CH113900000901'), manual: true, birth_date: '2027-01-20', sire: { key: null, ear_tag: '', name: '' }, ease: null, notes: '', offspring, ...p,
 })

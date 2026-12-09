@@ -11,7 +11,8 @@ import { fmtDate, localTodayIso } from '../lib/format'
 import { speciesOf, speciesTerms } from '../lib/species'
 import { loadRules } from '../lib/stallRules'
 import MovementReports from '../components/MovementReports'
-import { ageDays, COLUMNS, deadlineDays, deadlineTone, lambFields, lambState, loadTvdBirths, markReported, reportable, toCsv, toTabText, type TvdBirth } from '../lib/tvdBirths'
+import { ageDays, deadlineDays, deadlineTone, lambDetails, lambState, lambTabText, loadTvdBirths, markReported, reportable, toCsv, toTabText, tvdColumns, type TvdBirth } from '../lib/tvdBirths'
+import type { Species } from '../lib/fertility'
 import PageTitle from '@fmis/core/PageTitle'
 
 function addDays(iso: string, days: number): string {
@@ -92,8 +93,10 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
         </Link>
       </div>
       <p className="text-sm text-gray-600">
-        FMIS meldet nicht selbst an die TVD. Hier stehen die Angaben je {young} für die Meldung im Agate-Portal (Neue Meldung → Geburtsmeldung). Danach «Gemeldet» abhaken. Frist {deadline} Tage nach der Geburt.
-        Rasse wie im Bestand erfasst; Farbe und Abzeichen trägst du im Portal ein.
+        FMIS meldet nicht selbst an die TVD. Hier stehen die Angaben je {young} für die Meldung im Agate-Portal (Neue Meldung → Geburtsmeldung). Danach «Gemeldet» abhaken. Frist {deadline} Tage nach der Geburt.{' '}
+        {species === 'sheep'
+          ? 'Rasse wie im Bestand erfasst; Farbe, Geburtsgewicht und Schwanzlänge wie bei der Geburt erfasst (Farbe ohne Eintrag: weiss). Was fehlt, ergänzt du im Portal.'
+          : 'Rasse wie im Bestand erfasst; Farbe und Abzeichen trägst du im Portal ein.'}
       </p>
 
       <MovementReports moduleKey={moduleKey} />
@@ -113,10 +116,10 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
 
       {tab === 'offen' && ready > 0 && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => void copy(toTabText(open), `${ready} Zeilen`)} className="min-h-11 rounded-lg border-2 border-brand-700 bg-white px-3 text-sm font-medium text-brand-800">
+          <button type="button" onClick={() => void copy(toTabText(open, species), `${ready} Zeilen`)} className="min-h-11 rounded-lg border-2 border-brand-700 bg-white px-3 text-sm font-medium text-brand-800">
             Alle offenen kopieren ({ready})
           </button>
-          <button type="button" onClick={() => download(`TVD-Geburten-${today}.csv`, toCsv(open))} className="min-h-11 rounded-lg border-2 border-gray-300 bg-white px-3 text-sm font-medium text-gray-800">
+          <button type="button" onClick={() => download(`TVD-Geburten-${today}.csv`, toCsv(open, species))} className="min-h-11 rounded-lg border-2 border-gray-300 bg-white px-3 text-sm font-medium text-gray-800">
             CSV herunterladen
           </button>
         </div>
@@ -127,7 +130,7 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
       )}
 
       {list.map((b) => (
-        <BirthCard key={b.id} b={b} moduleKey={moduleKey} stock={stock} today={today} deadline={deadline} young={young} youngPl={youngPl} onMark={mark} />
+        <BirthCard key={b.id} b={b} species={species} moduleKey={moduleKey} stock={stock} today={today} deadline={deadline} young={young} youngPl={youngPl} onMark={mark} />
       ))}
       {tab === 'gemeldet' && data && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
@@ -138,7 +141,7 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
         </div>
       )}
       <p className="text-xs text-gray-500">
-        Es erscheinen nur {terms.calving}en, die hier in FMIS erfasst wurden (nicht der Herdebuch-Import), der letzten {days} Tage und alles, was noch offen ist. Spalten der Kopie: {COLUMNS.join(', ')}.
+        Es erscheinen nur {terms.calving}en, die hier in FMIS erfasst wurden (nicht der Herdebuch-Import), der letzten {days} Tage und alles, was noch offen ist. Spalten der Kopie: {tvdColumns(species).join(', ')}.
       </p>
     </div>
   )
@@ -146,6 +149,7 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
 
 function BirthCard({
   b,
+  species,
   moduleKey,
   stock,
   today,
@@ -155,6 +159,7 @@ function BirthCard({
   onMark,
 }: {
   b: TvdBirth
+  species: Species
   moduleKey: string
   stock: Map<string | null, StockAnimal>
   today: string
@@ -205,6 +210,7 @@ function BirthCard({
                 )}{' '}
                 · {l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : '?'}
                 {l.breed && <span className="ml-1 text-xs text-gray-600">{l.breed}</span>}
+                {lambDetails(l, species) && <span className="ml-1 text-xs text-gray-600">· {lambDetails(l, species)}</span>}
                 {l.stillborn && <span className="ml-1 rounded bg-gray-200 px-1.5 text-xs">Totgeburt</span>}
               </span>
               <span className="text-xs text-gray-600">
@@ -216,7 +222,7 @@ function BirthCard({
                 )}
                 {st === 'nicht_noetig' && 'vor der Ohrmarke verendet, meist keine Meldung'}
                 {st === 'offen' && (
-                  <button type="button" onClick={() => void copy([COLUMNS.join('\t'), lambFields(b, l).join('\t')].join('\n'), 'Zeile')} className="min-h-11 rounded border border-gray-300 px-2 text-gray-800">
+                  <button type="button" onClick={() => void copy(lambTabText(b, l, species), 'Zeile')} className="min-h-11 rounded border border-gray-300 px-2 text-gray-800">
                     Zeile kopieren
                   </button>
                 )}
@@ -229,7 +235,7 @@ function BirthCard({
       <div className="flex flex-wrap gap-2">
         {ready.length > 0 && (
           <>
-            <button type="button" onClick={() => void copy(toTabText([b]), `${ready.length} ${ready.length === 1 ? 'Zeile' : 'Zeilen'}`)} className="min-h-11 rounded-lg border-2 border-gray-300 bg-white px-3 text-sm font-medium text-gray-800">
+            <button type="button" onClick={() => void copy(toTabText([b], species), `${ready.length} ${ready.length === 1 ? 'Zeile' : 'Zeilen'}`)} className="min-h-11 rounded-lg border-2 border-gray-300 bg-white px-3 text-sm font-medium text-gray-800">
               Wurf kopieren
             </button>
             <button type="button" onClick={() => void onMark(ready.map((l) => l.id), today)} className="min-h-11 rounded-lg bg-brand-700 px-3 text-sm font-medium text-white">

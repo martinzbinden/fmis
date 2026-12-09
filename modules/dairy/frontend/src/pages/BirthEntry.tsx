@@ -21,7 +21,8 @@ import type { Species } from '../lib/fertility'
 import { loadRules } from '../lib/stallRules'
 import SireSelect, { EMPTY_SIRE, type SireValue } from '../components/SireSelect'
 import { loadSireOptions } from '../lib/sires'
-import { recordBirth, validateBirth, type OffspringFate, type OffspringInput } from '../lib/recordBirth'
+import { recordBirth, validateBirth, type OffspringFate, type OffspringInput, DEFAULT_SHEEP_COLOR } from '../lib/recordBirth'
+import OffspringSheepFields from '../components/OffspringSheepFields'
 import { loadPendingOffspring, loadRecentBirths } from '../lib/earTagPending'
 import { loadTagStock } from '../lib/earTagStock'
 import { fmtDate, isoDate, localTodayIso, num } from '../lib/format'
@@ -68,6 +69,9 @@ async function loadData(pg: PGlite, species: Species, chosenCounts: boolean) {
 }
 
 const EMPTY_OFFSPRING: OffspringInput = { ear_tag: '', sex: null, fate: 'lebend', birth_weight_kg: null, tag_later: false }
+// Schafe: Farbe «weiss» vorausgewählt (TVD-Geburtsmeldung), Rinder ohne Farbe und Schwanzlänge
+const emptyOffspring = (species: Species): OffspringInput =>
+  species === 'sheep' ? { ...EMPTY_OFFSPRING, color: DEFAULT_SHEEP_COLOR, tail_length_cm: null } : { ...EMPTY_OFFSPRING }
 
 const FATES: { key: OffspringFate; label: string }[] = [
   { key: 'lebend', label: 'lebend' },
@@ -89,7 +93,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
   const [sire, setSire] = useState<SireValue>(EMPTY_SIRE)
   const [ease, setEase] = useState<number | null>(null)
   const [notes, setNotes] = useState('')
-  const [offspring, setOffspring] = useState<OffspringInput[]>([{ ...EMPTY_OFFSPRING }])
+  const [offspring, setOffspring] = useState<OffspringInput[]>([emptyOffspring(species)])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<{ birthId: string; damId: string; count: number; later: number; date: string; animalIds: string[] } | null>(null)
@@ -127,7 +131,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
   }, [dam?.id, matingSinceBirth?.service_date, matingSinceBirth?.sire_key])
 
   function setCount(n: number) {
-    setOffspring((prev) => Array.from({ length: n }, (_, i) => prev[i] ?? { ...EMPTY_OFFSPRING }))
+    setOffspring((prev) => Array.from({ length: n }, (_, i) => prev[i] ?? emptyOffspring(species)))
   }
   function patch(i: number, p: Partial<OffspringInput>) {
     setOffspring((prev) => prev.map((o, j) => (j === i ? { ...o, ...p } : o)))
@@ -157,7 +161,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
         return `${word.young} ${slot + 1}: ${shortEarTag(read.earTag)}`
       }
       if (offspring.length >= 4) return { text: `Schon 4 ${word.youngPl} – Ohrmarke von Hand eintragen`, tone: 'error' }
-      setOffspring((prev) => [...prev, { ...EMPTY_OFFSPRING, ear_tag: read.earTag }])
+      setOffspring((prev) => [...prev, { ...emptyOffspring(species), ear_tag: read.earTag }])
       return `${word.young} ${offspring.length + 1}: ${shortEarTag(read.earTag)}`
     },
   })
@@ -191,7 +195,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
       setOpenBirth(result.birthId)
       setGroupHidden(false)
       setDamIds([])
-      setOffspring([{ ...EMPTY_OFFSPRING }])
+      setOffspring([emptyOffspring(species)])
       setNotes('')
       setEase(null)
       refresh()
@@ -373,6 +377,15 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
                 className={input}
               />
             </div>
+            {species === 'sheep' && (
+              <OffspringSheepFields
+                color={o.color ?? null}
+                tailCm={o.tail_length_cm ?? null}
+                onChange={(p) => patch(i, p)}
+                label={`${word.young} ${i + 1}`}
+                inputClass={input}
+              />
+            )}
             {o.fate === 'lebend' && !o.tag_later && (
               <EarTagSuggestions free={data?.freeTags ?? []} slots={tagSlots} index={i} value={o.ear_tag} onPick={(t) => patch(i, { ear_tag: t })} label={`${word.young} ${i + 1}`} />
             )}
