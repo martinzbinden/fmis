@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { getToken, jwtSub } from './auth'
-import { createDraftController, draftModules, draftStorageKey, onDraftsChanged, pruneDrafts, type DraftStorage } from './drafts'
+import { createDraftController, draftModules, draftStorageKey, onDraftsChanged, parseDraft, pruneDrafts, type DraftStorage } from './drafts'
 
 function storage(): DraftStorage | null {
   try {
@@ -18,6 +18,18 @@ function storage(): DraftStorage | null {
 export const draftUser = (): string => jwtSub(getToken()) ?? 'gast'
 
 let pruned = false
+
+/** Liegt für die angemeldete Person unter `scope` ein gültiger Entwurf (diese Version, nicht abgelaufen)? Synchron,
+ * z.B. um beim Öffnen gleich die Unter-Maske zu zeigen, in der der Entwurf liegt (Journal → Behandlung). */
+export function hasDraft(scope: string | null, version: number): boolean {
+  const s = scope ? storage() : null
+  if (!s || !scope) return false
+  try {
+    return parseDraft(s.getItem(draftStorageKey(draftUser(), scope)), version, Date.now()) != null
+  } catch {
+    return false
+  }
+}
 
 export interface UseDraftOptions<T> {
   /** draftScope(moduleKey, maske, objekt?); null = (noch) kein Entwurf, z.B. Objekt nicht geladen oder nur lesen */

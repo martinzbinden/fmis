@@ -23,6 +23,10 @@ import type { Animal } from '../types'
 import { useOnUndo } from '@fmis/core/undo'
 import { errorText } from '@fmis/core/toast'
 import PageTitle from '@fmis/core/PageTitle'
+import { draftScope } from '@fmis/core/drafts'
+import { useDraft } from '@fmis/core/useDraft'
+import DraftBar from '@fmis/core/DraftBar'
+import { MATING_DRAFT_VERSION, draftSire, keepKnownIds, matingDraftAccepts, matingDraftEmpty, sameSire, type MatingDraft, type MatingDraftBase } from '../lib/matingDraft'
 
 const RECENT_LIST = 15
 
@@ -87,12 +91,11 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
   const terms = speciesTerms(moduleKey)
   const { data, refresh } = useQuery(loadData)
   // ?tier=<id> (Aktionen auf der Tierseite) wählt das Tier vor
-  const [ids, setIds] = useState<string[]>(() => {
-    const t = new URLSearchParams(window.location.search).get('tier')
-    return t ? [t] : []
-  })
+  const [preset] = useState(() => new URLSearchParams(window.location.search).get('tier'))
+  const [ids, setIds] = useState<string[]>(() => (preset ? [preset] : []))
   const [sire, setSire] = useState<SireValue>(EMPTY_SIRE)
-  const [kind, setKind] = useState<'natursprung' | 'kb'>(species === 'sheep' ? 'natursprung' : 'kb')
+  const defaultKind = species === 'sheep' ? 'natursprung' : 'kb'
+  const [kind, setKind] = useState<'natursprung' | 'kb'>(defaultKind)
   const [from, setFrom] = useState(localTodayIso)
   const [to, setTo] = useState('')
   const [notes, setNotes] = useState('')
@@ -109,29 +112,107 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
     setSkipped([])
   })
 
-  // Vorbelegung: der zuletzt eingesetzte Widder/Stier im Bestand (einmal, sobald die Daten da sind)
+  // der zuletzt eingesetzte Widder/Stier im Bestand: Vorbelegung und Ausgangswert für den Entwurf
+  const lastSire = useMemo(() => {
+    const last = data?.sires.find((o) => o.lastUsed)
+    return last ? { key: last.key, ear_tag: last.ear_tag, name: last.name ?? '' } : null
+  }, [data])
+  // Vorbelegung (einmal, sobald die Daten da sind); ein Vater aus dem Entwurf setzt sirePreset vorher, dann bleibt er
   const sirePreset = useRef(false)
+  // nach «Verwerfen» Vater und Farbe neu vorbelegen, auch wenn sich der Vater nicht ändert
+  const [presetTick, setPresetTick] = useState(0)
   useEffect(() => {
     if (!data || sirePreset.current) return
     sirePreset.current = true
-    const last = data.sires.find((o) => o.lastUsed)
-    if (last && !sire.key && !sire.ear_tag && !sire.name) setSire({ key: last.key, ear_tag: last.ear_tag, name: last.name ?? '' })
-  }, [data, sire])
-  const sireKeyNow = sire.key ?? animalKey(sire.ear_tag)
+    if (lastSire && !sire.key && !sire.ear_tag && !sire.name) setSire(lastSire)
+  }, [data, sire, lastSire, presetTick])
+  const sireKeyOf = (s: SireValue) => s.key ?? animalKey(s.ear_tag)
+  const sireKeyNow = sireKeyOf(sire)
   const marker = useMemo(() => (data ? currentMarker(data.matings, sireKeyNow) : null), [data, sireKeyNow])
-  // nur beim Wechsel des Vatertiers übernehmen (nicht nach jedem Speichern die eigene Wahl überschreiben)
+  // nur beim Wechsel des Vatertiers übernehmen (nicht nach jedem Speichern die eigene Wahl überschreiben);
+  // eine Farbe aus dem Entwurf setzt markerFor auf dessen Vater und bleibt so stehen
   const markerFor = useRef<string | null | undefined>(undefined)
   useEffect(() => {
     if (!data || markerFor.current === sireKeyNow) return
     markerFor.current = sireKeyNow
     setColor(marker?.color ?? null)
-  }, [data, sireKeyNow, marker])
+  }, [data, sireKeyNow, marker, presetTick])
+
+  // nach dem Speichern bleiben Vater, Art, Daten und Farbe stehen: das sind dann die Ausgangswerte, kein Entwurf
+  const afterSave = useRef<{ sire: SireValue; to: string; color: MarkerColor | null } | null>(null)
+  // Entwurf vor dem Laden der Daten wiederhergestellt: danach unbekannte Tiere weglassen und prüfen, ob noch etwas gilt
+  const checkRestored = useRef(false)
+  const draftBase = (d: MatingDraft): MatingDraftBase => {
+    const kept = afterSave.current
+    return {
+      preset,
+      sire: kept ? kept.sire : lastSire,
+      to: kept ? kept.to : '',
+      color: kept && sameSire(d.sire, kept.sire) ? kept.color : data ? (currentMarker(data.matings, sireKeyOf(d.sire))?.color ?? null) : null,
+    }
+  }
+
+  // Entwurf: eine Belegung je Modul (Kühe und Schafe getrennt) und Person. Vorbelegung über ?tier=X gewinnt nie
+  // stillschweigend: enthält der Entwurf X nicht, bleibt er liegen und wird in der Leiste angeboten (Öffnen/Verwerfen).
+  // Die Vorbelegung allein (Tier aus der Adresse, zuletzt eingesetzter Vater, dessen Farbe) ist noch kein Entwurf.
+  const draft = useDraft<MatingDraft>({
+    scope: draftScope(moduleKey, 'belegung'),
+    version: MATING_DRAFT_VERSION,
+    value: { ids, sire: draftSire(sire), kind, from, to, notes, color },
+    isEmpty: (d) => matingDraftEmpty(d, draftBase(d)),
+    accept: (d) => matingDraftAccepts(d, preset),
+    restore: (d) => {
+      // vor dem Laden der Daten (beim Öffnen) lässt der Effekt unten unbekannte Tiere weg, danach gleich hier
+      const next = { ...d, sire: draftSire(d.sire), color: isMarkerColor(d.color) ? d.color : null, ids: data ? keepKnownIds(d.ids, byId) : d.ids }
+      if (data && matingDraftEmpty(next, draftBase(next))) return false
+      checkRestored.current = !data
+      sirePreset.current = true
+      markerFor.current = sireKeyOf(next.sire)
+      setIds(next.ids)
+      setSire(next.sire)
+      setKind(next.kind === 'kb' ? 'kb' : 'natursprung')
+      setFrom(next.from)
+      setTo(next.to)
+      setNotes(next.notes)
+      setColor(next.color)
+      setError(null)
+    },
+    reset: () => {
+      afterSave.current = null
+      checkRestored.current = false
+      sirePreset.current = false
+      markerFor.current = undefined
+      setIds(preset ? [preset] : [])
+      setSire(EMPTY_SIRE)
+      setKind(defaultKind)
+      setFrom(localTodayIso())
+      setTo('')
+      setNotes('')
+      setColor(null)
+      setError(null)
+      setPresetTick((t) => t + 1)
+    },
+  })
   const today = localTodayIso()
   const markerDays = marker ? daysBetween(marker.since, today) : null
   const changeDue = marker != null && color === marker.color && markerDays != null && markerDays >= CYCLE_DAYS[species]
 
   const females = data?.females ?? []
-  const byId = useMemo(() => new Map(females.map((a) => [a.id, a])), [females])
+  const byId = useMemo(() => new Map((data?.females ?? []).map((a) => [a.id, a])), [data])
+
+  // Tiere, die es (als aktives weibliches Tier) nicht gibt, weglassen: aus einem Entwurf oder ?tier=
+  useEffect(() => {
+    if (!data) return
+    const kept = keepKnownIds(ids, byId)
+    if (kept.length !== ids.length) setIds(kept)
+    if (checkRestored.current) {
+      checkRestored.current = false
+      const d: MatingDraft = { ids: kept, sire: draftSire(sire), kind, from, to, notes, color }
+      // vom Entwurf gilt nichts mehr: still löschen wie restore → false
+      if (matingDraftEmpty(d, draftBase(d))) draft.discard()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, byId])
   const tierName = (id: string) => {
     return animalText(byId.get(id)!)
   }
@@ -142,13 +223,14 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
   }
 
   async function save() {
-    if (!data || ids.length === 0) return setError(`Zuerst ${terms.plural} wählen.`)
+    const chosen = keepKnownIds(ids, byId)
+    if (!data || chosen.length === 0) return setError(`Zuerst ${terms.plural} wählen.`)
     const sireKey = sire.key ?? animalKey(sire.ear_tag)
     if (!sireKey && !sire.name.trim()) return setError('Vatertier angeben.')
     if (to && to < from) return setError('"bis" liegt vor "von".')
     if (from > localTodayIso()) return setError('Das Datum liegt in der Zukunft.')
-    const duplicates = ids.map(duplicateText).filter((t): t is string => t != null)
-    const toSave = ids.filter((id) => duplicateText(id) == null)
+    const duplicates = chosen.map(duplicateText).filter((t): t is string => t != null)
+    const toSave = chosen.filter((id) => duplicateText(id) == null)
     setSaving(true)
     setError(null)
     try {
@@ -179,6 +261,8 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
           })
         }
       })
+      draft.clear()
+      afterSave.current = { sire: draftSire(sire), to, color }
       setSaved(toSave.length > 0 ? toSave.length : null)
       setSkipped(duplicates)
       setIds([])
@@ -196,6 +280,17 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
       <PageTitle icon="belegung">{species === 'sheep' ? 'Belegung' : 'Besamung / Belegung'} erfassen</PageTitle>
+      <DraftBar
+        draft={draft}
+        parkedText={(d) => {
+          if (d.ids.length === 0) return `Entwurf ohne ${terms.plural}`
+          const known = d.ids.map((id) => byId.get(id)).filter((a): a is Animal => a != null)
+          if (known.length === 0) return `Entwurf für ${d.ids.length === 1 ? 'ein anderes Tier' : `${d.ids.length} andere Tiere`}`
+          const names = known.slice(0, 3).map(animalText).join(', ')
+          const more = d.ids.length - Math.min(known.length, 3)
+          return `Entwurf für ${d.ids.length === 1 ? terms.singular : terms.plural} ${names}${more > 0 ? ` und ${more} weitere` : ''}`
+        }}
+      />
       {saved != null && <div className="rounded-lg bg-green-50 p-3 text-sm text-green-900">Für {saved} {saved === 1 ? terms.singular : terms.plural} gespeichert.</div>}
 
       <div className="space-y-3 rounded-lg bg-white p-4 shadow-sm">

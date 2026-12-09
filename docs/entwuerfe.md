@@ -4,8 +4,8 @@ FMIS läuft nur in einem Browser-Tab. Wechselt man das Register, lädt neu, stü
 weg, sind ungespeicherte Eingaben sonst verloren. Eine Maske mit Entwurf legt ihre Eingabewerte deshalb laufend im
 Browser ab und bekommt sie beim nächsten Öffnen zurück.
 
-Bisher nutzen das die Geburtserfassung (`dairy`/`dairy_schafe` → `geburt`) und die Milchwägung. Für die übrigen Masken
-gibt es unten eine Liste mit Einschätzung. Umgesetzt ist davon noch nichts.
+Bisher nutzen das die Geburtserfassung (`dairy`/`dairy_schafe` → `geburt`), die Milchwägung, die Belegung und die
+Behandlung samt Journaleintrag. Für die übrigen Masken gibt es unten eine Liste mit Einschätzung.
 
 ## So funktioniert es
 
@@ -159,6 +159,45 @@ Genau das wird gesichert, je Bank: Schlüssel `<moduleKey>:milchwaegung:<bankId>
 - **Gesperrte Bank oder nur Leserecht:** kein Entwurf.
 - **Nicht gesichert:** das Eingabefeld «Manuell» (ein Suchbegriff, kein Eingabewert) und der Platz dazu.
 
+### Belegung (`modules/dairy/frontend/src/pages/MatingEntry.tsx`, Logik in `lib/matingDraft.ts`)
+
+- **Schlüssel:** `<moduleKey>:belegung`.
+- **Gesichert werden:** Tierauswahl, Vater (nur `key`, `ear_tag`, `name`), Art, von, bis, Bemerkung, Farbe.
+- **Als Entwurf gilt erst:** Tiere ausser der Vorbelegung, ein anderer Vater als der zuletzt eingesetzte, eine
+  Bemerkung, ein «bis» oder eine andere Farbe (nur bei Natursprung). Art und «von» allein zählen nicht.
+- **Nach dem Speichern** bleiben Vater, Art, Daten und Farbe wie bisher stehen. Sie gelten dann als Ausgangswerte,
+  sonst entstünde sofort ein neuer Entwurf.
+- **Vorbelegung `?tier=X`:** wie bei der Geburt. Ein Entwurf ohne X bleibt liegen und wird angeboten.
+- **Verwerfen** setzt die Maske auf den Zustand beim Öffnen (Vater und Farbe neu vorbelegt).
+- Tiere, die es nicht mehr gibt (nicht aktiv, nicht weiblich), fallen beim Wiederherstellen und beim Speichern weg.
+
+### Behandlung und Journaleintrag (`components/TreatmentForm.tsx`, `components/JournalForm.tsx`, Logik in `lib/treatmentDraft.ts`)
+
+Die Masken sind an mehreren Orten eingebettet. Der Aufrufer gibt mit `draftKey` den Objekt-Teil des Schlüssels vor;
+ohne `draftKey` gibt es keinen Entwurf.
+
+- **Schlüssel:** `<moduleKey>:behandlung:<draftKey>` und `<moduleKey>:journal:<draftKey>` (Journal nur für die Arten
+  ausser Behandlung).
+
+| Aufrufer | draftKey |
+|---|---|
+| Beobachtung / Behandlung (`pages/JournalEntry.tsx`) | `neu`, Tierauswahl im Entwurf |
+| Behandlungsjournal, Tierseite: Korrektur | `korrektur-<Eintrag>` |
+| Behandlungsjournal, Tierseite: Folgebehandlung / Verlauf | `fall-<Fall>` |
+| Tierseite, neuer Eintrag | `tier-<Tier>` |
+| Lämmer, Tierlisten (`ListActions`) | keiner: Tiere frei angekreuzt, Aktion legt die Art fest |
+
+- **Gesichert werden:** bei der Behandlung alle Felder ausser Fotos, beim Journal Art, Datum, Text, Befund. Dazu immer
+  `animals` (sortierte Ids, Jungtiere ohne Ohrmarke als `o:<offspring_id>`).
+- **Als Entwurf gilt erst:** Behandlung: Indikation/Befund, Präparat, Organ, Bemerkung, Folgebehandlung oder Favorit.
+  Journal: Text abweichend von der Vorgabe oder ein Befund. Bei einer Korrektur jede Abweichung vom korrigierten
+  Eintrag.
+- **Freie Tierauswahl (`neu`):** Ohne Auswahl wird jeder Entwurf geöffnet und bringt seine Tiere mit
+  (`onDraftAnimals`). Mit einer anderen Auswahl (z.B. `?tier=X`) bleibt er liegen und wird angeboten.
+- **Art beim Öffnen:** Liegt ein Behandlungs-Entwurf, startet `JournalForm` bei «Behandlung» (`hasDraft()` in
+  `useDraft.ts`, synchron). Liegen beide, gewinnt die Behandlung.
+- **Verwerfen** setzt die Maske wie frisch geöffnet. «Abbrechen» auf der Tierseite lässt den Entwurf stehen.
+
 ## Übrige Masken
 
 Einschätzung:
@@ -174,11 +213,11 @@ brauchen den Modul-Key, weil das Modul zweimal läuft (`dairy`, `dairy_schafe`).
 
 | Maske | Datei | Einschätzung | Besonderheiten |
 |---|---|---|---|
-| Belegung | `pages/MatingEntry.tsx` | ja | mehrere Tiere, Vater, von–bis; Vorbelegung `?tier=` → `accept` wie bei der Geburt |
+| Belegung | `pages/MatingEntry.tsx` | **umgesetzt** | mehrere Tiere, Vater, von–bis; Vorbelegung `?tier=` → `accept` wie bei der Geburt |
 | Trächtigkeit (Durchgang) | `pages/PregnancyEntry.tsx` | ja | Durchgang steht schon in der DB, Befunde je Tier werden sofort gespeichert; sichern: Kopf des neuen Durchgangs und den offenen Befund; Objekt = Durchgang (`?durchgang=`); Lesegerät |
 | Klauenpflege | `pages/ClawEntry.tsx` | ja | Befunde je Klaue, Notiz; **Fotos nicht** in den Entwurf; Korrektur = Objekt (editId); `?durchgang=`, `?tier=`, `?datum=`; Lesegerät |
-| Journal | `pages/JournalEntry.tsx`, `components/JournalForm.tsx` | ja | Korrektur (`corrects`) = Objekt; `?tier=`, `?art=`; Fotos nicht |
-| Behandlung | `components/TreatmentForm.tsx`, `TreatmentItems.tsx` | ja | viele Felder, Präparate-Liste; wird an mehreren Orten eingebettet (Journal, Tierseite, Lämmer) → Schlüssel nach Aufrufer plus Tier oder Fall; Fotos nicht |
+| Journal | `pages/JournalEntry.tsx`, `components/JournalForm.tsx` | **umgesetzt** | Korrektur (`corrects`) = Objekt; `?tier=`, `?art=`; Fotos nicht |
+| Behandlung | `components/TreatmentForm.tsx`, `TreatmentItems.tsx` | **umgesetzt** | viele Felder, Präparate-Liste; wird an mehreren Orten eingebettet (Journal, Tierseite, Lämmer) → Schlüssel nach Aufrufer plus Tier oder Fall; Fotos nicht |
 | Behandlungsvorlagen | `pages/TreatmentJournal.tsx` | vielleicht | Vorlage = Objekt |
 | Lämmer: Absetzen, Wägen | `pages/Lambs.tsx` | ja | Wägen = kg je Lamm, mehrere Tiere; `?aktion=`, `?mutter=`, `?tier=` |
 | Ohrmarken nachtragen | `pages/EarTagPending.tsx` | vielleicht | je Karte kurz; Objekt = Jungtier; `?lamm=`; Lesegerät |
@@ -268,7 +307,7 @@ brauchen den Modul-Key, weil das Modul zweimal läuft (`dairy`, `dairy_schafe`).
 
 ### Reihenfolge-Vorschlag
 
-1. dairy: Behandlung und Journal, Belegung, Klauenpflege
+1. dairy: ~~Behandlung und Journal, Belegung~~ (umgesetzt), Klauenpflege
 2. livestock: Gewichte
 3. betrieb: Arbeit erledigt, Arbeit planen
 4. wiesenjournal: Tageseintrag

@@ -775,6 +775,7 @@ function JournalSection({
         onSaved={done}
         caseId={mode.kind === 'case' ? mode.caseId : undefined}
         corrects={mode.kind === 'correct' ? mode.entry : undefined}
+        draftKey={mode.kind === 'correct' ? `korrektur-${mode.entry.id}` : mode.kind === 'case' ? `fall-${mode.caseId}` : `tier-${animalId}`}
       />
       <button type="button" onClick={done} className="mt-2 min-h-11 w-full rounded-lg border border-gray-300 bg-white text-sm text-gray-700">
         Abbrechen
@@ -902,6 +903,7 @@ function UnmarkedYoungJournal({ damId }: { damId: string }) {
             animalIds={[]}
             unmarked={[{ offspringId: correct.offspring_id, label: label(correct.offspring_id) }]}
             corrects={correct}
+            draftKey={`korrektur-${correct.id}`}
             onSaved={() => setCorrect(null)}
           />
           <button type="button" onClick={() => setCorrect(null)} className="mt-2 min-h-11 w-full rounded-lg border border-gray-300 bg-white text-sm text-gray-700">

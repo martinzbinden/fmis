@@ -504,11 +504,18 @@ export default function TreatmentJournal({ moduleKey }: { moduleKey: string }) {
               {form && first.animal_id && (
                 <div className="mt-2 rounded-lg border border-gray-200 p-3">
                   {form.kind === 'correct' && form.row.category !== 'behandlung' ? (
-                    <JournalForm key={form.row.id} animalIds={[first.animal_id]} corrects={form.row} onSaved={() => setFormFor(null)} />
+                    <JournalForm key={form.row.id} animalIds={[first.animal_id]} corrects={form.row} draftKey={`korrektur-${form.row.id}`} onSaved={() => setFormFor(null)} />
                   ) : form.kind === 'correct' ? (
-                    <TreatmentForm key={form.row.id} animalIds={[first.animal_id]} corrects={form.row} onSaved={() => setFormFor(null)} />
+                    <TreatmentForm key={form.row.id} animalIds={[first.animal_id]} corrects={form.row} draftKey={`korrektur-${form.row.id}`} onSaved={() => setFormFor(null)} />
                   ) : (
-                    <JournalForm key="followup" animalIds={[first.animal_id]} caseId={first.case_id!} defaultCategory="behandlung" onSaved={() => setFormFor(null)} />
+                    <JournalForm
+                      key="followup"
+                      animalIds={[first.animal_id]}
+                      caseId={first.case_id!}
+                      defaultCategory="behandlung"
+                      draftKey={`fall-${first.case_id}`}
+                      onSaved={() => setFormFor(null)}
+                    />
                   )}
                   <button type="button" onClick={() => setFormFor(null)} className="mt-2 w-full text-sm text-gray-500">
                     Abbrechen

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useDraft } from '@fmis/core/useDraft'
+import DraftBar from '@fmis/core/DraftBar'
 import { useDb } from '@fmis/core/DbContext'
 import { useQuery } from '../hooks/useQuery'
 import TreatmentItems, { emptyItem } from './TreatmentItems'
@@ -15,6 +17,16 @@ import { DEFAULT_WITHDRAWAL_FACTOR, parseItems } from '../lib/treatments'
 import { QUICK_DAYS, dueIn } from '../lib/reminders'
 import type { AnimalJournalEntry, TemplateItem, TreatmentTemplate } from '../types'
 import { errorText } from '@fmis/core/toast'
+import {
+  TREATMENT_DRAFT_VERSION,
+  acceptDraftAnimals,
+  draftAnimalIds,
+  formDraftScope,
+  parkedDraftText,
+  sameAnimals,
+  treatmentDraftEmpty,
+  type TreatmentDraft,
+} from '../lib/treatmentDraft'
 
 const LS = { by: 'dairy_journal_last_administered_by', supplier: 'dairy_treatment_supplier' }
 const load = (k: string) => {
@@ -39,6 +51,27 @@ function itemOf(e: AnimalJournalEntry): TemplateItem {
   return { medication: e.medication ?? '', dose: e.dose ?? '', applications: e.applications, days, milk_days: e.withdrawal_milk_days, meat_days: e.withdrawal_meat_days }
 }
 
+/** Werte beim Öffnen: leer mit Vorbelegungen (Datum, Uhrzeit, zuletzt «Behandelt durch» und Abgabestelle) bzw. aus
+ * dem korrigierten Eintrag. */
+function startOf(corrects?: AnimalJournalEntry): Omit<TreatmentDraft, 'animals'> {
+  return {
+    date: corrects?.entry_date ?? localTodayIso(),
+    time: corrects ? (corrects.treatment_time ?? '') : nowTime(),
+    diagnosis: corrects?.diagnosis ?? '',
+    diagnosisCode: corrects?.diagnosis_code ?? null,
+    bodySystem: corrects?.body_system ?? '',
+    items: corrects ? [itemOf(corrects)] : [emptyItem()],
+    by: corrects?.administered_by ?? load(LS.by) ?? '',
+    supplier: corrects?.supplier ?? load(LS.supplier) ?? '',
+    // Bio: immer verdoppelt vorbelegt, je Behandlung abwählbar (bewusst nicht gemerkt)
+    factor: corrects?.withdrawal_factor ?? DEFAULT_WITHDRAWAL_FACTOR,
+    notes: corrects && corrects.text !== journalSummary(corrects) ? corrects.text : '',
+    templateId: null,
+    favorite: { on: false, title: '' },
+    followup: { on: false, date: '', title: '' },
+  }
+}
+
 /** Behandlung erfassen (Behandlungsjournal nach TAMV): Favorit wählen oder
  * frei, Indikation, Präparate mit Menge und Absetzfristen, Uhrzeit,
  * anwendende Person, Abgabestelle. Mehrere Tiere = je Tier ein Fall. */
@@ -48,6 +81,9 @@ export default function TreatmentForm({
   onSaved,
   caseId,
   corrects,
+  draftKey,
+  onDraftAnimals,
+  animalLabel,
 }: {
   animalIds: string[]
   /** Lämmer ohne Ohrmarke (schema/0028) */
@@ -57,24 +93,30 @@ export default function TreatmentForm({
   caseId?: string
   /** Korrektur: ersetzt diesen Eintrag, der alte bleibt unverändert stehen */
   corrects?: AnimalJournalEntry
+  /** Objekt-Teil des Entwurf-Schlüssels (korrektur-…, fall-…, tier-…, neu); ohne: kein Entwurf */
+  draftKey?: string
+  /** freie Tierauswahl (JournalEntry): Tiere eines wiederhergestellten Entwurfs übernehmen (Tier-Id bzw. «o:…») */
+  onDraftAnimals?: (ids: string[]) => void
+  /** Bezeichnung eines Tiers für die Leiste eines liegengelassenen Entwurfs */
+  animalLabel?: (id: string) => string | undefined
 }) {
   const db = useDb()
   const { data: ctx } = useQuery(loadTreatmentContext)
-  const [date, setDate] = useState(corrects?.entry_date ?? localTodayIso())
-  const [time, setTime] = useState(corrects ? (corrects.treatment_time ?? '') : nowTime())
-  const [diagnosis, setDiagnosis] = useState(corrects?.diagnosis ?? '')
-  const [diagnosisCode, setDiagnosisCode] = useState<string | null>(corrects?.diagnosis_code ?? null)
-  const [bodySystem, setBodySystem] = useState(corrects?.body_system ?? '')
-  const [items, setItems] = useState<TemplateItem[]>(() => (corrects ? [itemOf(corrects)] : [emptyItem()]))
-  const [by, setBy] = useState(() => corrects?.administered_by ?? load(LS.by) ?? '')
-  const [supplier, setSupplier] = useState(() => corrects?.supplier ?? load(LS.supplier) ?? '')
-  // Bio: immer verdoppelt vorbelegt, je Behandlung abwählbar (bewusst nicht gemerkt)
-  const [factor, setFactor] = useState(corrects?.withdrawal_factor ?? DEFAULT_WITHDRAWAL_FACTOR)
-  const [notes, setNotes] = useState(corrects && corrects.text !== journalSummary(corrects) ? corrects.text : '')
-  const [favorite, setFavorite] = useState<{ on: boolean; title: string }>({ on: false, title: '' })
-  const [templateId, setTemplateId] = useState<string | null>(null)
+  const [start] = useState(() => startOf(corrects))
+  const [date, setDate] = useState(start.date)
+  const [time, setTime] = useState(start.time)
+  const [diagnosis, setDiagnosis] = useState(start.diagnosis)
+  const [diagnosisCode, setDiagnosisCode] = useState<string | null>(start.diagnosisCode)
+  const [bodySystem, setBodySystem] = useState(start.bodySystem)
+  const [items, setItems] = useState<TemplateItem[]>(start.items)
+  const [by, setBy] = useState(start.by)
+  const [supplier, setSupplier] = useState(start.supplier)
+  const [factor, setFactor] = useState(start.factor)
+  const [notes, setNotes] = useState(start.notes)
+  const [favorite, setFavorite] = useState<{ on: boolean; title: string }>(start.favorite)
+  const [templateId, setTemplateId] = useState<string | null>(start.templateId)
   // Folgebehandlung/Kontrolle planen → Erinnerung in den Pendenzen («Heute»)
-  const [followup, setFollowup] = useState<{ on: boolean; date: string; title: string }>({ on: false, date: '', title: '' })
+  const [followup, setFollowup] = useState<{ on: boolean; date: string; title: string }>(start.followup)
   const [saving, setSaving] = useState(false)
   const [photos, setPhotos] = useState<PreparedPhoto[]>([])
   const moduleKey = useLocation().pathname.split('/')[1] ?? ''
@@ -84,10 +126,65 @@ export default function TreatmentForm({
   useEffect(() => setNoMedOk(false), [items])
   const f = factor
 
+  // nur bei leerem Feld: ein wiederhergestelltes «Behandelt durch» bleibt
   useEffect(() => {
     if (!by && ctx?.persons[0]) setBy(ctx.persons[0])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx])
+
+  function apply(d: Omit<TreatmentDraft, 'animals'>) {
+    setDate(d.date)
+    setTime(d.time)
+    setDiagnosis(d.diagnosis)
+    setDiagnosisCode(d.diagnosisCode)
+    setBodySystem(d.bodySystem)
+    setItems(d.items.length ? d.items : [emptyItem()])
+    setBy(d.by)
+    setSupplier(d.supplier)
+    setFactor(d.factor)
+    setNotes(d.notes)
+    setTemplateId(d.templateId)
+    setFavorite(d.favorite)
+    setFollowup(d.followup)
+  }
+
+  /** nach dem Speichern: Eingaben leeren; Datum, Uhrzeit, «Behandelt durch» und Abgabestelle bleiben */
+  function reset() {
+    setFactor(DEFAULT_WITHDRAWAL_FACTOR)
+    setDiagnosis('')
+    setDiagnosisCode(null)
+    setBodySystem('')
+    setItems([emptyItem()])
+    setNotes('')
+    setTemplateId(null)
+    setFavorite({ on: false, title: '' })
+    setFollowup({ on: false, date: '', title: '' })
+    setPhotos([])
+  }
+
+  // Entwurf (docs/entwuerfe.md): Schlüssel nach Aufrufer (draftKey), ohne Tier nur bei freier Tierauswahl. Passen die
+  // Tiere des Entwurfs nicht zur Vorbelegung, bleibt er liegen und wird in der Leiste angeboten. Fotos nicht.
+  const animals = draftAnimalIds(animalIds, unmarked)
+  const freeSelection = !!onDraftAnimals
+  const draft = useDraft<TreatmentDraft>({
+    scope: formDraftScope(moduleKey, 'behandlung', draftKey, animals, freeSelection),
+    version: TREATMENT_DRAFT_VERSION,
+    value: { date, time, diagnosis, diagnosisCode, bodySystem, items, by, supplier, factor, notes, templateId, favorite, followup, animals },
+    isEmpty: (d) => treatmentDraftEmpty(d, corrects ? { ...start, animals: d.animals } : null),
+    accept: (d) => acceptDraftAnimals(d.animals, animals, freeSelection),
+    restore: (d) => {
+      apply(d)
+      setError(null)
+      if (onDraftAnimals && !sameAnimals(d.animals, animals)) onDraftAnimals(d.animals)
+    },
+    reset: () => {
+      // wie frisch geöffnet (bzw. wie der korrigierte Eintrag)
+      const s = startOf(corrects)
+      apply({ ...s, by: s.by || ctx?.persons[0] || '' })
+      setPhotos([])
+      setError(null)
+    },
+  })
 
   function applyTemplate(t: TreatmentTemplate) {
     setTemplateId(t.id)
@@ -154,16 +251,8 @@ export default function TreatmentForm({
         })
       store(LS.by, by.trim())
       if (supplier.trim()) store(LS.supplier, supplier.trim())
-      setFactor(DEFAULT_WITHDRAWAL_FACTOR)
-      setDiagnosis('')
-      setDiagnosisCode(null)
-      setBodySystem('')
-      setItems([emptyItem()])
-      setNotes('')
-      setTemplateId(null)
-      setFavorite({ on: false, title: '' })
-      setFollowup({ on: false, date: '', title: '' })
-      setPhotos([])
+      draft.clear()
+      reset()
       onSaved()
     } catch (err) {
       setError(errorText(err, 'Speichern fehlgeschlagen'))
@@ -175,6 +264,7 @@ export default function TreatmentForm({
   const input = 'w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base'
   return (
     <div className="space-y-3">
+      <DraftBar draft={draft} parkedText={(d) => parkedDraftText('Behandlungs-Entwurf', d.animals, animalLabel)} />
       {ctx && ctx.templates.length > 0 && (
         <div>
           <div className="mb-1 text-sm text-gray-600">Favoriten</div>

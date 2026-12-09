@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '../hooks/useQuery'
 import AnimalPicker from '../components/AnimalPicker'
@@ -9,6 +9,7 @@ import type { Animal } from '../types'
 import { asPickerAnimal, isProvisional, loadProvisionalYoung, offspringIdOf } from '../lib/provisional'
 import { useOnUndo } from '@fmis/core/undo'
 import PageTitle from '@fmis/core/PageTitle'
+import { animalText } from '@fmis/core/earTag'
 
 /** Beobachtung/Krankheit/Behandlung für ein oder mehrere Tiere erfassen. */
 export default function JournalEntry({ moduleKey }: { moduleKey: string }) {
@@ -33,6 +34,17 @@ export default function JournalEntry({ moduleKey }: { moduleKey: string }) {
     return JOURNAL_CATEGORIES.find((c) => c.key === k)?.key
   })
   const [saved, setSaved] = useState<string[] | null>(null)
+  // Tiere aus einem wiederhergestellten Entwurf: was es inzwischen nicht mehr gibt (abgegangen, Jungtier hat die
+  // Ohrmarke), fällt weg, sobald die Tiere geladen sind
+  const fromDraft = useRef<string[] | null>(null)
+  const [draftTick, setDraftTick] = useState(0)
+  useEffect(() => {
+    if (!data || !fromDraft.current) return
+    const known = new Set(data.map((a) => a.id))
+    const gone = fromDraft.current.filter((id) => !known.has(id))
+    fromDraft.current = null
+    if (gone.length) setIds((cur) => cur.filter((id) => !gone.includes(id)))
+  }, [data, draftTick])
   // nach «↶ Rückgängig» stimmt «Gespeichert» nicht mehr
   useOnUndo(() => setSaved(null))
 
@@ -62,6 +74,17 @@ export default function JournalEntry({ moduleKey }: { moduleKey: string }) {
       <div className="rounded-lg bg-white p-4 shadow-sm">
         <JournalForm
           defaultCategory={art}
+          draftKey="neu"
+          onDraftAnimals={(draftIds) => {
+            fromDraft.current = draftIds
+            setIds(draftIds)
+            setSaved(null)
+            setDraftTick((t) => t + 1)
+          }}
+          animalLabel={(id) => {
+            const a = data?.find((x) => x.id === id)
+            return a ? animalText(a) : undefined
+          }}
           animalIds={ids.filter((id) => !isProvisional(id))}
           unmarked={ids.filter(isProvisional).map((id) => {
             const y = all?.young.find((x) => x.offspringId === offspringIdOf(id))

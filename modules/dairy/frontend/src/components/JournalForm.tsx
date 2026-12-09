@@ -14,6 +14,19 @@ import { savePhotos, type PreparedPhoto } from '../lib/photos'
 import { diagnosisByKey } from '../lib/diagnoses'
 import type { AnimalJournalEntry, JournalCategory } from '../types'
 import { errorText } from '@fmis/core/toast'
+import { hasDraft, useDraft } from '@fmis/core/useDraft'
+import DraftBar from '@fmis/core/DraftBar'
+import {
+  JOURNAL_DRAFT_VERSION,
+  TREATMENT_DRAFT_VERSION,
+  acceptDraftAnimals,
+  draftAnimalIds,
+  formDraftScope,
+  journalDraftEmpty,
+  parkedDraftText,
+  sameAnimals,
+  type JournalDraft,
+} from '../lib/treatmentDraft'
 
 const labelOf = (key: string) => diagnosisByKey(key)?.label ?? ''
 
@@ -24,7 +37,11 @@ const labelOf = (key: string) => diagnosisByKey(key)?.label ?? ''
  *
  * Das Journal wird nur ergänzt: `caseId` hängt den neuen Eintrag an einen
  * bestehenden Fall (Verlaufsbeobachtung, Folgebehandlung), `corrects` erfasst
- * eine Korrektur als NEUEN Eintrag — der alte bleibt unverändert stehen. */
+ * eine Korrektur als NEUEN Eintrag — der alte bleibt unverändert stehen.
+ *
+ * Entwurf (docs/entwuerfe.md) nur mit `draftKey`: Behandlung in TreatmentForm, die übrigen Arten hier. Liegt beim
+ * Öffnen ein Behandlungs-Entwurf, startet die Maske bei «Behandlung» (er gewinnt vor einem Journal-Entwurf, der beim
+ * Wechsel der Art kommt). */
 export default function JournalForm({
   animalIds,
   unmarked = [],
@@ -33,6 +50,9 @@ export default function JournalForm({
   corrects,
   defaultCategory = 'beobachtung',
   defaultText = '',
+  draftKey,
+  onDraftAnimals,
+  animalLabel,
 }: {
   animalIds: string[]
   /** Lämmer ohne Ohrmarke (schema/0028): Eintrag mit offspring_id */
@@ -43,20 +63,72 @@ export default function JournalForm({
   defaultCategory?: JournalCategory
   /** Bemerkung vorgefüllt, z.B. «Schoppen» aus der Lämmerliste */
   defaultText?: string
+  /** Objekt-Teil des Entwurf-Schlüssels (korrektur-…, fall-…, tier-…, neu); ohne: kein Entwurf */
+  draftKey?: string
+  /** freie Tierauswahl (JournalEntry): Tiere eines wiederhergestellten Entwurfs übernehmen (Tier-Id bzw. «o:…») */
+  onDraftAnimals?: (ids: string[]) => void
+  /** Bezeichnung eines Tiers für die Leiste eines liegengelassenen Entwurfs */
+  animalLabel?: (id: string) => string | undefined
 }) {
   const db = useDb()
-  const [date, setDate] = useState(corrects?.entry_date ?? localTodayIso())
-  const [category, setCategory] = useState<JournalCategory>(corrects?.category ?? defaultCategory)
-  const [text, setText] = useState(corrects ? (corrects.text !== journalSummary(corrects) ? corrects.text : '') : defaultText)
-  const [diagnosis, setDiagnosis] = useState(corrects?.diagnosis ?? '')
-  const [diagnosisCode, setDiagnosisCode] = useState<string | null>(corrects?.diagnosis_code ?? null)
+  const moduleKey = useLocation().pathname.split('/')[1] ?? ''
+  const animals = draftAnimalIds(animalIds, unmarked)
+  const freeSelection = !!onDraftAnimals
+  // Art beim Öffnen: ein offener Behandlungs-Entwurf öffnet gleich «Behandlung» (sonst würde TreatmentForm nie
+  // gezeigt); ist «Behandlung» vorgegeben, aber nur ein Journal-Entwurf da, öffnet die Maske bei diesem (seine Art
+  // kommt beim Wiederherstellen)
+  const startCategory = (): JournalCategory => {
+    if (hasDraft(formDraftScope(moduleKey, 'behandlung', draftKey, animals, freeSelection), TREATMENT_DRAFT_VERSION)) return 'behandlung'
+    if (defaultCategory === 'behandlung' && hasDraft(formDraftScope(moduleKey, 'journal', draftKey, animals, freeSelection), JOURNAL_DRAFT_VERSION)) return 'beobachtung'
+    return defaultCategory
+  }
+  const [start] = useState<Omit<JournalDraft, 'animals'>>(() => ({
+    category: corrects?.category ?? startCategory(),
+    date: corrects?.entry_date ?? localTodayIso(),
+    text: corrects ? (corrects.text !== journalSummary(corrects) ? corrects.text : '') : defaultText,
+    diagnosis: corrects?.diagnosis ?? '',
+    diagnosisCode: corrects?.diagnosis_code ?? null,
+  }))
+  const [date, setDate] = useState(start.date)
+  const [category, setCategory] = useState<JournalCategory>(start.category)
+  const [text, setText] = useState(start.text)
+  const [diagnosis, setDiagnosis] = useState(start.diagnosis)
+  const [diagnosisCode, setDiagnosisCode] = useState<string | null>(start.diagnosisCode)
   const [saving, setSaving] = useState(false)
   const [photos, setPhotos] = useState<PreparedPhoto[]>([])
-  const moduleKey = useLocation().pathname.split('/')[1] ?? ''
   const [error, setError] = useState<string | null>(null)
 
   const isTreatment = category === 'behandlung'
   const hasDiagnosis = category === 'krankheit'
+
+  // Entwurf der übrigen Arten; bei «Behandlung» führt TreatmentForm den eigenen (darum hier dann keiner)
+  const draft = useDraft<JournalDraft>({
+    scope: isTreatment ? null : formDraftScope(moduleKey, 'journal', draftKey, animals, freeSelection),
+    version: JOURNAL_DRAFT_VERSION,
+    value: { category, date, text, diagnosis, diagnosisCode, animals },
+    isEmpty: (d) => journalDraftEmpty(d, defaultText, corrects ? { ...start, animals: d.animals } : null),
+    accept: (d) => acceptDraftAnimals(d.animals, animals, freeSelection),
+    restore: (d) => {
+      // eine Korrektur behält ihre Art
+      if (!corrects && d.category !== 'behandlung') setCategory(d.category)
+      setDate(d.date)
+      setText(d.text)
+      setDiagnosis(d.diagnosis)
+      setDiagnosisCode(d.diagnosisCode)
+      setError(null)
+      if (onDraftAnimals && !sameAnimals(d.animals, animals)) onDraftAnimals(d.animals)
+    },
+    reset: () => {
+      // wie frisch geöffnet: vorgegebene Art (eine Korrektur behält ihre)
+      if (!corrects) setCategory(defaultCategory)
+      setDate(start.date)
+      setText(start.text)
+      setDiagnosis(start.diagnosis)
+      setDiagnosisCode(start.diagnosisCode)
+      setPhotos([])
+      setError(null)
+    },
+  })
 
   async function save() {
     if (animalIds.length + unmarked.length === 0) return setError('Zuerst ein Tier wählen.')
@@ -104,6 +176,7 @@ export default function JournalForm({
         })
         if (photos.length && written.length === 1) await savePhotos(db, moduleKey, photos, { animalId: written[0].animalId, journalId: written[0].id, caseId: written[0].caseId })
       })
+      draft.clear()
       setText(defaultText)
       setDiagnosis('')
       setDiagnosisCode(null)
@@ -138,9 +211,19 @@ export default function JournalForm({
         ))}
       </div>
       {isTreatment ? (
-        <TreatmentForm animalIds={animalIds} unmarked={unmarked} onSaved={onSaved} caseId={caseId} corrects={corrects} />
+        <TreatmentForm
+          animalIds={animalIds}
+          unmarked={unmarked}
+          onSaved={onSaved}
+          caseId={caseId}
+          corrects={corrects}
+          draftKey={draftKey}
+          onDraftAnimals={onDraftAnimals}
+          animalLabel={animalLabel}
+        />
       ) : (
         <>
+          <DraftBar draft={draft} parkedText={(d) => parkedDraftText('Entwurf', d.animals, animalLabel)} />
           <label className="block text-sm text-gray-600">
             Datum
             <input type="date" value={date} max={localTodayIso()} onChange={(e) => setDate(e.target.value)} className={input} />
