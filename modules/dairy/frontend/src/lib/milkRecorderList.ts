@@ -8,7 +8,11 @@
 // - Art. 19: Die erste Probewägung zählt ab dem 5. Tag nach dem Ablammen (spätestens am 80.).
 // Eine Mindestzahl Wägungen nennt das Reglement nicht. «Genug gewogen» heisst hier deshalb: Die letzte offizielle
 // Prüfung der laufenden Laktation liegt so spät, dass mit den 17 Tagen danach die 200 Tage erreicht sind
-// (ab dem 183. Laktationstag). Die Frist von 25 Tagen nach dem Ablammen ist eine Vorgabe des Betriebs.
+// (ab dem 183. Laktationstag).
+//
+// Erste Wägung (Vorgabe des Betriebs): bis und mit dem 35. Tag nach dem Ablammen wird noch nicht gewogen, mit
+// saugendem Lamm bis und mit dem 40. Tag. Die nächste Kontrolle folgt höchstens 40 Tage später, die erste Wägung
+// fällt so spätestens auf den 80. Tag (Art. 19).
 
 import type { BoardCard } from './board'
 import { dateText, type ExportTable } from './boardExport'
@@ -17,10 +21,12 @@ import { dateText, type ExportTable } from './boardExport'
 export const STANDARD_DAYS = 200
 /** Art. 20: Tage nach der letzten ordentlichen Probe, die noch zur Laktationsperiode zählen */
 export const DAYS_AFTER_LAST_TEST = 17
-/** Betrieb: so viele Tage nach dem Ablammen wird noch nicht gewogen */
-export const MIN_DAYS_SINCE_LAMBING = 25
+/** Betrieb: bis und mit diesem Tag nach dem Ablammen wird noch nicht gewogen */
+export const NO_WEIGH_UNTIL_DAY = 35
+/** Betrieb: dasselbe, solange ein Lamm saugt */
+export const NO_WEIGH_UNTIL_DAY_NURSING = 40
 
-export type RecorderCard = Pick<BoardCard, 'laufNr' | 'earTag' | 'lastBirth' | 'lactationStart' | 'lastOfficialTest' | 'dry'>
+export type RecorderCard = Pick<BoardCard, 'laufNr' | 'earTag' | 'lastBirth' | 'lactationStart' | 'lastOfficialTest' | 'dry' | 'nursing'>
 
 export interface WeighDecision {
   weigh: boolean
@@ -39,7 +45,10 @@ export function weighDecision(c: RecorderCard, today: string): WeighDecision {
   if (!lambing) return { weigh: false, reason: 'keine Ablammung' }
   if (c.dry) return { weigh: false, reason: 'trocken' }
   const days = dayDiff(lambing, today)
-  if (days < MIN_DAYS_SINCE_LAMBING) return { weigh: false, reason: `${days} ${days === 1 ? 'Tag' : 'Tage'} seit Ablammung` }
+  const nursing = c.nursing > 0
+  if (days <= (nursing ? NO_WEIGH_UNTIL_DAY_NURSING : NO_WEIGH_UNTIL_DAY)) {
+    return { weigh: false, reason: `${days} ${days === 1 ? 'Tag' : 'Tage'} seit Ablammung${nursing ? ', Lamm saugt' : ''}` }
+  }
   const last = c.lastOfficialTest && c.lastOfficialTest >= lambing ? c.lastOfficialTest : null
   if (last && dayDiff(lambing, last) + DAYS_AFTER_LAST_TEST >= STANDARD_DAYS) return { weigh: false, reason: `${STANDARD_DAYS} Tage erreicht` }
   return { weigh: true, reason: '' }
@@ -80,5 +89,5 @@ export function recorderList(cards: RecorderCard[], today: string): RecorderList
 
 /** Erklärzeile unter dem Titel */
 export function recorderInfo(l: Pick<RecorderList, 'yes' | 'no'>): string {
-  return `Wägen: ${l.yes} ja, ${l.no} nein · nein: trocken, unter ${MIN_DAYS_SINCE_LAMBING} Tagen seit Ablammung oder ${STANDARD_DAYS} Tage erreicht (letzte Prüfung + ${DAYS_AFTER_LAST_TEST} Tage, SMG-Reglement Art. 20/23)`
+  return `Wägen: ${l.yes} ja, ${l.no} nein · nein: trocken, bis ${NO_WEIGH_UNTIL_DAY} Tage seit Ablammung (mit saugendem Lamm bis ${NO_WEIGH_UNTIL_DAY_NURSING}) oder ${STANDARD_DAYS} Tage erreicht (letzte Prüfung + ${DAYS_AFTER_LAST_TEST} Tage, SMG-Reglement Art. 20/23)`
 }

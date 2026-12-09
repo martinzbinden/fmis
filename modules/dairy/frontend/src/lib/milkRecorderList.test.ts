@@ -2,13 +2,22 @@ import { describe, expect, it } from 'vitest'
 import { recorderInfo, recorderList, weighDecision, type RecorderCard } from './milkRecorderList'
 
 const TODAY = '2026-12-09'
-const ewe = (over: Partial<RecorderCard> = {}): RecorderCard => ({ laufNr: '9501', earTag: '99000001', lastBirth: '2026-09-01', lactationStart: '2026-09-01', lastOfficialTest: null, dry: false, ...over })
+const ewe = (over: Partial<RecorderCard> = {}): RecorderCard => ({ laufNr: '9501', earTag: '99000001', lastBirth: '2026-09-01', lactationStart: '2026-09-01', lastOfficialTest: null, dry: false, nursing: 0, ...over })
 
 describe('weighDecision', () => {
-  it('wägt ein melkendes Schaf ab dem 25. Tag nach dem Ablammen', () => {
-    expect(weighDecision(ewe({ lastBirth: '2026-11-14' }), TODAY)).toEqual({ weigh: true, reason: '' })
-    expect(weighDecision(ewe({ lastBirth: '2026-11-15' }), TODAY)).toEqual({ weigh: false, reason: '24 Tage seit Ablammung' })
+  it('wägt ein melkendes Schaf ab dem 36. Tag nach dem Ablammen', () => {
+    // 9.12. − 36 Tage = 3.11., − 35 Tage = 4.11.
+    expect(weighDecision(ewe({ lastBirth: '2026-11-03' }), TODAY)).toEqual({ weigh: true, reason: '' })
+    expect(weighDecision(ewe({ lastBirth: '2026-11-04' }), TODAY)).toEqual({ weigh: false, reason: '35 Tage seit Ablammung' })
     expect(weighDecision(ewe({ lastBirth: '2026-12-08' }), TODAY).reason).toBe('1 Tag seit Ablammung')
+  })
+
+  it('wartet mit saugendem Lamm bis und mit dem 40. Tag', () => {
+    // 9.12. − 41 Tage = 29.10., − 40 Tage = 30.10.
+    expect(weighDecision(ewe({ lastBirth: '2026-10-29', nursing: 1 }), TODAY)).toEqual({ weigh: true, reason: '' })
+    expect(weighDecision(ewe({ lastBirth: '2026-10-30', nursing: 2 }), TODAY)).toEqual({ weigh: false, reason: '40 Tage seit Ablammung, Lamm saugt' })
+    expect(weighDecision(ewe({ lastBirth: '2026-11-03', nursing: 1 }), TODAY).weigh).toBe(false)
+    expect(weighDecision(ewe({ lastBirth: '2026-10-30' }), TODAY).weigh).toBe(true)
   })
 
   it('wägt nicht mehr, wenn die letzte Prüfung mit 17 Tagen die 200 Tage erreicht', () => {
@@ -51,6 +60,8 @@ describe('recorderList', () => {
   })
 
   it('fasst in der Erklärzeile zusammen', () => {
-    expect(recorderInfo(recorderList(cards, TODAY))).toMatch(/^Wägen: 1 ja, 2 nein · /)
+    const info = recorderInfo(recorderList(cards, TODAY))
+    expect(info).toMatch(/^Wägen: 1 ja, 2 nein · /)
+    expect(info).toContain('bis 35 Tage seit Ablammung (mit saugendem Lamm bis 40)')
   })
 })
