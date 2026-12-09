@@ -1,4 +1,5 @@
 import { API_URL } from './auth'
+import { forgetDrafts } from './drafts'
 
 // Testumgebung (dev-fmis): Der Server sagt, welche Instanz läuft und welcher Datenstand
 // gilt (core/backend/fmis_core/release.py). Bekommt die Testumgebung einen frischen
@@ -39,6 +40,8 @@ async function wipeLocal(): Promise<void> {
     ),
   )
   for (const k of Object.keys(localStorage)) if (k.endsWith('_sync_since') || k.endsWith('_sync_schema')) localStorage.removeItem(k)
+  // Entwürfe verweisen auf Zeilen des alten Stands (Tier, Bank): mit verwerfen
+  forgetDrafts(localStorage)
 }
 
 /** Vor dem ersten Öffnen der lokalen Datenbank aufrufen (frontend/src/main.tsx). Offline: nichts tun. */

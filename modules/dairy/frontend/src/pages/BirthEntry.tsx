@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { useDb } from '@fmis/core/DbContext'
@@ -30,6 +30,9 @@ import { speciesOf } from '../lib/species'
 import type { Animal } from '../types'
 import { errorText } from '@fmis/core/toast'
 import PageTitle from '@fmis/core/PageTitle'
+import { draftScope } from '@fmis/core/drafts'
+import { useDraft } from '@fmis/core/useDraft'
+import DraftBar from '@fmis/core/DraftBar'
 
 const RECENT_LIST = 15
 
@@ -73,6 +76,27 @@ const EMPTY_OFFSPRING: OffspringInput = { ear_tag: '', sex: null, fate: 'lebend'
 const emptyOffspring = (species: Species): OffspringInput =>
   species === 'sheep' ? { ...EMPTY_OFFSPRING, color: DEFAULT_SHEEP_COLOR, tail_length_cm: null } : { ...EMPTY_OFFSPRING }
 
+/** Noch nichts eingetragen (Farbe «weiss» bei Schafen ist nur die Vorauswahl) */
+const offspringBlank = (o: OffspringInput, species: Species): boolean =>
+  !o.ear_tag.trim() &&
+  o.sex == null &&
+  o.fate === 'lebend' &&
+  o.birth_weight_kg == null &&
+  !o.tag_later &&
+  (o.color ?? null) === (emptyOffspring(species).color ?? null) &&
+  o.tail_length_cm == null
+
+/** Entwurf der Maske (core/useDraft): nur Eingabewerte. Version hochzählen, wenn sich die Felder ändern. */
+interface BirthDraft {
+  damIds: string[]
+  date: string
+  sire: SireValue
+  ease: number | null
+  notes: string
+  offspring: OffspringInput[]
+}
+const BIRTH_DRAFT_VERSION = 1
+
 const FATES: { key: OffspringFate; label: string }[] = [
   { key: 'lebend', label: 'lebend' },
   { key: 'totgeboren', label: 'tot geboren' },
@@ -85,10 +109,8 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
   const word = species === 'sheep' ? { event: 'Ablammung', young: 'Lamm', youngPl: 'Lämmer', mother: 'Aue' } : { event: 'Abkalbung', young: 'Kalb', youngPl: 'Kälber', mother: 'Kuh' }
   const { data, refresh } = useQuery((pg) => loadData(pg, species, loadRules(moduleKey, species).vaterGewaehlt === 1))
   // ?tier=<id> (Aktionen auf der Tierseite) wählt das Tier vor
-  const [damIds, setDamIds] = useState<string[]>(() => {
-    const t = new URLSearchParams(window.location.search).get('tier')
-    return t ? [t] : []
-  })
+  const [preset] = useState(() => new URLSearchParams(window.location.search).get('tier'))
+  const [damIds, setDamIds] = useState<string[]>(() => (preset ? [preset] : []))
   const [date, setDate] = useState(localTodayIso)
   const [sire, setSire] = useState<SireValue>(EMPTY_SIRE)
   const [ease, setEase] = useState<number | null>(null)
@@ -103,6 +125,44 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
   const [openBirth, setOpenBirth] = useState<string | null>(null)
   // frühere Geburt bearbeiten (Datum, Vater, weiteres Jungtier …)
   const [editBirth, setEditBirth] = useState<string | null>(null)
+  // Vater aus einem Entwurf: nicht von der Vorbelegung aus der Belegung überschreiben lassen
+  const keepSire = useRef<{ damId: string | null } | null>(null)
+  // nach «Verwerfen» den Vater neu aus der Belegung vorbelegen, auch wenn die Mutter dieselbe bleibt
+  const [sireTick, setSireTick] = useState(0)
+
+  // Entwurf: eine Geburt je Modul (Kühe und Schafe getrennt) und Person. Vorbelegung über ?tier=X gewinnt nie
+  // stillschweigend: passt der Entwurf nicht zu X, bleibt er liegen und wird in der Leiste angeboten (Öffnen/Verwerfen).
+  // Eine Vorbelegung allein, die Mutter allein oder der Vater allein sind noch kein Entwurf: erst Jungtiere,
+  // Geburtsverlauf oder Bemerkung.
+  const draft = useDraft<BirthDraft>({
+    scope: draftScope(moduleKey, 'geburt'),
+    version: BIRTH_DRAFT_VERSION,
+    value: { damIds, date, sire, ease, notes, offspring },
+    isEmpty: (d) => !d.notes.trim() && d.ease == null && d.offspring.length === 1 && offspringBlank(d.offspring[0], species),
+    accept: (d) => !preset || d.damIds[0] === preset,
+    restore: (d) => {
+      keepSire.current = { damId: d.damIds[0] ?? null }
+      setDamIds(d.damIds)
+      setDate(d.date)
+      setSire(d.sire)
+      setEase(d.ease)
+      setNotes(d.notes)
+      setOffspring(d.offspring.length ? d.offspring : [emptyOffspring(species)])
+      setError(null)
+    },
+    reset: () => {
+      keepSire.current = null
+      setDamIds(preset ? [preset] : [])
+      setDate(localTodayIso())
+      setSire(EMPTY_SIRE)
+      setEase(null)
+      setNotes('')
+      setOffspring([emptyOffspring(species)])
+      setError(null)
+      setSireTick((t) => t + 1)
+    },
+  })
+
   // nach «↶ Rückgängig» stimmt «Gespeichert» nicht mehr
   useOnUndo(() => {
     setDone(null)
@@ -122,13 +182,20 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
 
   // Vater aus der letzten Belegung seit der letzten Geburt vorbelegen.
   useEffect(() => {
+    const keep = keepSire.current
+    if (keep) {
+      // Daten noch nicht geladen: abwarten; dieselbe Mutter wie im Entwurf: dessen Vater bleibt
+      if (!dam) return
+      keepSire.current = null
+      if (keep.damId === dam.id) return
+    }
     if (matingSinceBirth?.sire_key) {
       setSire({ key: matingSinceBirth.sire_key, ear_tag: matingSinceBirth.sire_ear_tag ?? matingSinceBirth.sire_key, name: matingSinceBirth.sire_name ?? '' })
     } else {
       setSire(EMPTY_SIRE)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dam?.id, matingSinceBirth?.service_date, matingSinceBirth?.sire_key])
+  }, [dam?.id, matingSinceBirth?.service_date, matingSinceBirth?.sire_key, sireTick])
 
   function setCount(n: number) {
     setOffspring((prev) => Array.from({ length: n }, (_, i) => prev[i] ?? emptyOffspring(species)))
@@ -190,6 +257,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
     try {
       const n = offspring.length
       const result = await undoAction(`${word.event} ${animalText(dam)}, ${n} ${n === 1 ? word.young : word.youngPl}`, () => inTransaction(db, (tx) => recordBirth(tx, input)))
+      draft.clear()
       setDone({ birthId: result.birthId, damId: dam.id, count: result.newAnimalIds.length, later: offspring.filter((o) => o.fate === 'lebend' && o.tag_later && !o.ear_tag.trim()).length, date, animalIds: result.newAnimalIds })
       // Zuchtauswahl (und Ursache bei toten Jungtieren) gleich im Dialog
       setOpenBirth(result.birthId)
@@ -211,6 +279,13 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
       <PageTitle icon="geburt">{word.event} erfassen</PageTitle>
+      <DraftBar
+        draft={draft}
+        parkedText={(d) => {
+          const other = d.damIds[0] ? data?.animals.find((a) => a.id === d.damIds[0]) : undefined
+          return d.damIds[0] ? `Entwurf für ${other ? `${word.mother} ${animalText(other)}` : `eine andere ${word.mother}`}` : `Entwurf ohne ${word.mother}`
+        }}
+      />
 
       {(data?.pendingCount ?? 0) > 0 && (
         <Link to="../ohrmarken" relative="path" className="flex min-h-11 items-center justify-between gap-2 rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900">

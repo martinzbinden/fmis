@@ -38,6 +38,10 @@ import { loadHerdData, memberAt, moveAnimals, type HerdData } from '@fmis/tiere/
 import PageTitle from '@fmis/core/PageTitle'
 import { useSoftSnap } from '@fmis/core/useSoftSnap'
 import MilkDayStats from '../components/MilkDayStats'
+import { draftScope } from '@fmis/core/drafts'
+import { useDraft } from '@fmis/core/useDraft'
+import DraftBar from '@fmis/core/DraftBar'
+import { MILK_DRAFT_VERSION, milkDraftEmpty, milkDraftOf, restoreMilkDraft, type MilkDraft } from '../lib/milkDraft'
 
 /** Manuell dürfen ausnahmsweise so viele Tiere über die Plätze der Bank hinaus aufgenommen werden. */
 const MANUAL_EXTRA = 2
@@ -1277,6 +1281,31 @@ function BankTable({
     leaveEntry.current()
     setEntry(null)
   }, [canWrite])
+  // Entwurf je Bank (lib/milkDraft): nur was offen und unbestätigt ist; bestätigte Mengen stehen schon in der
+  // Datenbank. Gesperrte Bank oder nur Leserecht: kein Entwurf.
+  const draft = useDraft<MilkDraft>({
+    scope: canWrite ? draftScope(moduleKey, 'milchwaegung', bank.bank.id) : null,
+    version: MILK_DRAFT_VERSION,
+    value: milkDraftOf(slots, { entry, noteFor, noteText, editing, order }),
+    isEmpty: milkDraftEmpty,
+    restore: (d) => {
+      const r = restoreMilkDraft(d, slots)
+      if (!r) return false
+      const byId = new Map(slots.map((s) => [s.id, s]))
+      setEntry(r.entry)
+      setNoteFor(r.note?.slotId ?? null)
+      setNoteText(r.note?.text ?? '')
+      setOrder(r.order ? r.order.map((id) => byId.get(id)!) : [])
+      setEditing(!!r.order)
+    },
+    reset: () => {
+      setEntry(null)
+      setNoteFor(null)
+      setNoteText('')
+      setEditing(false)
+      setDragId(null)
+    },
+  })
   // geöffnete Zeile samt Bedienzeile sichtbar machen
   useEffect(() => {
     entryBarRef.current?.scrollIntoView({ block: 'nearest' })
@@ -1448,6 +1477,7 @@ function BankTable({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <DraftBar draft={draft} className="shrink-0" />
       {editing && (
         <div className="flex shrink-0 items-center justify-end gap-2 text-xs">
           <button type="button" onClick={() => setEditing(false)} className="min-h-11 rounded px-3 text-sm text-gray-600">

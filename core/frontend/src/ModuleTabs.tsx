@@ -8,6 +8,7 @@ import { useEffect, useSyncExternalStore, type MouseEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import AppIcon from './AppIcon'
 import { useStallMode } from './stallMode'
+import { useDraftModules } from './useDraft'
 import {
   MODULE_TABS_KEY,
   closeModuleTab,
@@ -160,6 +161,8 @@ export function useModuleTabTracking(moduleKey: string): void {
 export default function ModuleTabs({ activeKey, className = '' }: { activeKey?: string; className?: string }) {
   const all = useSyncExternalStore(subscribe, current)
   const stall = useStallMode()
+  // Punkt am Symbol: in diesem Programmteil liegt ein ungespeicherter Entwurf (useDraft.ts)
+  const drafts = useDraftModules()
   const byKey = new Map(modules.map((m) => [m.key, m]))
   const shown = visibleModuleTabs(all, new Set(byKey.keys()))
   if (stall || !shown.some((t) => t.key !== activeKey)) return null
@@ -191,6 +194,7 @@ export default function ModuleTabs({ activeKey, className = '' }: { activeKey?: 
       {shown.map((tab) => {
         const mod = byKey.get(tab.key)!
         const active = tab.key === activeKey
+        const draft = drafts.has(tab.key)
         return (
           <div
             key={tab.key}
@@ -201,11 +205,16 @@ export default function ModuleTabs({ activeKey, className = '' }: { activeKey?: 
               to={tab.path}
               onClick={open(tab)}
               aria-current={active ? 'page' : undefined}
-              title={mod.title}
+              title={draft ? `${mod.title} · ungespeicherter Entwurf` : mod.title}
               className={`flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded-lg py-1 text-sm ${active ? 'pl-2 pr-2.5 font-semibold' : 'px-1.5 xl:pr-0'}`}
             >
-              <AppIcon icon={mod.icon} size={22} className="shrink-0" />
+              {/* der Punkt sitzt am Symbol: das bleibt auch bei gekürzten Registern sichtbar */}
+              <span className="relative flex shrink-0">
+                <AppIcon icon={mod.icon} size={22} className="shrink-0" />
+                {draft && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-amber-500" />}
+              </span>
               <span className="truncate">{mod.title}</span>
+              {draft && <span className="sr-only">, ungespeicherter Entwurf</span>}
             </Link>
             {/* Schliessen nur bei den anderen (das aktive käme beim nächsten Seitenwechsel im Modul gleich wieder).
                 Eigener Platz neben dem Titel, nie über dem Register: sonst schliesst ein Klick auf ein schmales

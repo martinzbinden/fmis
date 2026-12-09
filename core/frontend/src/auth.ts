@@ -1,6 +1,7 @@
 // Login ist jetzt app-weit (ein Backend, ein JWT für alle Module) — ein
 // einziger Satz Storage-Keys statt vormals einem Präfix pro Modul.
 import { getViewedEmail, stopViewAs } from './viewAs'
+import { forgetDrafts } from './drafts'
 
 const TOKEN_KEY = 'fmis_token'
 const EMAIL_KEY = 'fmis_email'
@@ -19,7 +20,12 @@ export function isLoggedIn(): boolean {
   return !!getToken()
 }
 
-export function logout(): void {
+/**
+ * Abmelden. `forgetDrafts`: bewusstes Abmelden (Profil-Menü) löscht auch die Entwürfe der Person (drafts.ts); ein
+ * erzwungenes (Token abgelaufen) lässt sie stehen, damit nach dem neuen Anmelden nichts Getipptes fehlt.
+ */
+export function logout(opts: { forgetDrafts?: boolean } = {}): void {
+  if (opts.forgetDrafts) forgetDrafts(localStorage, jwtSub(getToken()) ?? 'gast')
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(EMAIL_KEY)
   localStorage.removeItem(ME_KEY)

@@ -79,7 +79,7 @@ export default function ProfileMenu({ onLoggedOut, onHistory }: { onLoggedOut: (
             danger
             onSelect={() => {
               close()
-              logout()
+              logout({ forgetDrafts: true })
               onLoggedOut()
             }}
           >
