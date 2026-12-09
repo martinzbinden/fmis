@@ -149,30 +149,19 @@ async def push_rows(
                         reject(table, row, "forbidden", f"Keine Schreibrechte für {table}", current, revert=True)
                     continue
 
-            set_clause = ", ".join(f'"{c}" = excluded."{c}"' for c in columns if c != "id")
-            col_list = ", ".join(f'"{c}"' for c in columns)
-            # Geometrie-Spalten sind serverseitig echtes PostGIS `geometry`;
-            # der Client schickt reinen GeoJSON-Text, deshalb hier explizit
-            # konvertieren (`excluded."{c}"` im ON CONFLICT referenziert den
-            # bereits konvertierten Wert).
-            placeholders = ", ".join(
-                f"ST_SetSRID(ST_GeomFromGeoJSON(%({c})s), 4326)" if c in geometry_cols else f"%({c})s"
-                for c in columns
-            )
-            sql = (
-                f'insert into "{table}" ({col_list}) values ({placeholders}) '
-                + (
-                    "on conflict (id) do nothing"
-                    if table == "data_history"
-                    else f'on conflict (id) do update set {set_clause} where "{table}".updated_at < excluded.updated_at'
-                )
-            )
+            sql_cache: dict[frozenset[str], str] = {}
             count = 0
             for row in rows:
                 if not row.get("id"):
                     reject(table, row, "invalid", "Zeile ohne id")
                     continue
                 params = {c: row.get(c) for c in columns}
+                # Spalten, die die Zeile mitbringt (auch mit Wert null). Ein Gerät mit älterem App-Stand
+                # kennt neue Spalten nicht und schickt sie nicht mit: diese bleiben auf dem Server stehen.
+                sent = frozenset(c for c in columns if c in row)
+                sql = sql_cache.get(sent)
+                if sql is None:
+                    sql = sql_cache[sent] = upsert_sql(table, columns, geometry_cols, sent)
                 try:
                     # Savepoint: scheitert die Zeile, bleiben alle anderen gültig
                     async with conn.transaction():
@@ -186,7 +175,9 @@ async def push_rows(
                         res = await conn.execute(sql, params)
                         # nur wenn die Zeile wirklich geschrieben wurde (nicht ein älterer Stand)
                         if table in watched and res.rowcount:
-                            await after_write(conn, table, params, old, user)
+                            # nicht mitgeschickte Spalten mit dem gespeicherten Wert, wie sie jetzt in der Tabelle stehen
+                            stored = {c: params[c] if c in sent or old is None else old.get(c) for c in columns}
+                            await after_write(conn, table, stored, old, user)
                     count += 1
                 except _Veto as veto:
                     if veto.reason == "forbidden":
@@ -203,6 +194,28 @@ async def push_rows(
             raise HTTPException(status_code=422, detail={"message": "Zeilen abgelehnt", "rejected": rejected[:50]})
         await conn.commit()
     return {"accepted": accepted, "rejected": rejected}
+
+
+def upsert_sql(table: str, columns: list[str], geometry_cols: set[str], sent: Iterable[str]) -> str:
+    """Einfügen, oder eine bestehende Zeile mit neuerem updated_at überschreiben — aber nur die Spalten
+    in `sent` (die das Gerät mitgeschickt hat). Fehlt einem älteren App-Stand eine Spalte, behält der Server
+    ihren Wert, statt sie zu leeren. Neue Zeilen bekommen für fehlende Spalten null wie bisher."""
+    sent = set(sent)
+    col_list = ", ".join(f'"{c}"' for c in columns)
+    # Geometrie-Spalten sind serverseitig echtes PostGIS `geometry`;
+    # der Client schickt reinen GeoJSON-Text, deshalb hier explizit
+    # konvertieren (`excluded."{c}"` im ON CONFLICT referenziert den
+    # bereits konvertierten Wert).
+    placeholders = ", ".join(
+        f"ST_SetSRID(ST_GeomFromGeoJSON(%({c})s), 4326)" if c in geometry_cols else f"%({c})s"
+        for c in columns
+    )
+    insert = f'insert into "{table}" ({col_list}) values ({placeholders}) '
+    updated = [c for c in columns if c != "id" and c in sent]
+    if table == "data_history" or not updated:
+        return insert + "on conflict (id) do nothing"
+    set_clause = ", ".join(f'"{c}" = excluded."{c}"' for c in updated)
+    return insert + f'on conflict (id) do update set {set_clause} where "{table}".updated_at < excluded.updated_at'
 
 
 async def _check_frist(conn: Any, table: str, columns: list[str], geometry_cols: set[str], row: Mapping[str, Any], only_where: str | None = None) -> None:
