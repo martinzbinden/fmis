@@ -4,7 +4,8 @@ import { errorText, notifySuccess } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
 import Modal from './Modal'
 import { softDeleteRow, upsertRows } from '../db/write'
-import { parcelHints, ruleText, type MainCrop } from '../lib/rotationRules'
+import { parcelHints, type MainCrop } from '../lib/rotationRules'
+import { PRECROP_INFO, precropNotes, type PrecropValue } from '../lib/precropValues'
 import type { FieldDeclaration, FieldLineageSummary } from '../types'
 
 export interface CropOption {
@@ -108,9 +109,9 @@ export default function PlanDialog({
     return { rows, skipped }
   }, [code, name, sorte, zwischenfutter, years, lineages, byLineage, initial])
 
-  // Vorschau: Anbaupausen der ausgewählten Parzellen mit dem Plan
-  const preview = useMemo(() => {
-    if (zwischenfutter || plan.rows.length === 0) return []
+  // Vorschau mit dem Plan: Anbaupausen (KIP Variante 1) und Vorfruchtwerte (AGRIDEA, Empfehlung)
+  const { preview, precrop } = useMemo(() => {
+    if (zwischenfutter || plan.rows.length === 0) return { preview: [], precrop: [] }
     const ids = new Set(lineages.map((l) => l.lineage_id))
     const replaced = new Set(plan.rows.map((r) => `${r.lineage_id}|${r.jahr}`))
     const crops = [
@@ -118,16 +119,28 @@ export default function PlanDialog({
       ...plan.rows,
     ]
     const label = new Map(lineages.map((l) => [l.lineage_id, l.flurname ?? l.kultur_name_de ?? l.kultur_code]))
-    // je Parzelle und Regel eine Zeile mit allen betroffenen Jahren
-    const grouped = new Map<string, { lineage: string; text: string; years: Set<number> }>()
-    for (const h of parcelHints(crops)) {
-      if (!plan.rows.some((r) => r.lineage_id === h.lineage_id && h.years.includes(r.jahr))) continue
-      const k = `${h.lineage_id}|${h.rule.group}`
-      const g = grouped.get(k) ?? { lineage: h.lineage_id, text: ruleText(h.rule), years: new Set<number>() }
-      h.years.forEach((y) => g.years.add(y))
-      grouped.set(k, g)
+    // gleiche Meldung für mehrere Parzellen zusammenfassen
+    const group = <T,>(items: { lineage: string; key: string; item: T }[]) => {
+      const m = new Map<string, { item: T; parcels: string[] }>()
+      for (const i of items) {
+        const g = m.get(i.key) ?? { item: i.item, parcels: [] }
+        g.parcels.push(label.get(i.lineage) ?? '')
+        m.set(i.key, g)
+      }
+      return [...m.values()]
     }
-    return [...grouped.values()].map((g) => `${label.get(g.lineage)}: ${g.text} — ${[...g.years].sort().join(', ')}`)
+    const planned = (lineage: string, jahr: number) => replaced.has(`${lineage}|${jahr}`)
+    const pause = parcelHints(crops)
+      .filter((h) => h.years.some((y) => planned(h.lineage_id, y)))
+      .map((h) => ({ lineage: h.lineage_id, key: `${h.jahr}: ${h.text}`, item: `${h.jahr}: ${h.text}` }))
+    const vf = precropNotes(crops)
+      .filter((n) => planned(n.lineage_id, n.jahr) || planned(n.lineage_id, n.jahr - 1))
+      .map((n) => ({ lineage: n.lineage_id, key: `${n.jahr}: ${n.text}`, item: { text: `${n.jahr}: ${n.text}`, value: n.result.value } }))
+    const multi = lineages.length > 1
+    return {
+      preview: group(pause).map((g) => (multi ? `${g.item} — ${g.parcels.join(', ')}` : g.item)),
+      precrop: group<{ text: string; value: PrecropValue | null }>(vf).map((g) => ({ ...g.item, text: multi ? `${g.item.text} — ${g.parcels.join(', ')}` : g.item.text })),
+    }
   }, [plan.rows, allCrops, lineages, zwischenfutter])
 
   async function save() {
@@ -236,6 +249,16 @@ export default function PlanDialog({
                 </div>
               ))
             )}
+            {precrop.map((p) => (
+              <div key={p.text} className="flex items-start gap-1.5 text-gray-700">
+                <span
+                  className="mt-0.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-gray-300"
+                  style={{ backgroundColor: p.value ? PRECROP_INFO.get(p.value)?.color : 'transparent' }}
+                  aria-hidden
+                />
+                <span>{p.text}</span>
+              </div>
+            ))}
           </div>
         )}
 

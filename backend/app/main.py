@@ -22,6 +22,7 @@ from modules.dairy.backend.app import mail_fertalys as dairy_mail_fertalys
 from modules.dairy.backend.app import photos as dairy_photos
 from modules.dairy.backend.app import reader as dairy_reader
 from modules.dairy.backend.app import sync as dairy_sync
+from modules.fields.backend.app import dev_seed as fields_dev_seed
 from modules.fields.backend.app import sync as fields_sync
 from modules.livestock.backend.app import dev_seed as livestock_dev_seed
 from modules.tiere.backend.app import dev_seed as tiere_dev_seed
@@ -81,6 +82,10 @@ async def lifespan(app: FastAPI):
         created = await livestock_dev_seed.seed_if_empty(get_pool("livestock"))
         if created:
             logging.getLogger("uvicorn.error").info("DEV_SEED: %s Testtiere im Mastplaner angelegt", created)
+        if any(spec.key == "fields" for spec in MODULE_SPECS):
+            parcels = await fields_dev_seed.seed_if_empty(get_pool("fields"))
+            if parcels:
+                logging.getLogger("uvicorn.error").info("DEV_SEED: %s Test-Kulturen in den Kulturen angelegt", parcels)
         groups = await tiere_dev_seed.seed_if_empty(get_pool("tiere"))
         if groups:
             logging.getLogger("uvicorn.error").info("DEV_SEED: %s Testgruppen in den Tiergruppen angelegt", groups)

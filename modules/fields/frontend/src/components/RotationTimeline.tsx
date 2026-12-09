@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { colorForKultur } from '../lib/kulturColor'
+import { PRECROP_INFO, type PrecropValue } from '../lib/precropValues'
 import type { FieldDeclaration, FieldLineageSummary } from '../types'
 
 const YEAR_COL_WIDTH = 110
@@ -13,6 +14,8 @@ interface Props {
   onOpenDetails: (lineage: FieldLineageSummary) => void
   /** Anbaupausen-Hinweise je `${lineage_id}|${jahr}` (lib/rotationRules.ts) */
   hints?: Map<string, string[]>
+  /** schlechte Vorfruchtwerte je `${lineage_id}|${jahr}` (lib/precropValues.ts), als Punkt markiert */
+  precrop?: Map<string, { value: PrecropValue; text: string }>
   /** Auswahl zum gemeinsamen Planen; ohne = keine Kästchen */
   selected?: Set<string>
   onToggle?: (lineageId: string) => void
@@ -81,6 +84,7 @@ export default function RotationTimeline({
   onFocusMap,
   onOpenDetails,
   hints,
+  precrop,
   selected,
   onToggle,
 }: Props) {
@@ -199,6 +203,21 @@ export default function RotationTimeline({
                 {todayLeft != null && (
                   <div className="pointer-events-none absolute bottom-0 top-0 z-[1] w-0.5 bg-red-500/70" style={{ left: todayLeft }} />
                 )}
+                {years.map((y, idx) => {
+                  const p = precrop?.get(`${lineage.lineage_id}|${y}`)
+                  if (!p) return null
+                  // Empfehlung, kein ÖLN-Verstoss: kleiner Punkt oben rechts im Jahr
+                  return (
+                    <span
+                      key={`vf${y}`}
+                      role="img"
+                      aria-label={p.text}
+                      title={p.text}
+                      className="absolute z-[2] h-2.5 w-2.5 rounded-full border border-white shadow"
+                      style={{ left: (idx + 1) * YEAR_COL_WIDTH - 12, top: 1, backgroundColor: PRECROP_INFO.get(p.value)?.color }}
+                    />
+                  )
+                })}
                 {lanes.map((runs, laneIdx) =>
                   runs.map((run) => {
                     const warn = laneIdx === 0 ? runHints(lineage.lineage_id, run) : []

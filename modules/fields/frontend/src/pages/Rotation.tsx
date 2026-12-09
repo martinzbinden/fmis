@@ -10,7 +10,9 @@ import RotationTimeline from '../components/RotationTimeline'
 import Modal from '../components/Modal'
 import OelnCheck from '../components/OelnCheck'
 import PlanDialog, { type CropOption } from '../components/PlanDialog'
-import { checkYear, parcelHints, ruleText, type MainCrop } from '../lib/rotationRules'
+import PrecropMatrix from '../components/PrecropMatrix'
+import { checkYear, FRUCHTFOLGE_QUELLEN, parcelHints, type MainCrop, type PauseHint } from '../lib/rotationRules'
+import { isPrecropWarning, PRECROP_INFO, precropNotes, type PrecropNote, type PrecropValue } from '../lib/precropValues'
 import type { FieldDeclaration, FieldLineageSummary } from '../types'
 import NumberInput from '@fmis/core/NumberInput'
 import { errorText, notifyError } from '@fmis/core/toast'
@@ -62,6 +64,7 @@ export default function Rotation() {
   const [showGeholz, setShowGeholz] = useState(false)
   const [detailsLineage, setDetailsLineage] = useState<FieldLineageSummary | null>(null)
   const [editingPlan, setEditingPlan] = useState<FieldDeclaration | null>(null)
+  const [showMatrix, setShowMatrix] = useState(false)
 
   const byLineage = useMemo(() => {
     const map = new Map<string, FieldDeclaration[]>()
@@ -88,8 +91,10 @@ export default function Rotation() {
     })
   }, [lineages, filter, showGeholz])
 
-  // ÖLN-Fruchtfolge (lib/rotationRules.ts): je Betrieb und Jahr, und Anbaupausen je Parzelle
+  // ÖLN-Fruchtfolge nach KIP (lib/rotationRules.ts): je Betrieb und Jahr Variante 2, je Parzelle
+  // die Anbaupausen (Variante 1); dazu Vorfruchtwerte nach AGRIDEA (lib/precropValues.ts)
   const mainCrops = useMemo<MainCrop[]>(() => (declarations ?? []).map((d) => ({ ...d })), [declarations])
+  const pauseHints = useMemo(() => parcelHints(mainCrops), [mainCrops])
   const oeln = useMemo(() => {
     // ÖLN gilt je Betrieb; Zeilen ohne bekannten Betrieb (alter Stand auf dem Gerät) zählen nicht
     const farmIds = [...new Set(mainCrops.map((c) => c.farm_id))].filter((id) => farmNames?.has(id))
@@ -97,20 +102,30 @@ export default function Rotation() {
       .map((id) => {
         const crops = mainCrops.filter((c) => c.farm_id === id)
         const years = [...new Set(crops.map((c) => c.jahr))].sort((a, b) => b - a)
-        return { name: farmNames?.get(id) ?? '', checks: years.map((y) => checkYear(y, crops)).filter((c) => c.arableHa > 0) }
+        return { name: farmNames?.get(id) ?? '', checks: years.map((y) => checkYear(y, crops, pauseHints)).filter((c) => c.arableHa > 0) }
       })
       .filter((f) => f.checks.length > 0)
       .sort((a, b) => a.name.localeCompare(b.name, 'de'))
-  }, [mainCrops, farmNames])
+  }, [mainCrops, farmNames, pauseHints])
   const plannedYears = useMemo(() => new Set((declarations ?? []).filter((d) => d.source === 'plan').map((d) => d.jahr)), [declarations])
   const hints = useMemo(() => {
     const m = new Map<string, string[]>()
-    for (const h of parcelHints(mainCrops)) {
+    for (const h of pauseHints) {
       const k = `${h.lineage_id}|${h.jahr}`
-      m.set(k, [...(m.get(k) ?? []), ruleText(h.rule)])
+      m.set(k, [...(m.get(k) ?? []), h.text])
     }
     return m
-  }, [mainCrops])
+  }, [pauseHints])
+  const precropAll = useMemo(() => precropNotes(mainCrops), [mainCrops])
+  const precrop = useMemo(() => {
+    const m = new Map<string, { value: PrecropValue; text: string }>()
+    for (const n of precropAll) if (isPrecropWarning(n.result)) m.set(`${n.lineage_id}|${n.jahr}`, { value: n.result.value!, text: n.text })
+    return m
+  }, [precropAll])
+  const parcelName = useMemo(() => {
+    const names = new Map((lineages ?? []).map((l) => [l.lineage_id, l.flurname ?? l.kultur_name_de ?? l.kultur_code]))
+    return (id: string) => names.get(id) ?? 'Parzelle'
+  }, [lineages])
   const toggle = (id: string) =>
     setSelected((cur) => {
       const next = new Set(cur)
@@ -143,7 +158,35 @@ export default function Rotation() {
     <div className="mx-auto max-w-3xl space-y-3 p-4 pb-24">
       <PageTitle icon="fruchtfolge">Fruchtfolge</PageTitle>
 
-      <OelnCheck farms={oeln} plannedYears={plannedYears} />
+      <details className="rounded-lg bg-white text-sm shadow-sm">
+        <summary className="min-h-11 cursor-pointer select-none px-3 py-3 text-gray-700">
+          <span className="font-semibold">Grundlagen</span>
+          <span className="ml-2 text-xs text-gray-500">KIP-Richtlinien ÖLN, AGRIDEA-Fruchtfolgewerte (PDF)</span>
+        </summary>
+        <ul className="border-t px-3 py-1">
+          {FRUCHTFOLGE_QUELLEN.map((q) => (
+            <li key={q.url}>
+              <a href={q.url} target="_blank" rel="noopener noreferrer" className="flex min-h-11 flex-col justify-center py-1 text-brand-700">
+                <span className="underline">{q.title} ↗</span>
+                <span className="text-xs text-gray-500">
+                  {q.publisher}, {q.stand}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </details>
+
+      <OelnCheck farms={oeln} plannedYears={plannedYears} parcelName={parcelName} />
+
+      <details className="rounded-lg bg-white shadow-sm" onToggle={(e) => setShowMatrix((e.target as HTMLDetailsElement).open)}>
+        <summary className="min-h-11 cursor-pointer select-none px-3 py-3 text-sm font-semibold text-gray-700">Vorfruchtwerte (Tabelle)</summary>
+        {showMatrix && (
+          <div className="border-t px-3 py-2">
+            <PrecropMatrix />
+          </div>
+        )}
+      </details>
 
       <div className="flex flex-wrap items-center gap-2">
         {FILTERS.map((f) => (
@@ -175,7 +218,8 @@ export default function Rotation() {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-gray-500">Zeitstrahl</h2>
             <span className="text-xs text-gray-500">
-              <span className="text-red-600">|</span> heute · gestrichelt = geplant · <span className="text-amber-700">⚠</span> Anbaupause
+              <span className="text-red-600">|</span> heute · gestrichelt = geplant · <span className="text-amber-700">⚠</span> Anbaupause ·{' '}
+              <span className="inline-block h-2 w-2 rounded-full bg-[#f89a97] align-middle" /> Vorfrucht schlecht
             </span>
           </div>
           {canWrite && (
@@ -198,6 +242,7 @@ export default function Rotation() {
             lineages={filteredLineages}
             declarationsByLineage={byLineage}
             hints={hints}
+            precrop={precrop}
             selected={canWrite ? selected : undefined}
             onToggle={canWrite ? toggle : undefined}
             onFocusMap={(lineage) =>
@@ -285,6 +330,10 @@ export default function Rotation() {
             </tbody>
           </table>
           </div>
+          <ParcelNotes
+            pause={pauseHints.filter((h) => h.lineage_id === detailsLineage.lineage_id)}
+            precrop={precropAll.filter((n) => n.lineage_id === detailsLineage.lineage_id)}
+          />
           {canWrite && <PlanForm
             lineage={detailsLineage}
             latestDeclaration={detailsRows[0]}
@@ -294,6 +343,39 @@ export default function Rotation() {
           />}
         </Modal>
       )}
+    </div>
+  )
+}
+
+/** Hinweise zu einer Parzelle: Anbaupausen (KIP Variante 1) und Vorfruchtwerte (AGRIDEA) je Jahr. */
+function ParcelNotes({ pause, precrop }: { pause: PauseHint[]; precrop: PrecropNote[] }) {
+  const years = [...new Set([...pause.map((h) => h.jahr), ...precrop.map((n) => n.jahr)])].sort((a, b) => b - a)
+  if (years.length === 0) return null
+  return (
+    <div className="mt-3 space-y-1 text-xs">
+      <div className="font-semibold text-gray-700">Fruchtfolge-Hinweise</div>
+      {years.map((y) => (
+        <div key={y} className="flex gap-2">
+          <span className="w-10 shrink-0 text-gray-500">{y}</span>
+          <span className="min-w-0 flex-1 space-y-0.5">
+            {pause
+              .filter((h) => h.jahr === y)
+              .map((h) => (
+                <span key={h.text} className="block text-amber-800">
+                  ⚠ {h.text}
+                </span>
+              ))}
+            {precrop
+              .filter((n) => n.jahr === y)
+              .map((n) => (
+                <span key={n.text} className="flex items-start gap-1.5 text-gray-700">
+                  <span className="mt-0.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-gray-300" style={{ backgroundColor: n.result.value ? PRECROP_INFO.get(n.result.value)?.color : 'transparent' }} aria-hidden />
+                  {n.text}
+                </span>
+              ))}
+          </span>
+        </div>
+      ))}
     </div>
   )
 }
