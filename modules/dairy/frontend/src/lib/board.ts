@@ -70,6 +70,8 @@ export interface BoardCard {
   trend: TrendDirection | null
   /** offizielle Milchprüfungen (mit Gehalten, SMG) der laufenden Laktation; private Wägungen zählen nicht */
   weighings: number
+  /** Datum der letzten offiziellen Milchprüfung der laufenden Laktation (für die Liste des Milchwägers) */
+  lastOfficialTest?: string | null
   /** Beginn der laufenden Laktation (letzte Geburt oder Abkalbedatum der Milchprüfung, das spätere) */
   lactationStart?: string | null
   /** Zellzahl der letzten Prüfung dieser Laktation (Tsd./ml) mit Datum; null ohne */
@@ -173,6 +175,7 @@ export function buildCards(input: BoardInput): BoardCard[] {
       sccLevels: ctx.sccByLactation,
       trend: ctx.trend?.direction ?? null,
       weighings: ctx.lactationTests.filter((t) => t.lab).length,
+      lastOfficialTest: ctx.lactationTests.filter((t) => t.lab).pop()?.date ?? null,
       lactationStart: ctx.lactationStart,
       lastScc: (() => {
         const t = [...ctx.lactationTests].reverse().find((x) => x.scc != null)

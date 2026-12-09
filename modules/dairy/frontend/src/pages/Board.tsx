@@ -17,6 +17,10 @@ import { undoAction, useOnUndo } from '@fmis/core/undo'
 import { dissolveGroup, loadHerdData, memberAt, moveAnimals, removeMembers, saveGroup, type HerdData } from '@fmis/tiere/lib/herds'
 import { compositionAt } from '@fmis/tiere/lib/herdModel'
 import GroupEditModal from '../components/GroupEditModal'
+import ExportSplitButton from '../components/ExportSplitButton'
+import { buildBoardPdf, buildExportTable, exportFileName, tableCsv, tvdCsv, tvdList, type ExportKind } from '../lib/boardExport'
+import { CSV_TYPE, downloadFile, PDF_TYPE } from '../lib/download'
+import { recorderInfo, recorderList } from '../lib/milkRecorderList'
 import { useQuery } from '../hooks/useQuery'
 import BoardCardView, { type CardLambValue } from '../components/BoardCardView'
 import { DragGhost, useBoardDrag } from '../components/boardDrag'
@@ -206,6 +210,8 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const [toolsOpen, setToolsOpen] = useState(false)
   const [editGroup, setEditGroup] = useState<string | null>(null)
   const [editList, setEditList] = useState<string | null>(null)
+  // ⋮ ohne Umbenennen/Löschen («Ohne Gruppe», ohne Berechtigung): nur Export; Schlüssel der Spalte
+  const [exportOnly, setExportOnly] = useState<string | null>(null)
   const [cardFields, setCardFields] = useState<CardFieldKey[]>(() => loadCardFields(moduleKey))
   const [meatSettings, setMeatSettings] = useState<MeatSettings>(() => loadMeatSettings(moduleKey))
   const proviande = useProviandePrices(species)
@@ -456,6 +462,78 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const emptyHidden = visibleColumns.length - shownColumns.length
   const columnCards = useCallback((col: BoardColumn) => (q.queryCompare && sort === QUERY_SORT_KEY ? [...cardsInColumn(col, shown, groupOf)].sort(q.queryCompare) : sortCards(cardsInColumn(col, shown, groupOf), sort as SortKey, (c) => lambValueById.get(c.id)?.francs ?? null)), [shown, groupOf, sort, q.queryCompare, lambValueById])
 
+  // Werte aus Nebentabellen je Karte: dieselben Quellen für die Karte und den Export
+  const cardExtras = useCallback(
+    (c: BoardCard) => ({
+      meat: meatById.get(c.id) ?? null,
+      milkFeed: milkFeedOn || cardFields.includes('dailyMilk') ? (milkFeedById.get(c.id) ?? null) : null,
+      lastMilk: milkData?.samples.get(c.id) ?? null,
+      lambValue: lambValueById.get(c.id) ?? null,
+    }),
+    [meatById, milkFeedOn, cardFields, milkFeedById, milkData, lambValueById],
+  )
+
+  /** Tiere einer Spalte exportieren, wie sie angezeigt werden (Filter, Suche, Sortierung, gewählte Eigenschaften) */
+  async function exportColumn(col: BoardColumn, what: ExportKind) {
+    const list = columnCards(col)
+    const noun = col.kind === 'list' ? 'merkliste' : 'gruppe'
+    const file = exportFileName(noun, col.title, today, what)
+    const tiere = (n: number) => `${n} ${n === 1 ? 'Tier' : 'Tiere'}`
+    try {
+      if (what === 'tvd') {
+        const tags = tvdList(list)
+        downloadFile(file, tvdCsv(tags), CSV_TYPE)
+        notifySuccess(`${tags.length} TVD-${tags.length === 1 ? 'Nummer' : 'Nummern'} exportiert${tags.length < list.length ? ` (${list.length - tags.length} ohne Ohrmarke)` : ''}`)
+        return
+      }
+      const titleOf = col.kind === 'list' ? `Merkliste ${col.title}` : col.id ? `Gruppe ${col.title}` : col.title
+      if (what === 'milchwaeger') {
+        // eigene Liste für den Milchwäger: nur Tiere mit Ablammung, immer nach Laufnummer (lib/milkRecorderList.ts)
+        const rec = recorderList(list, today)
+        if (rec.table.rows.length === 0) {
+          notifyError(`In dieser Spalte steht kein Tier mit einer ${terms.calving}.`)
+          return
+        }
+        downloadFile(file, await buildBoardPdf({ title: `Milchwägung: ${titleOf}`, table: rec.table, date: today, info: recorderInfo(rec) }), PDF_TYPE)
+        notifySuccess(`${tiere(rec.table.rows.length)} für den Milchwäger: ${rec.yes} wägen, ${rec.no} nicht${rec.skipped ? ` (${rec.skipped} ohne ${terms.calving} weggelassen)` : ''}`)
+        return
+      }
+      const table = buildExportTable(list, shownFields, cardExtras)
+      if (what === 'csv') downloadFile(file, tableCsv(table), CSV_TYPE)
+      else {
+        const sortText = sort === QUERY_SORT_KEY ? `nach Filter (${q.suggestion?.label ?? ''})` : (SORTS.find((x) => x.key === sort)?.label ?? sort)
+        const info = [`Sortierung: ${sortText}`, q.text.trim() ? `Suche: ${q.text.trim()}` : null].filter(Boolean).join(' · ')
+        const bytes = await buildBoardPdf({ title: titleOf, table, date: today, info, notes: what === 'notizen' })
+        downloadFile(file, bytes, PDF_TYPE)
+      }
+      notifySuccess(`${tiere(list.length)} exportiert`)
+    } catch (e) {
+      notifyError(errorText(e))
+    }
+  }
+
+  /** Export oben im Dialog ⋮ */
+  function exportBox(col: BoardColumn) {
+    const n = columnCards(col).length
+    return (
+      <>
+        <ExportSplitButton
+          label="⬇ TVD-Nr. (CSV)"
+          disabled={n === 0}
+          onPrimary={() => exportColumn(col, 'tvd')}
+          choices={[
+            { key: 'csv', label: 'CSV: alle Daten wie angezeigt', onSelect: () => exportColumn(col, 'csv') },
+            { key: 'pdf', label: 'PDF: alle Daten', onSelect: () => exportColumn(col, 'pdf') },
+            { key: 'notizen', label: 'PDF mit Notizspalte (mehr Abstand)', onSelect: () => exportColumn(col, 'notizen') },
+            // Wägen ja/nein nach dem Reglement der SMG: nur Milchschafe
+            ...(species === 'sheep' ? [{ key: 'milchwaeger', label: 'PDF für den Milchwäger (Wägen ja/nein)', onSelect: () => exportColumn(col, 'milchwaeger') }] : []),
+          ]}
+        />
+        <p className="mt-1 text-xs text-gray-600">{n} {n === 1 ? 'Tier' : 'Tiere'}, wie in der Spalte angezeigt</p>
+      </>
+    )
+  }
+
   const loading = !data || !herd || !refs
   useEffect(() => {
     if (loading || !jumpKey) return
@@ -551,13 +629,16 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
               ☑
             </button>
           )}
-          {col.kind === 'group' && col.id && canMove && (
-            <button type="button" onClick={() => setEditGroup(col.id)} aria-label={`Gruppe «${col.title}» umbenennen oder löschen`} title="Umbenennen oder löschen" className="grid h-11 w-11 place-items-center rounded text-lg text-gray-600 active:bg-gray-200">
+          {col.kind === 'group' && col.id && canMove ? (
+            <button type="button" onClick={() => setEditGroup(col.id)} aria-label={`Gruppe «${col.title}» exportieren, umbenennen oder löschen`} title="Exportieren, umbenennen oder löschen" className="grid h-11 w-11 place-items-center rounded text-lg text-gray-600 active:bg-gray-200">
               ⋮
             </button>
-          )}
-          {col.kind === 'list' && col.id && (
-            <button type="button" onClick={() => setEditList(col.id)} aria-label={`Merkliste «${col.title}»: umbenennen, archivieren, löschen`} title="Umbenennen, archivieren, löschen" className="grid h-11 w-11 place-items-center rounded text-lg text-gray-600 active:bg-gray-200">
+          ) : col.kind === 'list' && col.id ? (
+            <button type="button" onClick={() => setEditList(col.id)} aria-label={`Merkliste «${col.title}» exportieren, umbenennen, archivieren oder löschen`} title="Exportieren, umbenennen, archivieren, löschen" className="grid h-11 w-11 place-items-center rounded text-lg text-gray-600 active:bg-gray-200">
+              ⋮
+            </button>
+          ) : (
+            <button type="button" onClick={() => setExportOnly(col.key)} aria-label={`${col.id ? `Gruppe «${col.title}»` : `«${col.title}»`} exportieren`} title="Exportieren" className="grid h-11 w-11 place-items-center rounded text-lg text-gray-600 active:bg-gray-200">
               ⋮
             </button>
           )}
@@ -599,10 +680,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
                   onRemoveFromList={col.kind === 'list' ? () => void removeFromList(col.id!, c.id) : undefined}
                   groupChoices={col.kind === 'group' && canMove ? [...groups.filter((g) => g.id !== col.id).map((g) => ({ id: g.id as string | null, name: g.name })), ...(col.id ? [{ id: null, name: 'Ohne Gruppe' }] : [])] : undefined}
                   onMoveToGroup={col.kind === 'group' && canMove ? (id) => moveToDraft([c.id], id) : undefined}
-                  meat={meatById.get(c.id) ?? null}
-                  milkFeed={milkFeedOn || cardFields.includes('dailyMilk') ? (milkFeedById.get(c.id) ?? null) : null}
-                  lastMilk={milkData?.samples.get(c.id) ?? null}
-                  lambValue={lambValueById.get(c.id) ?? null}
+                  {...cardExtras(c)}
                   meatLimits={species === 'sheep' ? meatLimitList : undefined}
                   fields={shownFields}
                   verdict={verdictById.get(c.id)?.verdict ?? null}
@@ -924,7 +1002,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         {shown.length} von {cards.length} {terms.plural}
       </p>
       <p className="hidden text-xs text-gray-600 sm:block">
-        {shown.length} von {cards.length} {terms.plural} sichtbar. Antippen klappt eine Karte auf, am Griff ⠿ ziehen verschiebt. Spalten: Griff ⠿ im Kopf ordnet um, ▾ klappt ein (gestapelt).
+        {shown.length} von {cards.length} {terms.plural} sichtbar. Antippen klappt eine Karte auf, am Griff ⠿ ziehen verschiebt. Spalten: Griff ⠿ im Kopf ordnet um, ▾ klappt ein (gestapelt), ⋮ exportiert die Tiere der Spalte (TVD-Nummern, CSV oder PDF, auch zum Ausdrucken mit Notizspalte).
       </p>
 
       {choiceFor && (
@@ -1053,10 +1131,12 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         const l = lists.find((x) => x.id === editList)
         if (!l) return null
         const offen = (data?.entries ?? []).filter((e) => e.list_id === l.id && !e.done_at).length
+        const col = columns.find((c) => c.kind === 'list' && c.id === l.id)
         return (
           <GroupEditModal
             noun="Merkliste"
             name={l.name}
+            exportBox={col ? exportBox(col) : undefined}
             memberCount={offen}
             blockedReason={null}
             deleteInfo={
@@ -1116,6 +1196,10 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         return (
           <GroupEditModal
             name={g.name}
+            exportBox={(() => {
+              const col = columns.find((c) => c.kind === 'group' && c.id === g.id)
+              return col ? exportBox(col) : undefined
+            })()}
             memberCount={compositionAt(g.id, herd.members, herd.counts, today).total}
             blockedReason={pending > 0 ? 'Zuerst den Entwurf der Gruppenwechsel bestätigen oder verwerfen.' : null}
             onClose={() => setEditGroup(null)}
@@ -1141,6 +1225,12 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
             }}
           />
         )
+      })()}
+
+      {exportOnly && (() => {
+        const col = columns.find((c) => c.key === exportOnly)
+        if (!col) return null
+        return <GroupEditModal name={col.title} title={col.id ? undefined : col.title} exportBox={exportBox(col)} onClose={() => setExportOnly(null)} />
       })()}
 
       {showLegend && <CardLegend species={species} onClose={() => setShowLegend(false)} />}
