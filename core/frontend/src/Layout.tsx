@@ -20,6 +20,7 @@ import { useStallMode } from './stallMode'
 import { recordRecent, type FunctionEntry } from './search'
 import AppIcon from './AppIcon'
 import SessionRenewalBar from './SessionRenewalBar'
+import ModuleTabs, { useModuleTabTracking } from './ModuleTabs'
 
 export default function Layout({
   children,
@@ -55,6 +56,9 @@ export default function Layout({
   const canImport = useHasPermission('core:import:write')
   const { status, error, pending } = useSyncStatus(sync)
   useScrollTopOnNavigate()
+  // Register in der Kopfzeile (PC): Seite und Scrollhöhe merken; nach useScrollTopOnNavigate, damit das
+  // Wiederherstellen nach dem Sprung nach oben kommt
+  useModuleTabTracking(moduleKey)
   const page = usePageTitle(moduleKey, title, navItems, pageTitles)
   // dynamische Punkte (NavItem.resolve) bei jedem Rendern und nach notifyNavChanged() neu lesen
   const [, refreshNav] = useReducer((n: number) => n + 1, 0)
@@ -139,7 +143,8 @@ export default function Layout({
         Zum Inhalt springen
       </a>
       <header data-app-header className={`sticky top-0 z-20 flex items-center transition-transform duration-200 ${headerHidden ? '-translate-y-full' : ''} justify-between gap-1 border-b bg-white px-2 pb-1 pt-[calc(0.25rem+env(safe-area-inset-top,0px))] sm:px-3`}>
-        <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+        {/* am PC feste Breite: die Register daneben springen nicht, wenn der Seitentitel wechselt */}
+        <div className="flex min-w-0 items-center gap-1 sm:gap-2 lg:w-60 lg:shrink-0">
           <NavLink to="/dashboard" className="grid min-h-12 min-w-10 shrink-0 place-items-center rounded-full text-xl active:bg-gray-100 sm:min-w-12" title="Zur Übersicht" aria-label="Zur Übersicht">
             <AppIcon icon="home" size={30} />
           </NavLink>
@@ -152,6 +157,8 @@ export default function Layout({
             <span className="block truncate text-base font-bold text-gray-800">{page ?? title}</span>
           </div>
         </div>
+        {/* zuletzt geöffnete Programmteile, nur am PC; nehmen den Platz dazwischen und kürzen sich */}
+        <ModuleTabs activeKey={moduleKey} className="mx-2" />
         <div className="flex shrink-0 items-center sm:gap-1">
           <SyncStatusDot status={status} error={error} pending={pending} onSync={() => void sync.syncNow()} />
           <SearchButton />

@@ -33,6 +33,7 @@ import YearOverview from './pages/YearOverview'
 import { registerAnimalProviders, registerHerdLocator } from '@fmis/core/animals'
 import { syncPendingModules } from '@fmis/core/sync'
 import { getSharedDbRaw } from '@fmis/core/db'
+import { registerModuleTabs } from '@fmis/core/ModuleTabs'
 
 // Statische Registry der im Frontend-Build vorhandenen Module (Pendant zu
 // MODULE_SPECS in core/backend/fmis_core/module_registry.py) — welche davon
@@ -186,6 +187,7 @@ function AppShell({ onLoggedOut }: { onLoggedOut: () => void }) {
   const enabledModules = AVAILABLE_MODULES.filter((m) => enabledKeys.has(m.key))
   registerAnimalProviders(enabledModules)
   registerHerdLocator(enabledModules)
+  registerModuleTabs(enabledModules)
 
   return (
     <>

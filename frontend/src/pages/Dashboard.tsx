@@ -13,6 +13,7 @@ import AppIcon from '@fmis/core/AppIcon'
 import SessionRenewalBar from '@fmis/core/SessionRenewalBar'
 import { PanelButton } from '@fmis/core/SidePanel'
 import { usePanelBesideContent } from '@fmis/core/panelMode'
+import ModuleTabs from '@fmis/core/ModuleTabs'
 
 // Reihenfolge der Übersicht: Dienste (Kachel) → Tiere → Maschinen & Betrieb → Weitere → Flächen
 const GROUPS: { key: ModuleGroup | undefined; title: string }[] = [
@@ -63,7 +64,9 @@ export default function Dashboard({
     <div className="flex min-h-screen flex-col bg-gray-50">
       <header data-app-header className="sticky top-0 z-20 flex items-center justify-between border-b bg-white py-1 pl-4 pr-2">
         <h1 className="text-lg font-bold text-brand-800">FMIS</h1>
-        <div className="flex items-center gap-1">
+        {/* zuletzt geöffnete Programmteile (nur am PC): zurück, wo man war; hier ist keines aktiv */}
+        <ModuleTabs className="mx-4" />
+        <div className="flex shrink-0 items-center gap-1">
           <SearchButton />
           {!stall && modules.flatMap((m) => (m.quickLinks ?? []).map((l) => <QuickLinkIcon key={`${m.key}-${l.to}`} link={l} />))}
           {canImport && !stall && (
