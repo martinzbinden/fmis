@@ -20,7 +20,7 @@ import GroupEditModal from '../components/GroupEditModal'
 import ExportSplitButton from '../components/ExportSplitButton'
 import { buildBoardPdf, buildExportTable, exportFileName, tableCsv, tvdCsv, tvdList, type ExportKind } from '../lib/boardExport'
 import { CSV_TYPE, downloadFile, PDF_TYPE } from '../lib/download'
-import { recorderInfo, recorderList } from '../lib/milkRecorderList'
+import { RECORDER_LEGEND, recorderInfo, recorderList } from '../lib/milkRecorderList'
 import { useQuery } from '../hooks/useQuery'
 import BoardCardView, { type CardLambValue } from '../components/BoardCardView'
 import { DragGhost, useBoardDrag } from '../components/boardDrag'
@@ -494,7 +494,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
           notifyError(`In dieser Spalte steht kein Tier mit einer ${terms.calving}.`)
           return
         }
-        downloadFile(file, await buildBoardPdf({ title: `Milchwägung: ${titleOf}`, table: rec.table, date: today, info: recorderInfo(rec) }), PDF_TYPE)
+        downloadFile(file, await buildBoardPdf({ title: `Milchwägung: ${titleOf}`, table: rec.table, date: today, info: recorderInfo(rec), legend: RECORDER_LEGEND }), PDF_TYPE)
         notifySuccess(`${tiere(rec.table.rows.length)} für den Milchwäger: ${rec.yes} wägen, ${rec.no} nicht${rec.skipped ? ` (${rec.skipped} ohne ${terms.calving} weggelassen)` : ''}`)
         return
       }

@@ -13,6 +13,10 @@
 // Erste Wägung (Vorgabe des Betriebs): bis und mit dem 35. Tag nach dem Ablammen wird noch nicht gewogen, mit
 // saugendem Lamm bis und mit dem 40. Tag. Die nächste Kontrolle folgt höchstens 40 Tage später, die erste Wägung
 // fällt so spätestens auf den 80. Tag (Art. 19).
+//
+// Spalte «Code» für den Milchwäger (Legende in der Fusszeile): 5 = Galt, 6 = verstellt, 7 = beeinträchtigte
+// Probe. Vorausgefüllt wird nur, was aus den Daten hervorgeht: 5 bei trockenen Schafen, 6 bei Schafen, die gewogen
+// werden, während noch ein Lamm saugt. 7 trägt der Milchwäger von Hand ein.
 
 import type { BoardCard } from './board'
 import { dateText, type ExportTable } from './boardExport'
@@ -62,6 +66,16 @@ function byLaufNr(a: RecorderCard, b: RecorderCard): number {
   return x.localeCompare(y, 'de-CH', { numeric: true }) || a.earTag.localeCompare(b.earTag)
 }
 
+/** Codes der Milchwägung, in der Fusszeile des PDFs */
+export const RECORDER_LEGEND = 'Code: 5 = Galt · 6 = verstellt (z.B. Auen mit saugenden Lämmern, Probe wird nicht ausgewertet)\n7 = beeinträchtigte Probe (z.B. Fehler bei Probenahme, krankes Tier)'
+
+/** Code aus den Daten: 5 trocken, 6 gewogen mit saugendem Lamm; sonst leer (7 von Hand) */
+export function recorderCode(c: RecorderCard, d: WeighDecision): string {
+  if (c.dry) return '5'
+  if (d.weigh && c.nursing > 0) return '6'
+  return ''
+}
+
 export interface RecorderList {
   table: ExportTable
   yes: number
@@ -77,10 +91,10 @@ export function recorderList(cards: RecorderCard[], today: string): RecorderList
   const rows = ewes.map((c) => {
     const d = weighDecision(c, today)
     if (d.weigh) yes++
-    return [c.laufNr ?? '', c.earTag ?? '', dateText(lambingOf(c)), d.weigh ? 'ja' : `nein (${d.reason})`]
+    return [c.laufNr ?? '', c.earTag ?? '', dateText(lambingOf(c)), d.weigh ? 'ja' : `nein (${d.reason})`, recorderCode(c, d)]
   })
   return {
-    table: { head: ['Laufnummer', 'TVD-Nr.', 'Letzte Ablammung', 'Wägen'], numeric: [false, false, false, false], bold: [true, false, false, false], rows },
+    table: { head: ['Laufnummer', 'TVD-Nr.', 'Letzte Ablammung', 'Wägen', 'Code'], numeric: [false, false, false, false, false], bold: [true, false, false, false, true], rows },
     yes,
     no: ewes.length - yes,
     skipped: cards.length - ewes.length,

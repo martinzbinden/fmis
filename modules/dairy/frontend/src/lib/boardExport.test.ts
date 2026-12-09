@@ -162,6 +162,16 @@ describe('PDF-Aufteilung', () => {
     const p = rowsPerPage(l, true)
     expect(p.first).toBeLessThan(p.others)
     expect(p.others * l.rowHeight).toBeLessThanOrEqual(A4.h)
+    // Legende in der Fusszeile nimmt Platz weg, nie mehr Zeilen
+    const withLegend = rowsPerPage(l, true, 2)
+    expect(withLegend.others).toBeLessThanOrEqual(p.others)
+    expect(withLegend.first).toBeLessThanOrEqual(p.first)
+  })
+
+  it('PDF mit Legende in der Fusszeile entsteht', async () => {
+    const bytes = await buildBoardPdf({ title: 'Milchwägung: Test', table: table(3, 'abc', 80), date: '2026-12-09', legend: 'Code: 5 = Galt\n6 = verstellt' })
+    const { PDFDocument } = await import('pdf-lib')
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(1)
   })
 
   it('kürzt mit «…»', () => {

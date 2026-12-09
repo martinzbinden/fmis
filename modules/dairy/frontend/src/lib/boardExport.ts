@@ -267,6 +267,8 @@ export const MARGIN = 10 * MM
 const PAD_X = 3
 const PAD_Y = 3
 const FOOTER = 18
+/** je Zeile der Legende über dem Fuss (BoardPdfInput.legend) */
+const LEGEND_LINE = 9.5
 const SIZES = [8, 7.5, 7, 6.5]
 export const MIN_SIZE = 6.5
 export const NOTES_MIN = 50 * MM
@@ -422,8 +424,8 @@ export function planLayout(t: ExportTable, measure: Measure, notes = false): Pdf
 export const titleBlockHeight = (hasInfo: boolean) => 14 + 5 + 9 + (hasInfo ? 4 + 7.5 : 0) + 10
 
 /** Zeilen je Seite: auf der ersten unter dem Titel, auf den übrigen nur unter der wiederholten Kopfzeile */
-export function rowsPerPage(l: Pick<PdfLayout, 'height' | 'rowHeight' | 'headHeight'>, hasInfo: boolean): { first: number; others: number } {
-  const body = l.height - 2 * MARGIN - FOOTER - l.headHeight
+export function rowsPerPage(l: Pick<PdfLayout, 'height' | 'rowHeight' | 'headHeight'>, hasInfo: boolean, legendLines = 0): { first: number; others: number } {
+  const body = l.height - 2 * MARGIN - FOOTER - legendLines * LEGEND_LINE - l.headHeight
   return {
     first: Math.max(1, Math.floor((body - titleBlockHeight(hasInfo)) / l.rowHeight)),
     others: Math.max(1, Math.floor(body / l.rowHeight)),
@@ -449,6 +451,8 @@ export interface BoardPdfInput {
   info?: string | null
   /** Variante zum Ausdrucken: höhere Zeilen, Gitter und leere Spalte «Notizen» */
   notes?: boolean
+  /** Legende über der Fusszeile jeder Seite, z.B. die Codes der Milchwägung; «\n» trennt Zeilen */
+  legend?: string | null
 }
 
 /** Tabelle als A4-PDF (pdf-lib, Helvetica). Läuft ohne DOM. */
@@ -458,6 +462,7 @@ export async function buildBoardPdf(input: BoardPdfInput): Promise<Uint8Array> {
   const table: ExportTable = { ...input.table, head: input.table.head.map(winAnsi), rows: input.table.rows.map((r) => r.map(winAnsi)) }
   const title = winAnsi(input.title)
   const info = input.info ? winAnsi(input.info) : ''
+  const legend = input.legend ? input.legend.split('\n').map(winAnsi) : []
   const n = table.rows.length
   const sub = `${n} ${n === 1 ? 'Tier' : 'Tiere'} · Stand ${dateText(input.date)}`
 
@@ -467,7 +472,7 @@ export async function buildBoardPdf(input: BoardPdfInput): Promise<Uint8Array> {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold)
   const measure: Measure = (t, s, b) => (b ? bold : font).widthOfTextAtSize(t, s)
   const l = planLayout(table, measure, notes)
-  const { first, others } = rowsPerPage(l, !!info)
+  const { first, others } = rowsPerPage(l, !!info, legend.length)
   const pages = paginate(n, first, others)
   const size = l.fontSize
   const black = rgb(0, 0, 0)
@@ -525,7 +530,11 @@ export async function buildBoardPdf(input: BoardPdfInput): Promise<Uint8Array> {
       for (const x of xs) page.drawLine({ start: { x, y: headTop }, end: { x, y }, thickness: lineW, color: line })
       page.drawLine({ start: { x: MARGIN, y: headTop }, end: { x: MARGIN + tableW, y: headTop }, thickness: lineW, color: line })
     }
-    // Fuss
+    // Fuss (darüber die Legende)
+    legend.forEach((text, i) => {
+      const ly = MARGIN + 11 + (legend.length - 1 - i) * LEGEND_LINE
+      page.drawText(fitText(text, l.width - 2 * MARGIN, 7.5, false, measure), { x: MARGIN, y: ly, size: 7.5, font, color: black })
+    })
     const foot = `Seite ${pi + 1}/${pages.length}`
     const footW = measure(foot, 7.5, false)
     page.drawText(fitText(`${title} · ${dateText(input.date)}`, l.width - 2 * MARGIN - footW - 12, 7.5, false, measure), { x: MARGIN, y: MARGIN, size: 7.5, font, color: grey })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { recorderInfo, recorderList, weighDecision, type RecorderCard } from './milkRecorderList'
+import { RECORDER_LEGEND, recorderCode, recorderInfo, recorderList, weighDecision, type RecorderCard } from './milkRecorderList'
 
 const TODAY = '2026-12-09'
 const ewe = (over: Partial<RecorderCard> = {}): RecorderCard => ({ laufNr: '9501', earTag: '99000001', lastBirth: '2026-09-01', lactationStart: '2026-09-01', lastOfficialTest: null, dry: false, nursing: 0, ...over })
@@ -50,11 +50,11 @@ describe('recorderList', () => {
 
   it('sortiert nach Laufnummer als Zahl und lässt Tiere ohne Ablammung weg', () => {
     const l = recorderList(cards, TODAY)
-    expect(l.table.head).toEqual(['Laufnummer', 'TVD-Nr.', 'Letzte Ablammung', 'Wägen'])
+    expect(l.table.head).toEqual(['Laufnummer', 'TVD-Nr.', 'Letzte Ablammung', 'Wägen', 'Code'])
     expect(l.table.rows).toEqual([
-      ['992', '99000002', '01.12.2026', 'nein (8 Tage seit Ablammung)'],
-      ['9502', '99000003', '01.09.2026', 'nein (trocken)'],
-      ['9510', '99000010', '01.09.2026', 'ja'],
+      ['992', '99000002', '01.12.2026', 'nein (8 Tage seit Ablammung)', ''],
+      ['9502', '99000003', '01.09.2026', 'nein (trocken)', '5'],
+      ['9510', '99000010', '01.09.2026', 'ja', ''],
     ])
     expect(l).toMatchObject({ yes: 1, no: 2, skipped: 1 })
   })
@@ -63,5 +63,30 @@ describe('recorderList', () => {
     const info = recorderInfo(recorderList(cards, TODAY))
     expect(info).toMatch(/^Wägen: 1 ja, 2 nein · /)
     expect(info).toContain('bis 35 Tage seit Ablammung (mit saugendem Lamm bis 40)')
+  })
+})
+
+describe('recorderCode', () => {
+  const code = (c: RecorderCard) => recorderCode(c, weighDecision(c, TODAY))
+
+  it('setzt 5 für trockene Schafe', () => {
+    expect(code(ewe({ dry: true }))).toBe('5')
+    expect(code(ewe({ dry: true, nursing: 1 }))).toBe('5')
+  })
+
+  it('setzt 6, wenn gewogen wird, solange ein Lamm saugt', () => {
+    expect(code(ewe({ lastBirth: '2026-10-29', nursing: 1 }))).toBe('6')
+    // noch nicht gewogen: kein Code
+    expect(code(ewe({ lastBirth: '2026-10-30', nursing: 1 }))).toBe('')
+  })
+
+  it('lässt den Code sonst leer (7 trägt der Milchwäger von Hand ein)', () => {
+    expect(code(ewe())).toBe('')
+  })
+
+  it('erklärt alle drei Codes in der Legende', () => {
+    expect(RECORDER_LEGEND).toContain('5 = Galt')
+    expect(RECORDER_LEGEND).toContain('6 = verstellt')
+    expect(RECORDER_LEGEND).toContain('7 = beeinträchtigte Probe')
   })
 })
