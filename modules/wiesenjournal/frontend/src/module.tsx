@@ -31,6 +31,7 @@ function Agff({ children, jahrWahl }: { children: ReactNode; jahrWahl?: boolean 
 }
 import { wiesenjournalYearSummary } from './lib/yearSummary'
 import { searchParcels } from './lib/search'
+import { auslaufPasteImporter } from './lib/pasteAuslauf'
 
 // Bis 2026-10 lagen Dienste, Tracking, Maschinen, Arbeitsplan und Herden im
 // Wiesenjournal. Alte Links/Lesezeichen (auch Mail-/Kalender-Links) leiten
@@ -105,6 +106,7 @@ const wiesenjournalModule: ModuleDescriptor = {
   DbProvider: WiesenjournalDbProvider,
   sync: syncClient,
   yearSummary: wiesenjournalYearSummary,
+  pasteImporters: [auslaufPasteImporter],
 }
 
 export default wiesenjournalModule
