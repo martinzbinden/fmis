@@ -18,7 +18,7 @@ import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
 import EarTagSuggestions from '../components/EarTagSuggestions'
 import { undoAction } from '@fmis/core/undo'
 import { loadTagStock } from '../lib/earTagStock'
-import { placeLambsInDamGroup } from '../lib/lambToDamGroup'
+import { placeTaggedYoung } from '../lib/lambToDamGroup'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import type { Animal } from '../types'
@@ -85,7 +85,7 @@ export default function EarTagPending({ moduleKey }: { moduleKey: string }) {
               {i > 0 && ', '}
               <AnimalTag animal={byId.get(s.animalId) ?? { ear_tag: s.earTag }} to={tierInfoPath(moduleKey, s.animalId)} name={false} className="font-medium text-brand-700" />
               {!s.created && ' (schon im Bestand, verknüpft)'}
-              {s.group && ` – kommt in Gruppe «${s.group}» der Mutter`}
+              {s.group && ` – kommt in Gruppe «${s.group}»${species === 'sheep' ? ' der Mutter' : ''}`}
             </span>
           ))}
           <div className="mt-1 text-xs text-green-800">Die Meldung an die TVD bleibt wie bisher separat.</div>
@@ -228,7 +228,7 @@ function PendingCard({
         return res
       })
       // nach der Transaktion, best effort: ein Fehler lässt die Ohrmarke bestehen
-      const group = (await placeLambsInDamGroup(db, moduleKey, [{ animalId: r.animalId, damId: dam.id, offspringId: p.id }])).get(r.animalId)
+      const group = (await placeTaggedYoung(db, moduleKey, [{ animalId: r.animalId, damId: dam.id, offspringId: p.id }])).get(r.animalId)
       onSaved({ earTag, ...r, group })
     } catch (err) {
       setError(errorText(err, 'Speichern fehlgeschlagen'))

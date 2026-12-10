@@ -13,7 +13,7 @@ import { inTransaction } from '../db/transaction'
 import { assignEarTag, checkEarTag, loadPendingOffspring, type PendingOffspring } from './earTagPending'
 import { fmtDate, isoDate } from './format'
 import { notifyInfo } from '@fmis/core/toast'
-import { placeLambsInDamGroup, type LambForGroup } from './lambToDamGroup'
+import { placeTaggedYoung, type LambForGroup } from './lambToDamGroup'
 import { provisionalNr } from './lambs'
 import { speciesOf } from './species'
 import type { Animal } from '../types'
@@ -285,14 +285,15 @@ async function writeEarTags(db: PGlite, rows: CheckedRow[]): Promise<{ n: number
   })
 }
 
-/** Wie applyEarTags, danach (einmal je Stapel, nach der Transaktion, best effort) die Tiere in die Gruppe der Mutter. */
+/** Wie applyEarTags, danach (einmal je Stapel, nach der Transaktion, best effort) Lämmer in die Gruppe der Mutter,
+ * Kälber in die Kälbergruppe (lib/lambToDamGroup.ts placeTaggedYoung). */
 async function applyEarTagsWithGroups(db: PGlite, moduleKey: string, rows: CheckedRow[]): Promise<number> {
   const { n, lambs } = await writeEarTags(db, rows)
-  const placed = await placeLambsInDamGroup(db, moduleKey, lambs)
+  const placed = await placeTaggedYoung(db, moduleKey, lambs)
   if (placed.size > 0) {
     const byGroup = new Map<string, number>()
     for (const name of placed.values()) byGroup.set(name, (byGroup.get(name) ?? 0) + 1)
-    notifyInfo(`In die Gruppe der Mutter gekommen: ${[...byGroup].map(([name, c]) => `${c} nach «${name}»`).join(', ')}`)
+    notifyInfo(`${speciesOf(moduleKey) === 'sheep' ? 'In die Gruppe der Mutter' : 'In die Kälbergruppe'} gekommen: ${[...byGroup].map(([name, c]) => `${c} nach «${name}»`).join(', ')}`)
   }
   return n
 }
