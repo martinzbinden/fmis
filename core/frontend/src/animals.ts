@@ -75,6 +75,10 @@ export interface AnimalProvider {
   searchLinks?(a: AnimalRef): { to: string; actions?: SearchAction[] }
   /** Suche über alles: alle Erfassungen für dieses Tier (Knopf «＋ Erfassen» am Treffer, «101 behandlung»), Ziele absolut. */
   captureLinks?(a: AnimalRef): SearchAction[] | Promise<SearchAction[]>
+  /** Tiere, die mit einem Muttertier die Gruppe wechseln (Milchmodule: saugende Lämmer bzw. Kälber mit Ohrmarke,
+   * aktiv, nicht abgesetzt, nicht am Eimer, Stand `date`): je Muttertier-ID aus `animalIds` die Begleiter.
+   * Genutzt von den Herdengruppen (Modul Tiere, lib/herds.ts) bei jedem Gruppenwechsel. */
+  companionsOf?(animalIds: string[], date: string): Promise<Map<string, AnimalRef[]>>
 }
 
 /** Merklisten aller Tiermodule einer Tierart (Name mit Modul, falls mehrere). */

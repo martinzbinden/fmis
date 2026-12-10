@@ -7,6 +7,8 @@ import { undoAction } from '@fmis/core/undo'
 import { fmtDate, fmtDateTime, todayIso } from '../lib/format'
 import { majoritySpecies, planSave, resolveTags } from '../lib/groupScan'
 import { constituteGroup, loadHerdData, type HerdData } from '../lib/herds'
+import { withYoung, youngText } from '../lib/companions'
+import { useCompanions } from '../lib/useCompanions'
 import { markPool } from '../lib/readerPools'
 import type { HerdGroup } from '../types'
 import Modal from './Modal'
@@ -114,6 +116,14 @@ export default function ReaderGroupImport({ onClose, onDone }: { onClose: () => 
     }
   }
 
+  // saugende Lämmer/Kälber der gelesenen Mütter ziehen mit (lib/herds constituteGroup) — für die Vorschau einmal alle
+  const scanned = useMemo(() => {
+    const seen = new Map<string, AnimalRef>()
+    if (animals) for (const r of rows) for (const m of resolveTags(r.tags, animals).matched) seen.set(m.animal.id, m.animal)
+    return [...seen.values()]
+  }, [rows, animals])
+  const companions = useCompanions(scanned, date)
+
   // Auswertung je Zeile: erkannte Tiere; steht ein Tier in mehreren gewählten Gruppen, gilt die unterste
   const review = useMemo(() => {
     if (!animals || !data) return null
@@ -125,14 +135,15 @@ export default function ReaderGroupImport({ onClose, onDone }: { onClose: () => 
     return rows.map((r, i) => {
       const all = resolved[i].matched.map((m) => m.animal)
       const own = all.filter((a) => lastRow.get(a.id) === i)
-      const plan = planSave(data, null, own, date, false)
+      // gelesene Jungtiere kommen in ihre eigene gewählte Gruppe, nicht als Lamm der Mutter
+      const plan = planSave(data, null, own, date, false, companions, lastRow.keys())
       const nameClash =
         !!r.newName.trim() &&
         (data.groups.some((g) => g.active && g.name.trim().toLowerCase() === r.newName.trim().toLowerCase()) ||
           rows.some((o, j) => j !== i && o.include && o.newName.trim().toLowerCase() === r.newName.trim().toLowerCase()))
-      return { animals: own, elsewhere: all.length - own.length, unknown: resolved[i].unknown.length + r.unmatched.length, species: majoritySpecies(own.length ? own : all), moving: plan.moving, nameClash }
+      return { animals: own, elsewhere: all.length - own.length, unknown: resolved[i].unknown.length + r.unmatched.length, species: majoritySpecies(own.length ? own : all), moving: plan.moving, young: plan.companions, nameClash }
     })
-  }, [rows, animals, data, date])
+  }, [rows, animals, data, date, companions])
 
   const chosen = rows.map((r, i) => ({ r, v: review?.[i] })).filter((x) => x.r.include && x.v && x.v.animals.length > 0)
   const canSave = !busy && chosen.length > 0 && chosen.every((x) => x.r.newName.trim() && !x.v!.nameClash)
@@ -142,13 +153,16 @@ export default function ReaderGroupImport({ onClose, onDone }: { onClose: () => 
     setBusy(true)
     try {
       const created: HerdGroup[] = []
-      await undoAction(`Lesegerät → ${chosen.length === 1 ? `«${chosen[0].r.newName.trim()}»` : `${chosen.length} Tiergruppen`}`, async () => {
+      const young: AnimalRef[] = []
+      // gelesene Jungtiere kommen in ihre eigene gewählte Gruppe, nicht als Lamm der Mutter
+      const exclude = chosen.flatMap((c) => c.v!.animals.map((a) => a.id))
+      await undoAction(() => `Lesegerät → ${chosen.length === 1 ? `«${chosen[0].r.newName.trim()}»` : `${chosen.length} Tiergruppen`}${withYoung(young)}`, async () => {
         let current = data
         let order = data.groups.length
         for (const { r, v } of chosen) {
           order += 1
           const group: HerdGroup = { id: crypto.randomUUID(), name: r.newName.trim(), species: v!.species, milking: r.milking, active: true, sort_order: order * 10, notes: null, updated_at: '', deleted_at: null }
-          await constituteGroup(current, { group, animals: v!.animals, date, replace: false })
+          young.push(...(await constituteGroup(current, { group, animals: v!.animals, date, replace: false, exclude })).companions)
           created.push(group)
           // nächste Gruppe mit dem neuen Stand (wer gerade gewechselt hat)
           current = await loadHerdData()
@@ -156,7 +170,7 @@ export default function ReaderGroupImport({ onClose, onDone }: { onClose: () => 
       })
       await syncModuleNow('tiere').catch(() => undefined)
       for (const [i, { r }] of chosen.entries()) await markPool(r.pool_id, 'importiert', created[i].id).catch(() => undefined)
-      notifySuccess(created.length === 1 ? `Tiergruppe «${created[0].name}» angelegt` : `${created.length} Tiergruppen angelegt`)
+      notifySuccess(`${created.length === 1 ? `Tiergruppe «${created[0].name}» angelegt` : `${created.length} Tiergruppen angelegt`}${young.length ? `, ${youngText(young)} mit der Mutter` : ''}`)
       onDone?.(created)
       onClose()
     } catch (e) {
@@ -256,6 +270,7 @@ export default function ReaderGroupImport({ onClose, onDone }: { onClose: () => 
                               {v.moving.length} {v.moving.length === 1 ? 'wechselt' : 'wechseln'} aus {[...new Set(v.moving.map((m) => `«${m.from.name}»`))].join(', ')}
                             </p>
                           )}
+                          {v.young.length > 0 && <p className="text-gray-700">+ {youngText(v.young)} mit der Mutter (saugend, nicht gelesen)</p>}
                         </>
                       )}
                       {empty && <p className="text-gray-500">Keine bekannten Tiere – wird nicht angelegt.</p>}

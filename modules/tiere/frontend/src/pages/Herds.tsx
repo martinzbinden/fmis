@@ -13,6 +13,8 @@ import { addDaysIso, fmtDate, todayIso } from '../lib/format'
 import { activeAt, categoryLabel, compositionAt, compositionText, defaultCategory, doubleMemberships, groupsAt, HERD_CATEGORIES, matchNumber, numberTokens, searchMoveSources, stayProblem } from '../lib/herdModel'
 import { changeStay, countAt, deleteStay, dissolveGroup, type HerdData, identifyAnimals, loadHerdData, memberAt, moveAnimals, removeMembers, resolveDoubleMemberships, saveGroup, saveLocation, setCount, setLaufhof, updateStay } from '../lib/herds'
 import { accessIndex, ACCESS_LABEL, monthCounter, type AccessIndex } from '../lib/outdoorAccess'
+import { andYoung, planCompanions, youngText } from '../lib/companions'
+import { useCompanions } from '../lib/useCompanions'
 import CounterBadge from '../components/CounterBadge'
 import GroupHistoryDialog from '../components/GroupHistoryDialog'
 import GroupScanDialog from '../components/GroupScanDialog'
@@ -602,6 +604,10 @@ function MoveDialog({
   const total = chosen.length
   const fromMilking = chosen.some((a) => groupOf(a.id)?.milking)
   const showDry = fromMilking && !to?.milking && chosen.some((a) => a.moduleKey.startsWith('dairy'))
+  // saugende Lämmer/Kälber der gewählten Mütter ziehen mit (lib/herds moveAnimals); bewusst abgehakte bleiben
+  const companions = useCompanions(animals, date)
+  const unchecked = blocks.flatMap((b) => b.animalIds.filter((id) => !b.checked.has(id)))
+  const along = to ? planCompanions({ members: data.members, moves: chosen.map((a) => ({ animalId: a.id, toGroupId: to.id })), companions, date, exclude: unchecked }).move.map((c) => c.animal) : []
 
   const reader = useTagReader({
     moduleKey: animals?.[0]?.moduleKey ?? '',
@@ -618,7 +624,7 @@ function MoveDialog({
     setBusy(true)
     setError(null)
     try {
-      await moveAnimals(data, {
+      const { companions: young } = await moveAnimals(data, {
         toGroup: to,
         fromGroup: null,
         date,
@@ -626,7 +632,9 @@ function MoveDialog({
         counts: {},
         groups: wholeGroups.map((b) => ({ group: data.groups.find((g) => g.id === b.groupId)!, dissolve })),
         dryOff: showDry && dryOff,
+        exclude: unchecked,
       })
+      if (young.length) notifySuccess(`${total} ${total === 1 ? 'Tier' : 'Tiere'}${andYoung(young)} nach «${to.name}» gezügelt`)
       onClose()
     } catch (e) {
       setError(errorText(e))
@@ -778,6 +786,11 @@ function MoveDialog({
             <span>Tiere aus der gemolkenen Gruppe ab {fmtDate(date)} trockenstellen (Eintrag im Tierjournal, nicht mehr in der Milchwägung)</span>
           </label>
         )}
+        {along.length > 0 && (
+          <p className="rounded bg-gray-50 p-2 text-gray-800">
+            Mit der Mutter ziehen mit (saugend): <b>{youngText(along)}</b> — {along.map((a) => animalText(a)).join(', ')}
+          </p>
+        )}
         <div className="sticky bottom-0 z-10 -mx-1 space-y-1 bg-white px-1 pb-1 pt-2 shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.15)]">
           {error && <p className="text-red-700">{error}</p>}
           <button
@@ -786,7 +799,7 @@ function MoveDialog({
             onClick={() => void save()}
             className="min-h-11 w-full rounded-lg bg-brand-600 py-2 font-semibold text-white disabled:opacity-50"
           >
-            {busy ? 'Speichert…' : `${total} ${total === 1 ? 'Tier' : 'Tiere'} nach «${to?.name ?? '…'}» zügeln`}
+            {busy ? 'Speichert…' : `${total} ${total === 1 ? 'Tier' : 'Tiere'}${andYoung(along)} nach «${to?.name ?? '…'}» zügeln`}
           </button>
         </div>
       </div>
@@ -859,12 +872,16 @@ function IdentifyDialog({
       })
     : []
   const moving = chosen.filter((a) => groupOf(a) && groupOf(a)!.id !== group?.id)
+  // saugende Lämmer/Kälber der Mütter ziehen mit (lib/herds identifyAnimals), ohne die Anzahlen zu verringern
+  const companions = useCompanions(animals, date)
+  const along = group ? planCompanions({ members: data.members, moves: chosen.map((a) => ({ animalId: a.id, toGroupId: group.id })), companions, date }).move.map((c) => c.animal) : []
 
   async function save() {
     if (!group) return
     setBusy(true)
     try {
-      await identifyAnimals(data, group, chosen, Object.fromEntries(chosen.map((a) => [a.id, categoryOf(a)])), date, reduce)
+      const { companions: young } = await identifyAnimals(data, group, chosen, Object.fromEntries(chosen.map((a) => [a.id, categoryOf(a)])), date, reduce)
+      if (young.length) notifySuccess(`${chosen.length} ${chosen.length === 1 ? 'Tier' : 'Tiere'}${andYoung(young)} in «${group.name}» erfasst`)
       onClose()
     } finally {
       setBusy(false)
@@ -969,6 +986,11 @@ function IdentifyDialog({
           <p className="rounded bg-amber-50 p-2 text-xs text-amber-900">
             {moving.length} {moving.length === 1 ? 'Tier ist' : 'Tiere sind'} bisher in einer anderen Gruppe und wechseln ab {fmtDate(date)} hierher:{' '}
             {moving.map((a) => `${animalText(a)} (${groupOf(a)?.name})`).join(', ')}
+          </p>
+        )}
+        {along.length > 0 && (
+          <p className="rounded bg-gray-50 p-2 text-xs text-gray-800">
+            Mit der Mutter kommen mit (saugend): <b>{youngText(along)}</b> — {along.map((a) => animalText(a)).join(', ')}. Die Anzahl ohne Nummer ändert sich für sie nicht.
           </p>
         )}
         <button

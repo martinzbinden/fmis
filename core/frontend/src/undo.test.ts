@@ -57,6 +57,18 @@ describe('undo', () => {
     expect(seen).toBe(1)
   })
 
+  it('undoAction: Text aus dem Ergebnis, erst nach dem Schreiben', async () => {
+    const n = await undoAction(
+      (k: number) => `Gruppenwechsel und ${k} Lämmer`,
+      async () => {
+        recordUndo('tiere', async () => {}, [ins('m', 'herd_members')], 1000)
+        return 2
+      },
+    )
+    expect(n).toBe(2)
+    expect(describeStep(getUndoSteps()[0])).toBe('Gruppenwechsel und 2 Lämmer')
+  })
+
   it('nennt bei vielen Bereichen den ersten', () => {
     expect(describeStep({ changes: [ins('a', 'births'), ins('b', 'birth_offspring'), ins('c', 'animals')] })).toBe('Geburt u.a.: 3 neu')
   })

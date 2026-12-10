@@ -35,6 +35,7 @@ import { openPanel } from '@fmis/core/headerPanel'
 import { errorText, notify, notifyError, notifySuccess } from '@fmis/core/toast'
 import { animalProvider, refreshHerdData } from '@fmis/core/animals'
 import { loadHerdData, memberAt, moveAnimals, type HerdData } from '@fmis/tiere/lib/herds'
+import { andYoung } from '@fmis/tiere/lib/companions'
 import PageTitle from '@fmis/core/PageTitle'
 import { useSoftSnap } from '@fmis/core/useSoftSnap'
 import MilkDayStats from '../components/MilkDayStats'
@@ -1820,10 +1821,11 @@ function GroupCheck({ moduleKey, date, animalIds, labels }: { moduleKey: string;
     try {
       const ids = new Set(off)
       const refs = ((await animalProvider(moduleKey)?.listAnimals()) ?? []).filter((r) => ids.has(r.id))
-      await moveAnimals(herd!, { toGroup: target!, fromGroup: null, date, animals: refs, counts: {}, dryOff: false })
+      // saugende Lämmer/Kälber der Tiere ziehen mit (lib/herds moveAnimals)
+      const { companions } = await moveAnimals(herd!, { toGroup: target!, fromGroup: null, date, animals: refs, counts: {}, dryOff: false })
       await refreshHerdData()
       await load()
-      notifySuccess(`${refs.length} nach «${target!.name}» verschoben`)
+      notifySuccess(`${refs.length}${andYoung(companions)} nach «${target!.name}» verschoben`)
     } catch (e) {
       notifyError(errorText(e))
     } finally {

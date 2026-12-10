@@ -17,6 +17,8 @@ import { writeBatch } from '../db/write'
 import type { SYNC_TABLES } from '../db/tables'
 import { addDaysIso, isoDate } from './format'
 import { activeAt, defaultCategory, doubleMemberships, locateAnimal } from './herdModel'
+import { planCompanions, type CompanionPlan } from './companions'
+import { planSave } from './groupScan'
 import type { HerdCount, HerdGroup, HerdLaufhof, HerdLocation, HerdMember, HerdStay, StaySlot } from '../types'
 
 const dates = <T extends { from_date: unknown; to_date: unknown }>(r: T) => ({
@@ -175,14 +177,54 @@ export interface MoveInput {
    * kommen mit; mit `dissolve` wird die Gruppe danach aufgelöst (Stall/Weide enden) */
   groups?: { group: HerdGroup; dissolve: boolean }[]
   dryOff: boolean
+  /** ziehen nicht als saugende Jungtiere mit ihrer Mutter mit (lib/companions.ts), z.B. weil sie im selben
+   * Schritt eigens zugeteilt werden oder bewusst abgewählt sind */
+  exclude?: string[]
+}
+
+export interface MoveResult {
+  /** saugende Jungtiere, die mit ihren Müttern mitgezogen sind (lib/companions.ts) */
+  companions: AnimalRef[]
+}
+
+/** Saugende Jungtiere je Muttertier aus den Tiermodulen (AnimalProvider.companionsOf). Ohne Anbieter oder bei
+ * einem Fehler: keine — der Wechsel der Mutter geht trotzdem. */
+export async function loadCompanions(animals: readonly AnimalRef[], date: string): Promise<Map<string, AnimalRef[]>> {
+  const byModule = new Map<string, string[]>()
+  for (const a of animals) byModule.set(a.moduleKey, [...(byModule.get(a.moduleKey) ?? []), a.id])
+  const out = new Map<string, AnimalRef[]>()
+  await Promise.all(
+    [...byModule].map(async ([key, ids]) => {
+      const provider = animalProvider(key)
+      if (!provider?.companionsOf) return
+      const found = await provider.companionsOf(ids, date).catch(() => new Map<string, AnimalRef[]>())
+      for (const [dam, young] of found) out.set(dam, young)
+    }),
+  )
+  return out
+}
+
+/** Wer zieht mit, wenn `animals` ab `date` nach `toGroupId` kommen? Für Vorschauen und zum Schreiben. */
+export async function companionPlan(
+  data: HerdData,
+  animals: readonly AnimalRef[],
+  toGroupId: string,
+  date: string,
+  exclude?: Iterable<string>,
+): Promise<CompanionPlan<AnimalRef>> {
+  const companions = await loadCompanions(animals, date)
+  return planCompanions({ members: data.members, moves: animals.map((a) => ({ animalId: a.id, toGroupId })), companions, date, exclude })
 }
 
 /** Tiere zügeln: Einzeltiere verlassen ihre bisherige Gruppe (welche auch
  * immer) und kommen ab `date` in die Zielgruppe; Tiere ohne Nummer werden
  * in der Herkunft abgezogen und im Ziel dazugezählt. Optional werden
- * Einzeltiere aus einer gemolkenen Gruppe trockengestellt. */
-export async function moveAnimals(data: HerdData, input: MoveInput): Promise<void> {
-  await writeBatch((w) => moveIn(w, data, input))
+ * Einzeltiere aus einer gemolkenen Gruppe trockengestellt. Saugende Jungtiere
+ * der Mütter ziehen im selben Schritt mit (lib/companions.ts), nie trockengestellt. */
+export async function moveAnimals(data: HerdData, input: MoveInput): Promise<MoveResult> {
+  const { move } = await companionPlan(data, input.animals, input.toGroup.id, input.date, input.exclude)
+  const companions = move.map((m) => m.animal)
+  await writeBatch((w) => moveIn(w, data, input, companions))
   if (input.dryOff) {
     // Milchschafe/-kühe haben ihre eigene Ablage — eigene Transaktion danach
     const byModule = new Map<string, string[]>()
@@ -191,12 +233,13 @@ export async function moveAnimals(data: HerdData, input: MoveInput): Promise<voi
       await animalProvider(key)?.dryOff?.(ids, input.date, `trockengestellt, gezügelt nach «${input.toGroup.name}»`)
     }
   }
+  return { companions }
 }
 
-async function moveIn(w: W, data: HerdData, input: MoveInput): Promise<void> {
+async function moveIn(w: W, data: HerdData, input: MoveInput, companions: readonly AnimalRef[] = []): Promise<void> {
   const { toGroup, fromGroup, date } = input
   const moved = new Set<string>()
-  for (const a of input.animals) {
+  const place = async (a: AnimalRef, category: string) => {
     for (const m of data.members.filter((x) => x.animal_id === a.id && (x.to_date == null || x.to_date >= date))) {
       await closeFrom(w, 'herd_members', m, date)
     }
@@ -206,12 +249,15 @@ async function moveIn(w: W, data: HerdData, input: MoveInput): Promise<void> {
       module_key: a.moduleKey,
       animal_id: a.id,
       label: animalText(a),
-      category: input.categories?.[a.id] ?? defaultCategory({ ...a, dry: a.dry || input.dryOff }, toGroup.milking, date),
+      category,
       from_date: date,
       to_date: null,
     })
     moved.add(a.id)
   }
+  for (const a of input.animals) await place(a, input.categories?.[a.id] ?? defaultCategory({ ...a, dry: a.dry || input.dryOff }, toGroup.milking, date))
+  // mitziehende Jungtiere: nie trockengestellt
+  for (const a of companions) if (!moved.has(a.id)) await place(a, defaultCategory(a, toGroup.milking, date))
   // Anzahlen ohne Nummer: je Kategorie einmal setzen (setCountIn liest den alten Stand)
   const add = new Map<string, number>()
   for (const [cat, n] of Object.entries(input.counts)) {
@@ -258,24 +304,26 @@ export async function removeMembers(data: HerdData, memberIds: string[], date: s
 /** Gruppe ab `date` neu zusammenstellen: die genannten Tiere kommen hinein (und
  * verlassen ihre bisherige Gruppe); mit `replace` verlassen alle anderen
  * Einzeltiere die Gruppe und stehen danach «ohne Gruppe». Tiere ohne Nummer
- * (Anzahlen) bleiben unberührt. Gibt zurück, wie viele dazukamen bzw. gingen. */
+ * (Anzahlen) bleiben unberührt. Saugende Jungtiere der genannten Mütter kommen
+ * mit bzw. bleiben in der Gruppe, auch wenn sie selbst nicht genannt (gescannt)
+ * sind (lib/companions.ts). Regeln samt Vorschau: lib/groupScan.ts planSave.
+ * Gibt zurück, wie viele dazukamen bzw. gingen und welche Jungtiere mitkamen
+ * (`companions`) bzw. nur wegen ihrer Mutter in der Gruppe blieben (`kept`). */
 export async function constituteGroup(
   data: HerdData,
-  input: { group: HerdGroup; animals: AnimalRef[]; date: string; replace: boolean },
-): Promise<{ added: number; left: number }> {
+  input: { group: HerdGroup; animals: AnimalRef[]; date: string; replace: boolean; exclude?: string[] },
+): Promise<{ added: number; left: number; companions: AnimalRef[]; kept: AnimalRef[] }> {
   const { group, date } = input
-  const ids = new Set(input.animals.map((a) => a.id))
-  const inGroup = data.members.filter((m) => m.group_id === group.id && (m.to_date == null || m.to_date >= date))
-  const leaving = input.replace ? inGroup.filter((m) => !ids.has(m.animal_id)) : []
-  const already = new Set(inGroup.filter((m) => m.from_date <= date).map((m) => m.animal_id))
-  const incoming = input.animals.filter((a) => !already.has(a.id))
+  const plan = planSave(data, group, input.animals, date, input.replace, await loadCompanions(input.animals, date), input.exclude)
   await writeBatch(async (w) => {
     // die Gruppe selbst mit (neu oder wieder aktiviert): alles ein Schritt
     await w.upsert('herd_groups', { ...group, active: true } as never)
-    for (const m of leaving) await closeFrom(w, 'herd_members', m, date)
-    if (incoming.length) await moveIn(w, data, { toGroup: group, fromGroup: null, date, animals: incoming, counts: {}, dryOff: false })
+    for (const m of plan.leaving) await closeFrom(w, 'herd_members', m, date)
+    if (plan.add.length || plan.companions.length) {
+      await moveIn(w, data, { toGroup: group, fromGroup: null, date, animals: plan.add, counts: {}, dryOff: false }, plan.companions)
+    }
   })
-  return { added: incoming.length, left: leaving.length }
+  return { added: plan.add.length, left: plan.leaving.length, companions: plan.companions, kept: plan.kept }
 }
 
 /** Gruppe ab `date` auflösen: alle Tiere verlassen sie (Einzeltiere → «ohne
@@ -337,7 +385,9 @@ export const herdLocator: HerdLocator = {
 /** Bestand klären: Einzeltiere ab `date` in der Gruppe führen (aus einer
  * allfälligen anderen Gruppe heraus) und — weil sie dort bisher als Anzahl
  * ohne Nummer gezählt waren — diese Anzahl je Kategorie entsprechend
- * verringern. Tiere, die schon in der Gruppe sind, bleiben unverändert. */
+ * verringern. Tiere, die schon in der Gruppe sind, bleiben unverändert.
+ * Saugende Jungtiere der Mütter ziehen mit (lib/companions.ts); sie verringern
+ * die Anzahlen nicht — gezählt wird nur, wer ausdrücklich gewählt ist. */
 export async function identifyAnimals(
   data: HerdData,
   group: HerdGroup,
@@ -345,8 +395,15 @@ export async function identifyAnimals(
   categories: Record<string, string>,
   date: string,
   reduceCounts: boolean,
-): Promise<void> {
-  await writeBatch((w) => identifyIn(w, data, group, animals, categories, date, reduceCounts))
+  exclude?: string[],
+): Promise<MoveResult> {
+  const { move } = await companionPlan(data, animals, group.id, date, exclude)
+  const companions = move.map((m) => m.animal)
+  await writeBatch(async (w) => {
+    await identifyIn(w, data, group, animals, categories, date, reduceCounts)
+    if (companions.length) await identifyIn(w, data, group, companions, {}, date, false)
+  })
+  return { companions }
 }
 
 async function identifyIn(

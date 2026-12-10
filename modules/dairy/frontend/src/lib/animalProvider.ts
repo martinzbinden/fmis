@@ -12,7 +12,7 @@ import { inTransaction } from '../db/transaction'
 import { isDrySql } from './dryOff'
 import { isoDate, localTodayIso, num } from './format'
 import { loadHerdContext } from './herdContext'
-import { loadLambs, loadNursingDams, type Lamb } from './lambs'
+import { companionsByDam, loadLambs, loadNursingDams, sucklingLambsByDam, type Lamb } from './lambs'
 import { captureActions } from './captureEntries'
 import { speciesOf } from './species'
 import { animalSearchLinks } from './search'
@@ -25,7 +25,7 @@ export function createDairyAnimalProvider(moduleKey: string, title: string): Ani
     if (!lambCache || Date.now() - lambCache.at > 30_000) lambCache = { at: Date.now(), list: getDb(moduleKey).then((pg) => loadLambs(pg, localTodayIso())) }
     return lambCache.list.catch(() => [] as Lamb[])
   }
-  return {
+  const provider: AnimalProvider = {
     title,
     species,
     async listAnimals(): Promise<AnimalRef[]> {
@@ -57,6 +57,14 @@ export function createDairyAnimalProvider(moduleKey: string, title: string): Ani
           dry: Boolean(r.dry),
         }
       })
+    },
+    // Gruppenwechsel (Modul Tiere): saugende Lämmer/Kälber mit Ohrmarke ziehen mit der Mutter mit — gleiche
+    // Auswertung wie Lämmerliste und Dashboard (lib/lambs.ts: nicht abgesetzt, nicht am Eimer, Stand `date`);
+    // nur aktive Tiere (listAnimals). Jungtiere ohne Ohrmarke sind dort Anzahlen und bleiben unberührt.
+    async companionsOf(animalIds, date) {
+      const pg = await getDb(moduleKey)
+      const [lambs, refs] = await Promise.all([loadLambs(pg, date), provider.listAnimals()])
+      return companionsByDam(animalIds, sucklingLambsByDam(lambs), refs)
     },
     searchLinks: (a) => animalSearchLinks(moduleKey, a.id),
     captureLinks: async (a) => captureActions(moduleKey, a, species === 'schafe', await lambs()),
@@ -132,4 +140,5 @@ export function createDairyAnimalProvider(moduleKey: string, title: string): Ani
       void getDairySyncClient(moduleKey).syncNow()
     },
   }
+  return provider
 }

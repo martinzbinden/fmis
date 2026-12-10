@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildLambs, gainAt, nursingByDam, unmarkedLabel, type LambInput } from './lambs'
+import { buildLambs, companionsByDam, gainAt, nursingByDam, sucklingLambsByDam, unmarkedLabel, type LambInput } from './lambs'
 
 const TODAY = '2026-11-08'
 const base = (): LambInput => ({
@@ -106,5 +106,38 @@ describe('Wägung am Geburtstag ohne Ohrmarke', () => {
     const l = buildLambs(input, TODAY).find((x) => x.key === 'o3')!
     expect(l).toMatchObject({ birthWeight: 4.2, birthEstimate: null, gainPerDay: 200, gainEstimated: null })
     expect(gainAt(l, '2026-11-08', 5.6)).toMatchObject({ basis: 'geburt', fromKg: 4.2, gain: 200 })
+  })
+})
+
+describe('companionsByDam (Gruppenwechsel: wer mit der Mutter mitzieht)', () => {
+  // erfundene Tiere: Aue «aue1» mit fünf Lämmern aus einer Geburt, je eines saugend, am Eimer, abgesetzt, abgegangen, ohne Ohrmarke
+  const input = (): LambInput => ({
+    births: [{ id: 'b1', dam_id: 'aue1', birth_date: '2026-10-20' }],
+    offspring: ['s', 'e', 'a', 'x', 'u'].map((k) => ({ id: `o${k}`, birth_id: 'b1', animal_key: k === 'u' ? null : `CH7${k.toUpperCase()}`, sex: 'w' as const, stillborn: false, died_24h: false, died_on: null, birth_weight_kg: null })),
+    animals: ['s', 'e', 'a', 'x'].map((k) => ({ id: `l${k}`, ear_tag: `CH7${k.toUpperCase()}`, lauf_nr: null, name: null, birth_date: '2026-10-20', sex: 'w' as const, status: k === 'x' ? 'abgegangen' : 'aktiv' })),
+    weanings: [{ offspring_id: null, animal_id: 'la', wean_date: '2026-12-01' }],
+    weights: [],
+    bucket: [
+      { offspring_id: 'oe', animal_id: null, decision: 'eimer', decided_on: '2026-10-25' },
+      // Eimer erst nach dem Stichtag: bis dahin saugt es noch bei der Mutter
+      { offspring_id: 'os', animal_id: null, decision: 'eimer', decided_on: '2026-12-20' },
+    ],
+  })
+  const refs = ['ls', 'le', 'la', 'aue1'].map((id) => ({ id }))
+
+  it('nur saugende mit Ohrmarke, aktiv, nicht abgesetzt, nicht am Eimer (Stand Stichtag)', () => {
+    const byDam = sucklingLambsByDam(buildLambs(input(), '2026-12-10'))
+    expect(byDam.get('aue1')).toEqual({ ids: ['ls'], untagged: 1 })
+    expect(companionsByDam(['aue1'], byDam, refs)).toEqual(new Map([['aue1', [{ id: 'ls' }]]]))
+  })
+
+  it('ab dem Tag des Eimer-Entscheids nicht mehr', () => {
+    expect(companionsByDam(['aue1'], sucklingLambsByDam(buildLambs(input(), '2026-12-20')), refs)).toEqual(new Map())
+  })
+
+  it('nur gefragte Mütter und aktive Tiere', () => {
+    const byDam = sucklingLambsByDam(buildLambs(input(), '2026-12-10'))
+    expect(companionsByDam(['andere'], byDam, refs)).toEqual(new Map())
+    expect(companionsByDam(['aue1'], byDam, [{ id: 'aue1' }])).toEqual(new Map())
   })
 })

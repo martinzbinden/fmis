@@ -4,6 +4,7 @@
 import type { AnimalRef } from '@fmis/core/animals'
 import { animalKey } from '@fmis/core/earTag'
 import { readerTagToEarTag } from '@fmis/core/tagReader'
+import { planCompanions } from './companions'
 import { activeAt } from './herdModel'
 import type { HerdData } from './herds'
 import type { HerdGroup, HerdMember, HerdSpecies } from '../types'
@@ -54,23 +55,45 @@ export interface SavePlan {
   leaving: HerdMember[]
   /** kommen aus einer anderen Gruppe */
   moving: { animal: AnimalRef; from: HerdGroup }[]
+  /** saugende Jungtiere der genannten Mütter, die mitkommen (nicht selbst gescannt, lib/companions.ts) */
+  companions: AnimalRef[]
+  /** saugende Jungtiere, die schon in der Gruppe stehen und beim Ersetzen nur wegen ihrer Mutter bleiben */
+  kept: AnimalRef[]
 }
 
-/** Was passiert beim Speichern? Gleiche Regeln wie lib/herds.ts constituteGroup. */
-export function planSave(data: HerdData, group: HerdGroup | null, animals: readonly AnimalRef[], date: string, replace: boolean): SavePlan {
+/** Ziel-ID für eine Gruppe, die es noch nicht gibt (Vorschau «neue Gruppe»): kein Tier steht darin. */
+const NEW_GROUP = '(neue Gruppe)'
+
+/** Was passiert beim Speichern? Gleiche Regeln wie lib/herds.ts constituteGroup (das diese Planung benutzt).
+ * `companions`: saugende Jungtiere je Mutter (lib/herds.ts loadCompanions) — sie fallen beim Ersetzen nicht
+ * hinaus und kommen mit ihrer Mutter, wenn sie bisher bei ihr oder in keiner Gruppe standen. */
+export function planSave(
+  data: HerdData,
+  group: HerdGroup | null,
+  animals: readonly AnimalRef[],
+  date: string,
+  replace: boolean,
+  companions?: ReadonlyMap<string, readonly AnimalRef[]>,
+  /** ziehen nicht als Jungtiere mit (im selben Schritt eigens einer anderen Gruppe zugeteilt) */
+  exclude?: Iterable<string>,
+): SavePlan {
   const ids = new Set(animals.map((a) => a.id))
   const inGroup = group ? data.members.filter((m) => m.group_id === group.id && (m.to_date == null || m.to_date >= date)) : []
   const already = new Set(inGroup.filter((m) => m.from_date <= date).map((m) => m.animal_id))
   const add = animals.filter((a) => !already.has(a.id))
   const stay = animals.filter((a) => already.has(a.id))
-  const leaving = replace && group ? inGroup.filter((m) => !ids.has(m.animal_id)) : []
+  const young = planCompanions({ members: data.members, moves: animals.map((a) => ({ animalId: a.id, toGroupId: group?.id ?? NEW_GROUP })), companions: companions ?? new Map(), date, exclude })
+  const withDam = new Set([...young.stay, ...young.move].map((c) => c.animal.id))
+  const notNamed = replace && group ? inGroup.filter((m) => !ids.has(m.animal_id)) : []
+  const leaving = notNamed.filter((m) => !withDam.has(m.animal_id))
+  const kept = young.stay.filter((c) => notNamed.some((m) => m.animal_id === c.animal.id)).map((c) => c.animal)
   const moving: SavePlan['moving'] = []
   for (const a of add) {
     const m = data.members.find((x) => x.animal_id === a.id && activeAt(x, date))
     const from = m ? data.groups.find((g) => g.id === m.group_id) : undefined
     if (from && from.id !== group?.id) moving.push({ animal: a, from })
   }
-  return { add, stay, leaving, moving }
+  return { add, stay, leaving, moving, companions: young.move.map((c) => c.animal), kept }
 }
 
 // Der Entwurf überlebt Schliessen des Dialogs und Neuladen (Handy im Stall): je Gerät im Browser.

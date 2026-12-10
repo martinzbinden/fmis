@@ -264,6 +264,18 @@ export function sucklingLambsByDam(lambs: Lamb[]): Map<string, DamLambs> {
   return m
 }
 
+/** Begleiter beim Gruppenwechsel (AnimalProvider.companionsOf): je Mutter aus `animalIds` ihre saugenden Jungtiere
+ * mit Ohrmarke, soweit aktiv (in `refs`, den aktiven Tieren). */
+export function companionsByDam<T extends { id: string }>(animalIds: readonly string[], byDam: ReadonlyMap<string, DamLambs>, refs: readonly T[]): Map<string, T[]> {
+  const refById = new Map(refs.map((r) => [r.id, r]))
+  const out = new Map<string, T[]>()
+  for (const dam of new Set(animalIds)) {
+    const young = (byDam.get(dam)?.ids ?? []).map((id) => refById.get(id)).filter((r): r is T => !!r)
+    if (young.length) out.set(dam, young)
+  }
+  return out
+}
+
 /** `fallbackBirthKg`: Vorgabe für das Geburtsgewicht, wenn in dieser Instanz keines erfasst ist (nur Schafe). */
 export async function loadLambs(pg: PGlite, today: string, fallbackBirthKg?: number | null): Promise<Lamb[]> {
   const [births, offspring, animals, weanings, weights, bucket] = await Promise.all([

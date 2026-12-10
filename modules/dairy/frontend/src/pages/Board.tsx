@@ -56,7 +56,8 @@ import { loadChoicesByKey } from '../lib/breedingChoice'
 import ChoiceDialog from '../components/ChoiceDialog'
 import { ChTaxDialog, WeightDialog } from '../components/CarcassSection'
 import { lambValue as computeLambValue, lambValueTip, loadLambValueSettings } from '../lib/lambValue'
-import { bucketByDam, loadLambs, nursingByDam, sucklingLambsByDam, type DamLambs } from '../lib/lambs'
+import { bucketByDam, companionsByDam, loadLambs, nursingByDam, sucklingLambsByDam, type DamLambs } from '../lib/lambs'
+import { planCompanions } from '@fmis/tiere/lib/companions'
 import { estimateAll, loadParentLinks } from '../lib/breedingEstimate'
 import { DEFAULT_LAMB_MILK, loadLambMilkSettings, milkByDam, saveLambMilkSettings, type LambMilkSettings } from '../lib/lambMilk'
 import { speciesOf, speciesTerms } from '../lib/species'
@@ -1273,11 +1274,11 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
           lambsByDam={lambsByDam}
           lambWord={lambWord}
           onClose={() => setConfirming(false)}
-          onDone={(n) => {
+          onDone={(what) => {
             setConfirming(false)
             setDraft({})
             setSelected(new Set())
-            notifySuccess(`${n} ${n === 1 ? 'Tier' : 'Tiere'} gezügelt`)
+            notifySuccess(`${what} gezügelt`)
             void loadHerdData().then(setHerd)
           }}
         />
@@ -1586,7 +1587,8 @@ function ConfirmDraft({
   lambsByDam: ReadonlyMap<string, DamLambs>
   lambWord: { one: string; many: string }
   onClose: () => void
-  onDone: (n: number) => void
+  /** `what`: «3 Tiere und 2 Lämmer» */
+  onDone: (what: string) => void
 }) {
   const [date, setDate] = useState(localTodayIso())
   const [dryOff, setDryOff] = useState(false)
@@ -1612,12 +1614,26 @@ function ConfirmDraft({
   const untagged = Object.keys(draft).reduce((n, id) => n + (lambsByDam.get(id)?.untagged ?? 0), 0)
   // aus einer Melkgruppe in eine andere Gruppe: Trockenstellen anbieten (nie für saugende Lämmer)
   const dryable = lines.filter((l) => milking(l.from) && !milking(l.to)).reduce((n, l) => n + l.ids.filter((id) => !damOf.has(id)).length, 0)
+  // Saugende Lämmer mit Ohrmarke ziehen beim Wechsel in eine Gruppe von selbst mit (lib/herds moveAnimals), wenn sie
+  // bei der Mutter oder in keiner Gruppe stehen und nicht selbst im Entwurf sind — hier die Vorschau dazu
+  const along = useMemo(() => {
+    const moves = Object.entries(draft)
+      .filter((e): e is [string, string] => e[1] != null)
+      .map(([animalId, toGroupId]) => ({ animalId, toGroupId }))
+    const companions = companionsByDam(moves.map((m) => m.animalId), lambsByDam, refs)
+    return planCompanions({ members: herd.members, moves, companions, date, exclude: Object.keys(draft) }).move
+  }, [draft, herd, refs, lambsByDam, date])
+  const lambCount = (n: number) => `${n} ${n === 1 ? lambWord.one : lambWord.many}`
 
   async function run() {
     setBusy(true)
     try {
       const refById = new Map(refs.map((r) => [r.id, r]))
-      await undoAction(`Gruppenwechsel (${total} ${total === 1 ? 'Tier' : 'Tiere'})`, async () => {
+      // im Entwurf eigens zugeteilte Tiere ziehen nicht zusätzlich als Lämmer ihrer Mutter mit
+      const exclude = Object.keys(draft)
+      let young = 0
+      const what = () => `${total} ${total === 1 ? 'Tier' : 'Tiere'}${young ? ` und ${lambCount(young)}` : ''}`
+      await undoAction(() => `Gruppenwechsel (${what()})`, async () => {
         for (const [to, ids] of groupByTarget(draft)) {
           if (to == null) {
             const memberIds = herd.members.filter((m) => ids.includes(m.animal_id) && (m.to_date == null || m.to_date >= date)).map((m) => m.id)
@@ -1631,11 +1647,11 @@ function ConfirmDraft({
           const dry = dryOff && !toGroup.milking ? animals.filter((a) => milking(current.get(a.id) ?? null) && !damOf.has(a.id)) : []
           const dryIds = new Set(dry.map((a) => a.id))
           const rest = animals.filter((a) => !dryIds.has(a.id))
-          if (dry.length) await moveAnimals(herd, { toGroup, fromGroup: null, date, animals: dry, counts: {}, dryOff: true })
-          if (rest.length) await moveAnimals(herd, { toGroup, fromGroup: null, date, animals: rest, counts: {}, dryOff: false })
+          if (dry.length) young += (await moveAnimals(herd, { toGroup, fromGroup: null, date, animals: dry, counts: {}, dryOff: true, exclude })).companions.length
+          if (rest.length) young += (await moveAnimals(herd, { toGroup, fromGroup: null, date, animals: rest, counts: {}, dryOff: false, exclude })).companions.length
         }
       })
-      onDone(total)
+      onDone(what())
     } catch (e) {
       notifyError(errorText(e))
       setBusy(false)
@@ -1655,6 +1671,12 @@ function ConfirmDraft({
             </li>
           ))}
         </ul>
+        {along.length > 0 && (
+          <p className="rounded-lg bg-brand-50 p-2 text-xs text-gray-800">
+            <b>+ {lambCount(along.length)}</b> {along.length === 1 ? 'zieht' : 'ziehen'} mit der Mutter mit (saugend, bisher bei ihr oder ohne Gruppe):{' '}
+            {along.map((c) => `${short(c.animal.id)} (bei ${short(c.damId)})`).join(', ')}
+          </p>
+        )}
         {untagged > 0 && (
           <p className="text-xs text-amber-800">
             Bei den Müttern {untagged} {untagged === 1 ? lambWord.one : lambWord.many} ohne Ohrmarke: in den Tiergruppen als Anzahl ohne Nummer von Hand anpassen.

@@ -5,7 +5,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { animalProvider, refreshHerdData, type AnimalRef } from '@fmis/core/animals'
 import { errorText, notifyError } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
+import { animalText } from '@fmis/core/earTag'
 import { loadHerdData, memberAt, moveAnimals, removeMembers, type HerdData } from '@fmis/tiere/lib/herds'
+import { planCompanions, withYoung, youngText } from '@fmis/tiere/lib/companions'
+import { useCompanions } from '@fmis/tiere/lib/useCompanions'
 import { localTodayIso } from '../lib/format'
 
 export default function GroupChangePicker({ moduleKey, animalId, sheep, onDone }: { moduleKey: string; animalId: string; sheep: boolean; onDone: (msg: string) => void }) {
@@ -41,22 +44,27 @@ export default function GroupChangePicker({ moduleKey, animalId, sheep, onDone }
   const current = member ? (herd?.groups.find((g) => g.id === member.group_id) ?? null) : null
   const target = to === 'none' ? null : (groups.find((g) => g.id === to) ?? null)
   const dryable = !!current?.milking && !!target && !target.milking
+  // saugende Lämmer/Kälber ziehen mit (lib/herds moveAnimals) — Vorschau; «Ohne Gruppe» nimmt nur das Tier selbst
+  const refs = useMemo(() => (ref ? [ref] : []), [ref])
+  const companions = useCompanions(refs, date)
+  const along = herd && target ? planCompanions({ members: herd.members, moves: [{ animalId, toGroupId: target.id }], companions, date }).move.map((c) => c.animal) : []
 
   async function run() {
     if (!herd || !to) return
     setBusy(true)
     try {
       const name = target?.name ?? 'Ohne Gruppe'
-      await undoAction(`Gruppenwechsel nach «${name}»`, async () => {
+      let young: AnimalRef[] = []
+      await undoAction(() => `Gruppenwechsel nach «${name}»${withYoung(young)}`, async () => {
         if (!target) {
           const ids = herd.members.filter((m) => m.animal_id === animalId && (m.to_date == null || m.to_date >= date)).map((m) => m.id)
           await removeMembers(herd, ids, date)
           return
         }
         if (!ref) throw new Error('Tier nicht gefunden')
-        await moveAnimals(herd, { toGroup: target, fromGroup: null, date, animals: [ref], counts: {}, dryOff: dryable && dryOff })
+        young = (await moveAnimals(herd, { toGroup: target, fromGroup: null, date, animals: [ref], counts: {}, dryOff: dryable && dryOff })).companions
       })
-      onDone(target ? `Gezügelt nach «${name}»` : 'Aus der Gruppe genommen')
+      onDone(target ? `Gezügelt nach «${name}»${withYoung(young)}` : 'Aus der Gruppe genommen')
     } catch (e) {
       notifyError(errorText(e))
       setBusy(false)
@@ -99,6 +107,11 @@ export default function GroupChangePicker({ moduleKey, animalId, sheep, onDone }
         ab
         <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="min-h-11 rounded-lg border-2 border-gray-400 px-2 text-base" />
       </label>
+      {along.length > 0 && (
+        <p className="text-gray-700">
+          Mit ihr ziehen mit: <b>{youngText(along)}</b> ({along.map((a) => animalText(a)).join(', ')})
+        </p>
+      )}
       {dryable && (
         <label className="flex items-center gap-2 text-gray-800">
           <input type="checkbox" checked={dryOff} onChange={(e) => setDryOff(e.target.checked)} className="h-5 w-5" />

@@ -139,7 +139,7 @@ export function recordUndo(source: string, restore: UndoRestore, changes: UndoCh
 
 /** Alles, was `fn` schreibt (auch in mehreren Modulen und über längere Zeit),
  * wird EIN Rückgängig-Schritt mit diesem Text. Verschachtelt: der äussere zählt. */
-export async function undoAction<T>(label: string | undefined, fn: () => Promise<T>): Promise<T> {
+export async function undoAction<T>(label: string | undefined | ((result: T) => string), fn: () => Promise<T>): Promise<T> {
   if (action) {
     action.depth++
     try {
@@ -148,9 +148,16 @@ export async function undoAction<T>(label: string | undefined, fn: () => Promise
       action.depth--
     }
   }
-  action = { label, stepId: null, depth: 1 }
+  // Text aus dem Ergebnis (z.B. «… und 2 Lämmer», die erst beim Schreiben feststehen): nach dem Schreiben setzen
+  action = { label: typeof label === 'function' ? undefined : label, stepId: null, depth: 1 }
   try {
-    return await fn()
+    const result = await fn()
+    const step = typeof label === 'function' && action.stepId != null ? steps.find((s) => s.id === action!.stepId) : undefined
+    if (step && typeof label === 'function') {
+      step.label = label(result)
+      emit()
+    }
+    return result
   } finally {
     action = null
   }

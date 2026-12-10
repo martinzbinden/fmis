@@ -4,6 +4,9 @@ import { notifyError, notifySuccess, errorText } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
 import { constituteGroup, loadHerdData, memberAt, type HerdData } from '@fmis/tiere/lib/herds'
 import type { HerdGroup } from '@fmis/tiere/types'
+import { andYoung, withYoung, youngText } from '@fmis/tiere/lib/companions'
+import { planSave } from '@fmis/tiere/lib/groupScan'
+import { useCompanions } from '@fmis/tiere/lib/useCompanions'
 import { fmtDate, todayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
 
@@ -33,6 +36,9 @@ export default function ToHerdGroup({ moduleKey, listName, animalIds, onDone }: 
   }, [refs, animalIds])
   const missing = animalIds.length - animals.length
 
+  // saugende Lämmer/Kälber der Tiere ziehen mit bzw. bleiben (lib/herds constituteGroup, gleiche Planung)
+  const companions = useCompanions(animals, date)
+
   // Woher kommen die Tiere, wer verlässt die Gruppe?
   const preview = useMemo(() => {
     if (!data) return null
@@ -43,10 +49,9 @@ export default function ToHerdGroup({ moduleKey, listName, animalIds, onDone }: 
       const name = m ? (data.groups.find((g) => g.id === m.group_id)?.name ?? '?') : 'ohne Gruppe'
       from.set(name, (from.get(name) ?? 0) + 1)
     }
-    const ids = new Set(animals.map((a) => a.id))
-    const leaving = group && replace ? data.members.filter((m) => m.group_id === group.id && (m.to_date == null || m.to_date >= date) && !ids.has(m.animal_id)).length : 0
-    return { from: [...from.entries()], leaving }
-  }, [data, animals, group, replace, date])
+    const plan = planSave(data, group ?? null, animals, date, !!group && replace, companions)
+    return { from: [...from.entries()], leaving: plan.leaving.length, companions: plan.companions, kept: plan.kept }
+  }, [data, animals, group, replace, date, companions])
 
   async function run() {
     if (!data || animals.length === 0) return
@@ -67,10 +72,11 @@ export default function ToHerdGroup({ moduleKey, listName, animalIds, onDone }: 
             updated_at: '',
             deleted_at: null,
           }
-      const { added, left } = await undoAction(`Merkliste → Gruppe «${g.name}»`, () =>
-        constituteGroup(data, { group: g, animals, date, replace: !!group && replace }),
+      const { added, left, companions: young } = await undoAction(
+        (r: { companions: AnimalRef[] }) => `Merkliste → Gruppe «${g.name}»${withYoung(r.companions)}`,
+        () => constituteGroup(data, { group: g, animals, date, replace: !!group && replace }),
       )
-      notifySuccess(`«${g.name}»: ${added} Tiere dazu${left ? `, ${left} jetzt ohne Gruppe` : ''}`)
+      notifySuccess(`«${g.name}»: ${added} Tiere${andYoung(young)} dazu${left ? `, ${left} jetzt ohne Gruppe` : ''}`)
       onDone()
     } catch (e) {
       notifyError(errorText(e))
@@ -125,6 +131,8 @@ export default function ToHerdGroup({ moduleKey, listName, animalIds, onDone }: 
             </li>
           ))}
           {preview.from.length === 0 && <li>alle schon in dieser Gruppe</li>}
+          {preview.companions.length > 0 && <li>+ {youngText(preview.companions)} mit der Mutter (saugend)</li>}
+          {preview.kept.length > 0 && <li>{youngText(preview.kept)} {preview.kept.length === 1 ? 'bleibt' : 'bleiben'} bei der Mutter in der Gruppe</li>}
           {preview.leaving > 0 && <li className="text-amber-800">{preview.leaving} {preview.leaving === 1 ? 'verlässt' : 'verlassen'} die Gruppe → «ohne Gruppe»</li>}
           {missing > 0 && <li className="text-gray-600">{missing} nicht mehr im Bestand – bleiben weg</li>}
         </ul>

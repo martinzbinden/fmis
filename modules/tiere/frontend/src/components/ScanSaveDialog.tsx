@@ -5,6 +5,8 @@ import { undoAction } from '@fmis/core/undo'
 import { fmtDate, todayIso } from '../lib/format'
 import { majoritySpecies, planSave, type ScanResolved } from '../lib/groupScan'
 import { constituteGroup, type HerdData } from '../lib/herds'
+import { andYoung, withYoung, youngText } from '../lib/companions'
+import { useCompanions } from '../lib/useCompanions'
 import type { HerdGroup } from '../types'
 import Modal from './Modal'
 
@@ -39,7 +41,9 @@ export default function ScanSaveDialog({
   const [busy, setBusy] = useState(false)
 
   const target = candidates.find((g) => g.id === targetId) ?? null
-  const plan = useMemo(() => planSave(data, mode === 'replace' ? target : null, animals, date, mode === 'replace'), [data, mode, target, animals, date])
+  // saugende Lämmer/Kälber gescannter Mütter: kommen mit bzw. fallen beim Ersetzen nicht hinaus (lib/companions.ts)
+  const companions = useCompanions(animals, date)
+  const plan = useMemo(() => planSave(data, mode === 'replace' ? target : null, animals, date, mode === 'replace', companions), [data, mode, target, animals, date, companions])
   const nameClash = mode === 'new' && !!name.trim() && data.groups.some((g) => g.active && g.name.trim().toLowerCase() === name.trim().toLowerCase())
   const canSave = animals.length > 0 && !busy && (mode === 'new' ? !!name.trim() : !!target)
 
@@ -52,8 +56,11 @@ export default function ScanSaveDialog({
           ? { ...target, active: true }
           : { id: crypto.randomUUID(), name: name.trim(), species, milking, active: true, sort_order: (data.groups.length + 1) * 10, notes: null, updated_at: '', deleted_at: null }
       // constituteGroup legt die Gruppe mit an bzw. aktiviert sie: alles ein Schritt
-      const { added, left } = await undoAction(`${source} → «${group.name}»`, () => constituteGroup(data, { group, animals, date, replace: mode === 'replace' }))
-      notifySuccess(`«${group.name}»: ${added} Tiere dazu${left ? `, ${left} jetzt ohne Gruppe` : ''}`)
+      const { added, left, companions: young } = await undoAction(
+        (r: { companions: AnimalRef[] }) => `${source} → «${group.name}»${withYoung(r.companions)}`,
+        () => constituteGroup(data, { group, animals, date, replace: mode === 'replace' }),
+      )
+      notifySuccess(`«${group.name}»: ${added} Tiere${andYoung(young)} dazu${left ? `, ${left} jetzt ohne Gruppe` : ''}`)
       onSaved(group)
     } catch (e) {
       notifyError(errorText(e))
@@ -121,6 +128,12 @@ export default function ScanSaveDialog({
           {plan.moving.length > 0 && (
             <li className="text-amber-800">
               {plan.moving.length} wechseln aus einer anderen Gruppe ({[...new Set(plan.moving.map((m) => m.from.name))].join(', ')})
+            </li>
+          )}
+          {plan.companions.length > 0 && <li>+ {youngText(plan.companions)} mit der Mutter (saugend, nicht gescannt)</li>}
+          {plan.kept.length > 0 && (
+            <li>
+              {youngText(plan.kept)} {plan.kept.length === 1 ? 'bleibt' : 'bleiben'} bei der Mutter in der Gruppe (saugend, nicht gescannt)
             </li>
           )}
           {plan.leaving.length > 0 && <li className="text-amber-800">{plan.leaving.length} verlassen die Gruppe und stehen danach «ohne Gruppe»</li>}
