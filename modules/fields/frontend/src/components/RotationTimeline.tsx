@@ -19,6 +19,12 @@ interface Props {
   /** Auswahl zum gemeinsamen Planen; ohne = keine Kästchen */
   selected?: Set<string>
   onToggle?: (lineageId: string) => void
+  /** gewähltes Jahr der Seite: Spalte dezent hervorgehoben */
+  selectedYear?: number | null
+  /** Klick auf eine Jahreskopfzelle wählt das Jahr */
+  onSelectYear?: (jahr: number) => void
+  /** deklarierte Jahre (Import aus GELAN): 🔒 in der Kopfzeile */
+  lockedYears?: Set<number>
 }
 
 interface Run {
@@ -87,6 +93,9 @@ export default function RotationTimeline({
   precrop,
   selected,
   onToggle,
+  selectedYear,
+  onSelectYear,
+  lockedYears,
 }: Props) {
   const years = useMemo(() => {
     let min = Infinity
@@ -113,6 +122,16 @@ export default function RotationTimeline({
     scrolled.current = true
     el.scrollLeft = el.scrollWidth
   }, [hasContent])
+  // gewähltes Jahr ins Bild holen, falls es ausserhalb liegt
+  const selIdx = selectedYear != null ? years.indexOf(selectedYear) : -1
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || selIdx < 0) return
+    const left = selIdx * YEAR_COL_WIDTH
+    const visible = el.clientWidth - LABEL_COL_WIDTH
+    if (left < el.scrollLeft) el.scrollLeft = left
+    else if (left + YEAR_COL_WIDTH > el.scrollLeft + visible) el.scrollLeft = left + YEAR_COL_WIDTH - visible
+  }, [selIdx])
 
   if (!hasContent) {
     return <p className="text-center text-gray-500">Keine Daten für den Zeitstrahl.</p>
@@ -142,11 +161,31 @@ export default function RotationTimeline({
             Parzelle
           </div>
           <div className="grid flex-1" style={{ gridTemplateColumns: `repeat(${years.length}, ${YEAR_COL_WIDTH}px)` }}>
-            {years.map((y) => (
-              <div key={y} className="p-2 text-center text-xs font-medium text-gray-500">
-                {y}
-              </div>
-            ))}
+            {years.map((y) => {
+              const sel = y === selectedYear
+              const lock = lockedYears?.has(y) && (
+                <span className="ml-0.5" title="deklariert, Import aus GELAN" aria-label="deklariert, Import aus GELAN">
+                  🔒
+                </span>
+              )
+              return onSelectYear ? (
+                <button
+                  key={y}
+                  type="button"
+                  onClick={() => onSelectYear(y)}
+                  aria-pressed={sel}
+                  className={`min-h-11 p-2 text-center text-xs ${sel ? 'bg-brand-50 font-semibold text-brand-800' : 'font-medium text-gray-500 active:bg-gray-100'}`}
+                >
+                  {y}
+                  {lock}
+                </button>
+              ) : (
+                <div key={y} className={`p-2 text-center text-xs ${sel ? 'bg-brand-50 font-semibold text-brand-800' : 'font-medium text-gray-500'}`}>
+                  {y}
+                  {lock}
+                </div>
+              )
+            })}
           </div>
         </div>
 
@@ -200,6 +239,9 @@ export default function RotationTimeline({
                   backgroundImage: `repeating-linear-gradient(to right, #f3f4f6 0, #f3f4f6 1px, transparent 1px, transparent ${YEAR_COL_WIDTH}px)`,
                 }}
               >
+                {selIdx >= 0 && (
+                  <div className="pointer-events-none absolute bottom-0 top-0 bg-brand-50" style={{ left: selIdx * YEAR_COL_WIDTH, width: YEAR_COL_WIDTH }} />
+                )}
                 {todayLeft != null && (
                   <div className="pointer-events-none absolute bottom-0 top-0 z-[1] w-0.5 bg-red-500/70" style={{ left: todayLeft }} />
                 )}

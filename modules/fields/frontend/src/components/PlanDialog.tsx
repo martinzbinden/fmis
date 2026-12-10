@@ -6,6 +6,7 @@ import Modal from './Modal'
 import { softDeleteRow, upsertRows } from '../db/write'
 import { parcelHints, type MainCrop } from '../lib/rotationRules'
 import { PRECROP_INFO, precropNotes, type PrecropValue } from '../lib/precropValues'
+import { lockKey } from '../lib/rotationYears'
 import type { FieldDeclaration, FieldLineageSummary } from '../types'
 
 export interface CropOption {
@@ -14,7 +15,8 @@ export interface CropOption {
 }
 
 /** Eine Kultur für mehrere Parzellen und auf Wunsch wiederkehrend planen
- * («alle n Jahre bis …»). Importierte Jahre bleiben unberührt; eine schon
+ * («alle n Jahre bis …»). Deklarierte Jahre (Import aus GELAN, lib/rotationYears.ts)
+ * lassen sich nicht planen und werden übersprungen; eine schon
  * geplante Hauptkultur im selben Jahr wird ersetzt. Vorschau der
  * Anbaupausen vor dem Speichern. Mit `initial` ändert der Dialog eine bestehende
  * Planung (eine Parzelle, ohne Wiederholen): gleiche Zeile, bei anderem Jahr wird
@@ -25,6 +27,7 @@ export default function PlanDialog({
   allCrops,
   cropOptions,
   initial,
+  locked,
   onClose,
 }: {
   lineages: FieldLineageSummary[]
@@ -33,6 +36,8 @@ export default function PlanDialog({
   cropOptions: CropOption[]
   /** bestehende Planung ändern (source 'plan') */
   initial?: FieldDeclaration
+  /** deklarierte Jahre je Betrieb, `${farm_id}|${jahr}` — nicht planbar */
+  locked: Set<string>
   onClose: (saved: boolean) => void
 }) {
   const maxYear = Math.max(new Date().getFullYear(), ...lineages.flatMap((l) => (byLineage.get(l.lineage_id) ?? []).map((d) => d.jahr)))
@@ -64,7 +69,10 @@ export default function PlanDialog({
     return out
   }, [year, repeat, every, until])
 
-  // Was geschrieben würde: je Parzelle und Jahr eine Zeile (neu oder ersetzt), importierte Jahre übersprungen
+  // gewählte Jahre, die für alle gewählten Parzellen deklariert sind
+  const lockedChosen = years.filter((y) => lineages.length > 0 && lineages.every((l) => locked.has(lockKey(l.farm_id, y))))
+
+  // Was geschrieben würde: je Parzelle und Jahr eine Zeile (neu oder ersetzt), deklarierte und importierte Jahre übersprungen
   const plan = useMemo(() => {
     const rows: FieldDeclaration[] = []
     const skipped: string[] = []
@@ -73,6 +81,10 @@ export default function PlanDialog({
       const decls = byLineage.get(l.lineage_id) ?? []
       const latest = [...decls].sort((a, b) => b.jahr - a.jahr || a.sequence_in_year - b.sequence_in_year)[0]
       for (const y of years) {
+        if (locked.has(lockKey(l.farm_id, y))) {
+          skipped.push(`${l.flurname ?? l.kultur_name_de ?? l.kultur_code} ${y}`)
+          continue
+        }
         const sameYear = decls.filter((d) => d.jahr === y)
         const main = sameYear.find((d) => d.sequence_in_year === 1)
         if (!zwischenfutter && main?.source === 'import') {
@@ -100,14 +112,15 @@ export default function PlanDialog({
           geometry: latest?.geometry ?? null,
           source: 'plan',
           notes: base?.notes ?? null,
-          start_date: null,
-          end_date: null,
+          // Saat/Ernte einer schon geplanten Zeile bleiben
+          start_date: base?.start_date ?? null,
+          end_date: base?.end_date ?? null,
           sorte: sorte.trim() || null,
         } as FieldDeclaration)
       }
     }
     return { rows, skipped }
-  }, [code, name, sorte, zwischenfutter, years, lineages, byLineage, initial])
+  }, [code, name, sorte, zwischenfutter, years, lineages, byLineage, initial, locked])
 
   // Vorschau mit dem Plan: Anbaupausen (KIP Variante 1) und Vorfruchtwerte (AGRIDEA, Empfehlung)
   const { preview, precrop } = useMemo(() => {
@@ -148,8 +161,10 @@ export default function PlanDialog({
       setError('Bitte eine Kultur wählen oder eingeben.')
       return
     }
+    // der Hinweis beim Jahr sagt es schon, der Knopf ist dann gesperrt
+    if (!repeat && lockedChosen.length > 0) return
     if (plan.rows.length === 0) {
-      setError('Nichts zu planen — alle gewählten Jahre sind schon importiert.')
+      setError('Nichts zu planen — alle gewählten Jahre sind deklariert (Import aus GELAN).')
       return
     }
     setBusy(true)
@@ -215,6 +230,9 @@ export default function PlanDialog({
             </label>
           )}
         </div>
+        {!repeat && lockedChosen.length > 0 && (
+          <p className="text-sm text-amber-800">🔒 {lockedChosen[0]} ist deklariert – Planung nicht mehr möglich.</p>
+        )}
         {repeat && (
           <div className="flex flex-wrap items-end gap-3">
             <label className="w-28 text-sm">
@@ -239,7 +257,7 @@ export default function PlanDialog({
               {plan.rows.length} {plan.rows.length === 1 ? 'Eintrag' : 'Einträge'}
               {plan.rows.some((r) => (byLineage.get(r.lineage_id) ?? []).some((d) => d.id === r.id)) && ' (bestehende Planung im selben Jahr wird ersetzt)'}
             </div>
-            {plan.skipped.length > 0 && <div className="text-gray-500">Übersprungen, schon importiert: {plan.skipped.join(', ')}</div>}
+            {plan.skipped.length > 0 && <div className="text-gray-500">Übersprungen, deklariert (Import aus GELAN): {plan.skipped.join(', ')}</div>}
             {preview.length === 0 ? (
               !zwischenfutter && <div className="text-green-800">✓ Anbaupausen eingehalten</div>
             ) : (
@@ -264,7 +282,7 @@ export default function PlanDialog({
 
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex gap-2">
-          <button type="submit" disabled={busy} className="min-h-11 rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-50">
+          <button type="submit" disabled={busy || (!repeat && lockedChosen.length > 0)} className="min-h-11 rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-50">
             {busy ? 'Speichere…' : initial ? 'Speichern' : 'Planen'}
           </button>
           <button type="button" onClick={() => onClose(false)} className="min-h-11 px-3 text-sm text-gray-500">

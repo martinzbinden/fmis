@@ -8,38 +8,68 @@ const badge = (applies: boolean, ok: boolean) =>
 
 /** ÖLN-Fruchtfolge je Betrieb und Jahr nach KIP (lib/rotationRules.ts): Variante 2 (Anzahl
  * Kulturen, Höchstanteile) und ob Variante 1 (Anbaupausen aller Parzellen) eingehalten ist.
- * Jahre mit geplanten Kulturen sind mitgerechnet. */
+ * Standardmässig nur das gewählte Jahr, ausgeklappt; «alle Jahre» zeigt die ganze Liste.
+ * Jahre mit geplanten Kulturen sind mitgerechnet, deklarierte Jahre (Import aus GELAN) mit 🔒. */
 export default function OelnCheck({
   farms,
+  year,
   plannedYears,
+  lockedYears,
   parcelName,
 }: {
-  farms: { name: string; checks: YearCheck[] }[]
-  plannedYears: Set<number>
+  farms: { id: string; name: string; checks: YearCheck[] }[]
+  /** gewähltes Jahr der Seite */
+  year: number | null
+  /** Jahre mit Planung je Betrieb, `${farm_id}|${jahr}` */
+  plannedYears: Set<string>
+  /** deklarierte Jahre je Betrieb, `${farm_id}|${jahr}` (lib/rotationYears.ts) */
+  lockedYears: Set<string>
   /** Anzeigename einer Parzelle für die Pausen-Hinweise */
   parcelName: (lineageId: string) => string
 }) {
+  const [showAll, setShowAll] = useState(false)
   const [openYear, setOpenYear] = useState<string | null>(null)
+  // im Einzeljahr ausgeklappt; zugeklappt bleibt nur das zugeklappte Jahr
+  const [closedSingle, setClosedSingle] = useState<string | null>(null)
   if (farms.every((f) => f.checks.length === 0)) return null
+  const single = !showAll && year != null
   return (
     <details className="rounded-lg bg-white shadow-sm" open>
-      <summary className="min-h-11 cursor-pointer select-none px-3 py-3 text-sm font-semibold text-gray-700">ÖLN-Fruchtfolge je Jahr</summary>
+      <summary className="min-h-11 cursor-pointer select-none px-3 py-3 text-sm font-semibold text-gray-700">ÖLN-Fruchtfolge {single ? year : 'je Jahr'}</summary>
       <div className="space-y-3 border-t px-3 py-2">
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            aria-pressed={showAll}
+            className={`min-h-11 rounded-lg border px-3 text-xs font-medium ${showAll ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-300 text-gray-700'}`}
+          >
+            alle Jahre
+          </button>
+        </div>
         {farms.map((f) => (
-          <div key={f.name}>
+          <div key={f.id}>
             {farms.length > 1 && <div className="mb-1 text-sm font-semibold text-gray-800">{f.name}</div>}
+            {single && !f.checks.some((c) => c.jahr === year) && <p className="py-1 text-xs text-gray-500">{year}: keine Ackerfläche erfasst.</p>}
             <ul className="divide-y text-sm">
-              {f.checks.map((c) => {
-                const key = `${f.name}|${c.jahr}`
+              {f.checks.filter((c) => !single || c.jahr === year).map((c) => {
+                const key = `${f.id}|${c.jahr}`
                 // unter 3 ha offener Ackerfläche gelten die Regeln nicht
                 const bad = c.applies ? c.shares.filter((s) => !s.ok) : []
-                const open = openYear === key
+                const open = single ? closedSingle !== key : openYear === key
+                const toggle = () => (single ? setClosedSingle(open ? key : null) : setOpenYear(open ? null : key))
                 return (
                   <li key={c.jahr}>
-                    <button type="button" onClick={() => setOpenYear(open ? null : key)} className="flex min-h-11 w-full items-center gap-2 py-1 text-left" aria-expanded={open}>
+                    <button type="button" onClick={toggle} className="flex min-h-11 w-full items-center gap-2 py-1 text-left" aria-expanded={open}>
                       <span className="w-14 shrink-0 font-medium text-gray-800">
                         {c.jahr}
-                        {plannedYears.has(c.jahr) && <span className="block text-[10px] font-normal text-gray-500">mit Plan</span>}
+                        {lockedYears.has(key) ? (
+                          <span className="ml-1" title="deklariert, Import aus GELAN" aria-label="deklariert, Import aus GELAN">
+                            🔒
+                          </span>
+                        ) : (
+                          plannedYears.has(key) && <span className="block text-[10px] font-normal text-gray-500">mit Plan</span>
+                        )}
                       </span>
                       <span className="min-w-0 flex-1 text-xs text-gray-600">
                         {ha(c.openHa)} ha offen · {ha(c.arableHa)} ha Acker · {c.cultures} {c.cultures === 1 ? 'Kultur' : 'Kulturen'}
