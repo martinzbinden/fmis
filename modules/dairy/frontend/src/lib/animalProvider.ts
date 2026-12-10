@@ -61,7 +61,10 @@ export function createDairyAnimalProvider(moduleKey: string, title: string): Ani
     // Gruppenwechsel (Modul Tiere): saugende Lämmer/Kälber mit Ohrmarke ziehen mit der Mutter mit — gleiche
     // Auswertung wie Lämmerliste und Dashboard (lib/lambs.ts: nicht abgesetzt, nicht am Eimer, Stand `date`);
     // nur aktive Tiere (listAnimals). Jungtiere ohne Ohrmarke sind dort Anzahlen und bleiben unberührt.
+    // Vorerst nur Schafe: Kälber werden meist gleich nach der Geburt getrennt, ohne Eimer-Eintrag gälten sie
+    // sonst bis 120 Tage als saugend und kämen mit der Kuh in die Melkgruppe.
     async companionsOf(animalIds, date) {
+      if (species !== 'schafe') return new Map()
       const pg = await getDb(moduleKey)
       const [lambs, refs] = await Promise.all([loadLambs(pg, date), provider.listAnimals()])
       return companionsByDam(animalIds, sucklingLambsByDam(lambs), refs)
