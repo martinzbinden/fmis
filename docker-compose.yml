@@ -6,7 +6,9 @@ services:
     # modules/fields und modules/wiesenjournal, siehe core/backend/fmis_core/
     # schema/0003_postgis.sql (create extension, idempotent unabhängig davon,
     # ob dieses Image die Extension bereits selbst beim Erstinit angelegt hat).
-    image: postgis/postgis:16-3.4
+    # 16-3.6 seit 2026-12-10 (16-3.4 wird nicht mehr gepflegt). Die Erweiterungen hebt
+    # core/backend/fmis_core/schema/0018_postgis_update.sql beim Start an.
+    image: postgis/postgis:16-3.6
     environment:
       POSTGRES_USER: fmis
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD muss in .env gesetzt sein}
