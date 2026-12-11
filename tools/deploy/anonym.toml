@@ -777,6 +777,8 @@ loss_cause = "bereinigen"
 defects = "bereinigen"
 loss_note = "bereinigen"
 tvd_reported_on = "behalten"
+color = "behalten"
+tail_length_cm = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
 
