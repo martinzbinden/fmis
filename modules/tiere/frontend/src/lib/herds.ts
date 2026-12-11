@@ -13,6 +13,7 @@ import { animalText } from '@fmis/core/earTag'
 import { getSyncedDb } from '../db/access'
 import { getSyncedDb as getWiesenjournalDb } from '@fmis/wiesenjournal/db/access'
 import type { BatchWriter } from '@fmis/core/writer'
+import { undoAction } from '@fmis/core/undo'
 import { writeBatch } from '../db/write'
 import type { SYNC_TABLES } from '../db/tables'
 import { addDaysIso, isoDate } from './format'
@@ -41,8 +42,9 @@ export interface HerdData {
 /** Liest aus der Tiere-Ablage — auch von anderen Modulen aus aufrufbar
  * (Wiesenjournal leitet daraus die Weidebelegung ab). Ohne `seasonYear` kommen
  * die Parzellen aller Jahre (für die Namen früherer Aufenthalte); die Auswahl
- * eines Jahres filtert der Aufrufer über `season_year`. */
-export async function loadHerdData(seasonYear?: number): Promise<HerdData> {
+ * eines Jahres filtert der Aufrufer über `season_year`. Mit `withParcels: false` ohne Parzellen
+ * (öffnet dann die Ablage des Wiesenjournals nicht, z.B. für die Erinnerung auf der Startseite). */
+export async function loadHerdData(seasonYear?: number, withParcels = true): Promise<HerdData> {
   const pg = await getSyncedDb()
   const [locations, groups, stays, members, counts, laufhof, parcels] = await Promise.all([
     pg.query<HerdLocation>('select * from locations where deleted_at is null order by sort_order, name'),
@@ -52,14 +54,16 @@ export async function loadHerdData(seasonYear?: number): Promise<HerdData> {
     pg.query<HerdCount>('select * from herd_counts where deleted_at is null order by from_date'),
     pg.query<HerdLaufhof>('select * from herd_laufhof where deleted_at is null order by entry_date'),
     // Parzellen gehören dem Wiesenjournal (eigenes Schema/Sync).
-    getWiesenjournalDb().then((wj) => wj.query<{ id: string; name: string; season_year: number }>(
-      `select id, name, season_year from parcels where deleted_at is null ${seasonYear ? 'and season_year = $1' : ''} order by name`,
-      seasonYear ? [seasonYear] : [],
-    )),
+    withParcels
+      ? getWiesenjournalDb().then((wj) => wj.query<{ id: string; name: string; season_year: number }>(
+          `select id, name, season_year from parcels where deleted_at is null ${seasonYear ? 'and season_year = $1' : ''} order by name`,
+          seasonYear ? [seasonYear] : [],
+        ))
+      : Promise.resolve({ rows: [] as { id: string; name: string; season_year: number }[] }),
   ])
   return {
     locations: locations.rows,
-    groups: groups.rows,
+    groups: groups.rows.map((g) => ({ ...g, laufhof_checked_until: g.laufhof_checked_until == null ? null : isoDate(g.laufhof_checked_until) })),
     stays: stays.rows.map(dates),
     members: members.rows.map(dates),
     counts: counts.rows.map((c) => ({ ...dates(c), count: Number(c.count) })),
@@ -350,6 +354,29 @@ export async function setLaufhof(data: HerdData, groupId: string, date: string, 
     }
     if (!on) for (const l of existing) await w.softDelete('herd_laufhof', l.id)
   })
+}
+
+/** Laufhof-Schema der Gruppe setzen (Format lib/laufhofPlan.ts formatDays); nur diese zwei Spalten. */
+export async function saveLaufhofSchedule(groupId: string, days: string | null, extraDays: string | null): Promise<void> {
+  await writeBatch((w) => w.upsert('herd_groups', { id: groupId, laufhof_days: days, laufhof_extra_days: extraDays } as never))
+}
+
+/** Laufhofgänge an den Tagen `dates` nachtragen — nur wo noch keiner steht, bestehende bleiben
+ * unberührt — und mit `checkedUntil` festhalten, bis wann die Gruppe erfasst ist (nie zurück).
+ * Ein Schritt, ein «Rückgängig». Gibt die Zahl neuer Laufhofgänge zurück. */
+export async function addLaufhofDays(data: HerdData, group: HerdGroup, dates: readonly string[], checkedUntil?: string): Promise<number> {
+  const have = new Set(data.laufhof.filter((l) => l.group_id === group.id).map((l) => l.entry_date))
+  const add = [...new Set(dates)].filter((d) => !have.has(d)).sort()
+  const moveChecked = checkedUntil != null && (!group.laufhof_checked_until || group.laufhof_checked_until < checkedUntil)
+  if (!add.length && !moveChecked) return 0
+  const label = `Laufhof «${group.name}»: ${add.length} ${add.length === 1 ? 'Tag' : 'Tage'}`
+  await undoAction(label, () =>
+    writeBatch(async (w) => {
+      for (const d of add) await w.upsert('herd_laufhof', { id: crypto.randomUUID(), group_id: group.id, entry_date: d, notes: null })
+      if (moveChecked) await w.upsert('herd_groups', { id: group.id, laufhof_checked_until: checkedUntil } as never)
+    }),
+  )
+  return add.length
 }
 
 export async function saveLocation(loc: HerdLocation): Promise<void> {

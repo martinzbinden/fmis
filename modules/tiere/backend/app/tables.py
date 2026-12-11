@@ -7,7 +7,7 @@ SYNC_TABLES: dict[str, list[str]] = {
     ],
     "herd_groups": [
         "id", "name", "species", "milking", "active", "sort_order", "notes", "updated_at",
-        "deleted_at",
+        "deleted_at", "laufhof_days", "laufhof_extra_days", "laufhof_checked_until",
     ],
     "herd_stays": [
         "id", "group_id", "slot", "location_id", "parcel_id", "day_only", "from_date", "to_date",

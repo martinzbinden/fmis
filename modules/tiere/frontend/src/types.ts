@@ -39,6 +39,12 @@ export interface HerdGroup {
   notes: string | null
   updated_at: string
   deleted_at: string | null
+  /** Laufhof-Schema (schema/0005): Wochentage ISO 1 = Mo … 7 = So mit Komma, z.B. '2,4,6'; null = keines */
+  laufhof_days?: string | null
+  /** Wochentage, die bei Bedarf für die RAUS-Vorgabe dazukommen, z.B. '3' (Mi) */
+  laufhof_extra_days?: string | null
+  /** Laufhofgänge bis zu diesem Tag erfasst bzw. bestätigt (YYYY-MM-DD) */
+  laufhof_checked_until?: string | null
 }
 
 export type StaySlot = 'stall' | 'weide'

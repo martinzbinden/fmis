@@ -2,7 +2,10 @@
 
 export const SYNC_TABLES = {
   locations: ['id', 'name', 'site', 'kind', 'sort_order', 'active', 'notes', 'updated_at', 'deleted_at', 'laufhof'],
-  herd_groups: ['id', 'name', 'species', 'milking', 'active', 'sort_order', 'notes', 'updated_at', 'deleted_at'],
+  herd_groups: [
+    'id', 'name', 'species', 'milking', 'active', 'sort_order', 'notes', 'updated_at', 'deleted_at',
+    'laufhof_days', 'laufhof_extra_days', 'laufhof_checked_until',
+  ],
   herd_stays: [
     'id', 'group_id', 'slot', 'location_id', 'parcel_id', 'day_only', 'from_date', 'to_date',
     'notes', 'updated_at', 'deleted_at',
@@ -28,7 +31,7 @@ export type SyncTable = keyof typeof SYNC_TABLES
 // Spalten vom Typ `date` (nicht timestamptz) — der Sync-Client serialisiert sie als YYYY-MM-DD.
 export const DATE_ONLY_COLUMNS: Record<SyncTable, Set<string>> = {
   locations: new Set(),
-  herd_groups: new Set(),
+  herd_groups: new Set(['laufhof_checked_until']),
   herd_stays: new Set(['from_date', 'to_date']),
   herd_members: new Set(['from_date', 'to_date']),
   herd_counts: new Set(['from_date', 'to_date']),

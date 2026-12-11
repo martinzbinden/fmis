@@ -10,6 +10,7 @@ import GrazingYear from './pages/GrazingYear'
 import History from './pages/History'
 import Documents from './pages/Documents'
 import { herdLocator } from './lib/herds'
+import LaufhofReminder from './components/LaufhofReminder'
 import { tiereYearSummary } from './lib/yearSummary'
 import './theme.css'
 import { searchHerds } from './lib/search'
@@ -50,6 +51,8 @@ const tiereModule: ModuleDescriptor = {
   sync: syncClient,
   herdLocator,
   yearSummary: tiereYearSummary,
+  // Erinnerung «Laufhof nachtragen» (Gruppen mit Wochentag-Schema; nur mit Schreibrecht, sonst leer)
+  dashboardTiles: [{ Tile: LaufhofReminder, section: 'top' }],
 }
 
 export default tiereModule

@@ -11,8 +11,9 @@ import { useQuery } from '../hooks/useQuery'
 import Modal from '../components/Modal'
 import { addDaysIso, fmtDate, todayIso } from '../lib/format'
 import { activeAt, categoryLabel, compositionAt, compositionText, defaultCategory, doubleMemberships, groupsAt, HERD_CATEGORIES, matchNumber, numberTokens, searchMoveSources, stayProblem } from '../lib/herdModel'
-import { changeStay, countAt, deleteStay, dissolveGroup, type HerdData, identifyAnimals, loadHerdData, memberAt, moveAnimals, removeMembers, resolveDoubleMemberships, saveGroup, saveLocation, setCount, setLaufhof, updateStay } from '../lib/herds'
+import { changeStay, countAt, deleteStay, dissolveGroup, type HerdData, identifyAnimals, loadHerdData, memberAt, moveAnimals, removeMembers, resolveDoubleMemberships, saveGroup, saveLaufhofSchedule, saveLocation, setCount, setLaufhof, updateStay } from '../lib/herds'
 import { accessIndex, ACCESS_LABEL, monthCounter, type AccessIndex } from '../lib/outdoorAccess'
+import { checkedUntil, daysText, formatDays, hasSchedule, parseDays, WEEKDAY_LABEL, WEEKDAY_NUMBERS } from '../lib/laufhofPlan'
 import { andYoung, planCompanions, youngText } from '../lib/companions'
 import { useCompanions } from '../lib/useCompanions'
 import CounterBadge from '../components/CounterBadge'
@@ -1098,6 +1099,101 @@ function GroupAccessLine({ idx, groupId, date }: { idx: AccessIndex; groupId: st
   )
 }
 
+/** Wochentage zum An- und Abwählen (je ein Knopf, Tippziel 44 px). */
+function WeekdayPicker({ value, onChange, disabled, label }: { value: Set<number>; onChange: (v: Set<number>) => void; disabled?: Set<number>; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1">
+      {WEEKDAY_NUMBERS.map((d) => {
+        const on = value.has(d)
+        const off = disabled?.has(d) ?? false
+        return (
+          <button
+            key={d}
+            type="button"
+            aria-pressed={on}
+            disabled={off}
+            onClick={() => {
+              const next = new Set(value)
+              if (on) next.delete(d)
+              else next.add(d)
+              onChange(next)
+            }}
+            className={`h-11 w-11 rounded-lg text-sm font-medium ${on ? 'bg-sky-600 text-white' : 'border border-gray-300 bg-white text-gray-700'} disabled:opacity-40`}
+          >
+            {WEEKDAY_LABEL[d]}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Laufhof-Schema der Gruppe (Wochentage, bei Bedarf weitere): erst nach dem Stift änderbar, mit ✕/✓. */
+function LaufhofScheduleLine({ data, group, canWrite }: { data: HerdData; group: HerdGroup; canWrite: boolean }) {
+  const [edit, setEdit] = useState<{ days: Set<number>; extra: Set<number> } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const checked = checkedUntil(group, data.laufhof, todayIso())
+  if (!edit) {
+    return (
+      <div className="flex items-center justify-between gap-2 text-xs text-gray-600">
+        <span>
+          Laufhof:{' '}
+          {hasSchedule(group) ? (
+            <>
+              <b className="text-gray-800">{daysText(group.laufhof_days)}</b>
+              {parseDays(group.laufhof_extra_days).length > 0 && <> · bei Bedarf {daysText(group.laufhof_extra_days)}</>}
+              {checked && <span className="text-gray-500"> · erfasst bis {fmtDate(checked)}</span>}
+            </>
+          ) : (
+            <span className="text-gray-500">kein Wochentag-Schema</span>
+          )}
+        </span>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => setEdit({ days: new Set(parseDays(group.laufhof_days)), extra: new Set(parseDays(group.laufhof_extra_days)) })}
+            aria-label={`Laufhof-Schema «${group.name}» bearbeiten`}
+            className="-m-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-base text-gray-600 active:bg-gray-100"
+          >
+            ✎
+          </button>
+        )}
+      </div>
+    )
+  }
+  async function save() {
+    if (!edit) return
+    setBusy(true)
+    try {
+      const extra = [...edit.extra].filter((d) => !edit.days.has(d))
+      await saveLaufhofSchedule(group.id, formatDays(edit.days), formatDays(extra))
+      setEdit(null)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-2 rounded border border-sky-200 bg-sky-50/50 p-2 text-sm">
+      <div>
+        <span className="mb-1 block text-xs font-medium text-gray-700">Laufhof an diesen Tagen</span>
+        <WeekdayPicker label="Wochentage" value={edit.days} onChange={(days) => setEdit({ ...edit, days })} />
+      </div>
+      <div>
+        <span className="mb-1 block text-xs font-medium text-gray-700">bei Bedarf zusätzlich (RAUS-Vorgabe im Winter)</span>
+        <WeekdayPicker label="Ergänzungstage" value={edit.extra} disabled={edit.days} onChange={(extra) => setEdit({ ...edit, extra })} />
+      </div>
+      <div className="flex justify-end gap-2">
+        <button type="button" disabled={busy} onClick={() => setEdit(null)} aria-label="Abbrechen" className="grid h-11 w-11 place-items-center rounded-lg border border-gray-300 bg-white text-gray-700">
+          ✕
+        </button>
+        <button type="button" disabled={busy} onClick={() => void save()} aria-label="Speichern" className="grid h-11 w-11 place-items-center rounded-lg bg-brand-600 font-semibold text-white disabled:opacity-50">
+          ✓
+        </button>
+      </div>
+    </div>
+  )
+}
+
 // seq: jeder geöffnete Dialog startet frisch (eigener React-Schlüssel) —
 // sonst übernähme ein neuer Dialog gleichen Typs den Zustand des vorherigen.
 type DialogState = { seq: number } & (
@@ -1391,6 +1487,9 @@ export default function Herds() {
               </div>
               {idx && comp.total > 0 && (
                 <GroupAccessLine idx={idx} groupId={g.id} date={date} />
+              )}
+              {idx && g.active && (hasSchedule(g) || (comp.total > 0 && idx.groupDay(g.id, date).stallLaufhof === 'zeitweise')) && (
+                <LaufhofScheduleLine data={data} group={g} canWrite={canWrite} />
               )}
               <div className="flex flex-wrap gap-2">
                 {canWrite && (

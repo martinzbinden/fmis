@@ -3,7 +3,10 @@
 Zwei Testgruppen («Test Milchschafe», «Test Rinder») mit Tierzahlen, Stall
 mit zeitweisem Laufhof und Weide-Aufenthalten 2024 bis heute, dazu
 Laufhofgänge im Winter — damit sich Auslaufjournal, Weidenutzung je Monat und
-der Jahresvergleich durchspielen lassen.
+der Jahresvergleich durchspielen lassen. Dazu ein Laufhof-Schema je Gruppe
+(Rinder Di/Do/Sa, bei Bedarf Mi, vor sechs Tagen zuletzt bestätigt: Erinnerung
+auf der Startseite; Milchschafe Di/Sa, bei Bedarf Do: Warnung im Auslaufjournal)
+— auch nachträglich, wenn die Testgruppen schon stehen und noch keines haben.
 
 Läuft nur, wenn es noch keine Gruppe «Test …» gibt, und schreibt nur eigene
 Zeilen. Wegräumen: die Testgruppen in der App löschen.
@@ -21,10 +24,25 @@ def _id() -> str:
     return str(uuid.uuid4())
 
 
+async def _laufhof_schema(conn) -> None:
+    """Laufhof-Schema der Testgruppen setzen, wo noch keines steht (Testwerte)."""
+    checked = date.today() - timedelta(days=6)
+    for name, days, extra, until in [
+        (PREFIX + "Rinder", "2,4,6", "3", checked),
+        (PREFIX + "Milchschafe", "2,6", "4", None),
+    ]:
+        await conn.execute(
+            "update herd_groups set laufhof_days = %s, laufhof_extra_days = %s, laufhof_checked_until = %s, updated_at = now()"
+            " where name = %s and laufhof_days is null and deleted_at is null",
+            (days, extra, until, name),
+        )
+
+
 async def seed_if_empty(pool: AsyncConnectionPool) -> int:
     async with pool.connection() as conn:
         cur = await conn.execute("select count(*) from herd_groups where name like %s", (PREFIX + "%",))
         if (await cur.fetchone())[0] > 0:
+            await _laufhof_schema(conn)
             return 0
         today = date.today()
         stall, weide = _id(), _id()
@@ -73,4 +91,5 @@ async def seed_if_empty(pool: AsyncConnectionPool) -> int:
                         (_id(), gid, d),
                     )
                 d += timedelta(days=step)
+        await _laufhof_schema(conn)
         return len(groups)

@@ -3,8 +3,13 @@ import { Link } from 'react-router-dom'
 import { useHasPermission } from '@fmis/core/AuthContext'
 import { useQuery } from '../hooks/useQuery'
 import CounterBadge from '../components/CounterBadge'
-import { fmtDate, todayIso } from '../lib/format'
-import { loadHerdData, setLaufhof } from '../lib/herds'
+import { addDaysIso, fmtDate, todayIso } from '../lib/format'
+import { addLaufhofDays, loadHerdData, setLaufhof, type HerdData } from '../lib/herds'
+import { checkedUntil, hasSchedule, monthPlan, planWarning, SUGGEST_LABEL, type MonthPlan, type PlanWarning } from '../lib/laufhofPlan'
+import LaufhofReminder, { dayChip } from '../components/LaufhofReminder'
+import Modal from '../components/Modal'
+import type { HerdGroup } from '../types'
+import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
 import { compositionAt, compositionText } from '../lib/herdModel'
 import { monthGrid, WEEKDAYS_SHORT } from '../lib/monthGrid'
 import { accessIndex, ACCESS_LABEL, daysInMonth, isWinterMonth, monthCounter, RAUS_SUMMER_WEIDE_DAYS, RAUS_WINTER_ACCESS_DAYS, type GroupDay } from '../lib/outdoorAccess'
@@ -27,6 +32,79 @@ function cellView(c: GroupDay | null, date: string, canWrite: boolean) {
     cls: look?.cls ?? (togglable ? 'text-gray-300 hover:bg-sky-50' : ''),
     title: `${date}: ${c.kind ? ACCESS_LABEL[c.kind] : 'kein Auslauf'} (${c.animals} Tiere)`,
   }
+}
+
+interface MonthWarning {
+  g: HerdGroup
+  plan: MonthPlan
+  warning: PlanWarning
+  schedule: boolean
+}
+
+/** Zusatztage eines Monats wählen und in einem Schritt eintragen; Tage nach heute nur zur Planung. */
+function SupplementDialog({ data, w, today, onClose }: { data: HerdData; w: MonthWarning; today: string; onClose: () => void }) {
+  const [off, setOff] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const writable = w.plan.supplements.filter((s) => s.date <= today)
+  const later = w.plan.supplements.filter((s) => s.date > today)
+  const chosen = writable.filter((s) => !off.has(s.date)).map((s) => s.date)
+
+  async function save() {
+    setBusy(true)
+    try {
+      const n = await addLaufhofDays(data, w.g, chosen)
+      notifySuccess(`Laufhof «${w.g.name}»: ${n} ${n === 1 ? 'Tag' : 'Tage'} eingetragen`)
+      onClose()
+    } catch (e) {
+      notifyError(`Laufhof nicht gespeichert: ${errorText(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title={`Laufhof ergänzen: ${w.g.name}`} onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <p className="text-gray-600">
+          {w.schedule ? 'Nach Schema' : 'Bisher'} {w.plan.projected} von {w.plan.target} Auslauftagen. Vorschlag für die fehlenden Tage — abwählen, was nicht stimmt.
+        </p>
+        {writable.length > 0 && (
+          <ul className="space-y-1">
+            {writable.map((s) => (
+              <li key={s.date}>
+                <label className="flex min-h-11 items-center gap-3 rounded border border-gray-200 px-2">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5"
+                    checked={!off.has(s.date)}
+                    onChange={(e) =>
+                      setOff((prev) => {
+                        const next = new Set(prev)
+                        if (e.target.checked) next.delete(s.date)
+                        else next.add(s.date)
+                        return next
+                      })
+                    }
+                  />
+                  <span className="font-medium">{dayChip(s.date)}</span>
+                  <span className="text-xs text-gray-500">{SUGGEST_LABEL[s.kind]}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+        {later.length > 0 && (
+          <p className="rounded bg-sky-50 p-2 text-xs text-sky-900">
+            Noch einplanen (erst am Tag eintragen): {later.map((s) => `${dayChip(s.date)} (${SUGGEST_LABEL[s.kind]})`).join(', ')}
+          </p>
+        )}
+        {w.plan.missing > 0 && <p className="text-xs text-red-700">Auch mit allen möglichen Tagen fehlen {w.plan.missing}.</p>}
+        <button type="button" disabled={busy || chosen.length === 0} onClick={() => void save()} className="min-h-12 w-full rounded-lg bg-brand-600 py-2 font-semibold text-white disabled:opacity-50">
+          {chosen.length === 1 ? '1 Laufhofgang eintragen' : `${chosen.length} Laufhofgänge eintragen`}
+        </button>
+      </div>
+    </Modal>
+  )
 }
 
 const shiftMonth = (month: string, by: number) => {
@@ -62,6 +140,21 @@ export default function OutdoorJournal() {
       setBusy(false)
     }
   }
+
+  // RAUS-Prüfung je Gruppe für den ganzen Monat (Winter): mit Schema nach Schema gerechnet, sonst nach dem Zähler
+  const warnings = useMemo<MonthWarning[]>(() => {
+    if (!data || !idx || !isWinterMonth(month)) return []
+    const out: MonthWarning[] = []
+    for (const g of data.groups) {
+      const checked = checkedUntil(g, data.laufhof, today)
+      const plan = monthPlan(idx, g, month, today, checked ? addDaysIso(checked, 1) : today)
+      const schedule = hasSchedule(g)
+      const warning = planWarning(plan, schedule, monthCounter(idx, g.id, month, today)?.state ?? null)
+      if (plan && warning) out.push({ g, plan, warning, schedule })
+    }
+    return out
+  }, [data, idx, month, today])
+  const [supplement, setSupplement] = useState<MonthWarning | null>(null)
 
   const winter = isWinterMonth(month)
   const monthLabel = new Date(`${month}-15T12:00:00`).toLocaleDateString('de-CH', { month: 'long', year: 'numeric' })
@@ -110,6 +203,36 @@ export default function OutdoorJournal() {
         Vorgabe anteilig, wenn eine Gruppe nicht den ganzen Monat Tiere hat. <b>W</b> Weide · <b>L</b> Laufhof · <span className="text-sky-400">L</span> Laufhof ständig zugänglich.
         {canWrite && ' Tipp auf eine Zelle bei Gruppen in Ställen mit zeitweisem Laufhof setzt oder entfernt den Laufhofgang.'}
       </p>
+
+      {data && <LaufhofReminder data={data} />}
+
+      {warnings.length > 0 && (
+        <section aria-label="RAUS-Prüfung" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 print:hidden">
+          <h2 className="font-semibold">Auslauftage {monthLabel}</h2>
+          <ul className="space-y-2">
+            {warnings.map((w) => (
+              <li key={w.g.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0">
+                  <b>{w.g.name}</b>: {w.schedule ? 'nach Schema' : 'bisher'} {w.plan.projected} von {w.plan.target}
+                  {w.warning === 'verfehlt' ? ` · Vorgabe nicht erreichbar (fehlen ${w.plan.missing})` : ''}
+                  {w.plan.supplements.length > 0 && (
+                    <span className="block text-xs">
+                      {w.plan.supplements.some((s) => s.kind === 'ergaenzung') ? 'Ergänzung' : 'Zusatz'}: {w.plan.supplements.map((s) => dayChip(s.date)).join(', ')}
+                    </span>
+                  )}
+                </span>
+                {/* eintragen lässt sich nur bis heute; spätere Tage stehen oben zur Planung */}
+                {canWrite && w.plan.supplements.some((x) => x.date <= today) && (
+                  <button type="button" onClick={() => setSupplement(w)} className="min-h-11 rounded-lg bg-amber-700 px-3 font-semibold text-white">
+                    Ergänzen
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {supplement && data && <SupplementDialog key={supplement.g.id} data={data} w={supplement} today={today} onClose={() => setSupplement(null)} />}
 
       {loading && !data && <p className="text-center text-gray-500">Lädt…</p>}
       {data && rows.length === 0 && <p className="rounded-lg bg-white p-4 text-sm text-gray-500 shadow-sm">Keine Gruppen mit Tieren in diesem Monat.</p>}
