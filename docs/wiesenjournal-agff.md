@@ -1,6 +1,6 @@
 # Wiesenjournal: Rückimport aus dem AGFF-Journal
 
-Stand 16.11.2026, AGFF-Commit d3ea5c2 (0.23.3).
+Stand 11.12.2026, AGFF-Commit d84867c (0.65.0); erster Rückimport 16.11.2026 auf d3ea5c2 (0.23.3).
 
 Das AGFF-Wiesenjournal ([github.com/AGFF-ADCF-APF/agff-app-journal](https://github.com/AGFF-ADCF-APF/agff-app-journal),
 EUPL-1.2) entstand am 12.11.2026 aus diesem Modul (FMIS 59425bb) und wurde dort als Web-App ohne Server weiterentwickelt.
@@ -17,12 +17,18 @@ modules/wiesenjournal/frontend/src/agff/
   agff.css             Bausteine .btn/.chip/.card/.inp und Druckformat (aus index.css, eingebunden in frontend/src/index.css)
   pages/ components/ lib/ hooks/ db/ types.ts test/   Spiegel – nie von Hand ändern
   db/db.ts             lokal: öffnet den AGFF-Store mit pglite statt IndexedDB
-  pages/MorePage.tsx   lokal: «Mehr» ohne Konto/Cloud/Sicherung
+  pages/MorePage.tsx   lokal: «Mehr» ohne Konto/Cloud/Sicherung, ohne Weideleistung/Ernte/Lager
   components/ParzellenAnlegen.tsx   lokal: Parzellen kommen im FMIS aus GELAN (Seite Parzellen)
+  components/Konto.tsx, components/LoginAngebot.tsx, lib/demoAnsicht.ts   lokal: Platzhalter (kein AGFF-Konto, kein
+                       Login-Angebot, keine Demo-Ansicht im FMIS)
+  components/RausPruefung.tsx   lokal: zeigt nichts (RAUS-Prüfung macht das Auslaufjournal im Modul Tiere)
+  components/LaufhofErinnerung.tsx   lokal: zeigt die Erinnerung «Laufhof nachtragen» des Moduls Tiere
   fmis/                FMIS-eigen, vom Werkzeug nie angefasst
     router.tsx         react-router-dom für den Spiegel: «/tag» → /wiesenjournal/heute usw.
     persist.ts         Speicher hinter dem Store: Laden aus pglite, Schreiben über core/writer (Outbox, Verlauf, Rückgängig)
     abbildung.ts       Zeilen FMIS ↔ AGFF (+ Tests), Herden aus dem Modul Tiere
+    auslaufAussen.ts   Laufhof aus den Tiergruppen für den Erweiterungspunkt Store.auslaufVonAussen (+ Tests)
+    globals.d.ts       Bau-Konstante __OFFLINE__ (in vite.config.ts/vitest.config.ts auf true gesetzt)
     AgffSeite.tsx      öffnet den Store vor der ersten Seite
     JahrWahl.tsx       Leiste «Saison ‹ 2026 ›» über Jahr, Raster plus, Drucken, Fragen (setzt hooks/useYear)
 ```
@@ -30,7 +36,32 @@ modules/wiesenjournal/frontend/src/agff/
 Der AGFF-Store hält alle Journal-Zeilen im Speicher, die Seiten lesen synchron. Im FMIS lädt `persist.ts` beim ersten
 Öffnen die Tabellen des Wiesenjournals und die Herdengruppen. Jede Änderung geht sofort in den Speicher und dann über den
 gewohnten Schreibweg in pglite. Ändert sich etwas von aussen (Sync, eine andere FMIS-Seite, Rückgängig), lädt die Brücke
-neu und übernimmt nur, was neuer ist.
+neu und übernimmt nur, was neuer ist. Schreibt eine AGFF-Seite in eine Tabelle, die es im FMIS nicht gibt (Weideleistung,
+Lager, Tierverkauf …), meldet die Brücke einen Speicherfehler, statt die Änderung still zu verlieren.
+
+### Auslauf aus den Tiergruppen (Erweiterungspunkt «Auslauf von aussen»)
+
+Ab dem Stichtag (`GRUPPEN_MASSGEBLICH_AB` in `lib/auslaufWirksam.ts`) bestimmen die Tiergruppen den Laufhof je Kategorie
+allein. Seit AGFF 0.65 hat der Store dafür einen Erweiterungspunkt (`Store.auslaufVonAussen`, Beschreibung
+`docs/einbettung.md` im AGFF-Repo): `fmis/persist.ts` setzt beim Öffnen und nach jeder Änderung der Herdendaten eine
+Funktion (Tag, Kategorie) → `{ wert, titel, teilmenge, link }` aus `massgeblicheGruppen` (`fmis/auslaufAussen.ts`, Nachschlagen
+in einer Map). Raster, Tagesmeldung, Laufhof-Auswahl, Heute, Automatik, «wie gestern» und Druck zeigen dann den Wert der
+Gruppen (grau kursiv, bernstein bei Mehrheit) mit «im Auslaufjournal ändern» (→ /tiere/auslauf) und schreiben diese Felder
+nicht. Steht in der Tagesmeldung etwas anderes, sagt der Titel «Tagesjournal: … (ohne Wirkung)». Vor dem Stichtag und an
+Tagen ohne Gruppen mit Aufenthalt liefert die Funktion nichts: dort gilt die Tagesmeldung wie bisher. Gespeicherte
+Tagesmeldungen bleiben unangetastet. (Bis 0.65 führte das FMIS dafür eigene Fassungen von JournalGrid, DailyLogEditor und
+LaufhofAuswahl und legte die Gruppenwerte beim Laden über die Tagesmeldungen; das ist weg.)
+
+### Laufhof-Schema: nur das des Moduls Tiere
+
+AGFF 0.64 brachte ein Laufhof-Schema je Herde (`laufhof_tage`, `laufhof_extra`, `laufhof_erfasst_bis`), eine RAUS-Prüfung
+über der Übersicht und die Erinnerung «Laufhof nachtragen» auf Heute. Das FMIS hat dasselbe schon an der Tiergruppe
+(`tiere.herd_groups.laufhof_days/extra_days/checked_until`, Auslaufjournal und Startseite). Entscheid: **nicht abbilden,
+sondern im Spiegel ausschalten.** Gründe: Die AGFF-Teile schreiben «L» in die Tagesmeldung und «erfasst bis» an die Herde,
+das FMIS schreibt Laufhofgänge der Gruppe; ab dem Stichtag wäre der AGFF-Weg wirkungslos, davor eine zweite Quelle. Darum:
+die Herden aus dem Modul Tiere tragen kein AGFF-Schema (`abbildung.ts`, Felder leer = rechnet wie ohne Schema), die
+RAUS-Prüfung über der Übersicht zeigt nichts (lokal), «Heute» zeigt die Erinnerung des Moduls Tiere (lokal), und
+`components/LaufhofSchema.tsx` ist ausgeschlossen.
 
 ## Neuerungen holen
 
@@ -40,6 +71,7 @@ tools/agff_journal.py holen      # Spiegel auf origin/main (oder: holen <commit>
 tools/agff_journal.py pruefen    # Spiegel unverändert? (vor dem Commit)
 ```
 
+Das Werkzeug holt die AGFF-Quelle in einen eigenen Klon unter `~/.cache/fmis/agff-app-journal` (Netz zu GitHub nötig).
 Danach: `tsc -b`, Vitest (die AGFF-Tests laufen im FMIS mit), Seiten im Browser ansehen. Zeigt `holen` Änderungen an
 einer «lokal»-Datei, die AGFF-Änderung von Hand in die FMIS-Fassung übernehmen. Braucht eine neue AGFF-Seite eine
 ausgeschlossene Datei, bricht `holen` ab: dann die Seite als Einstieg weglassen oder eine FMIS-Fassung unter «lokal»
@@ -62,9 +94,28 @@ in `UMLEITUNG` in `fmis/router.tsx`. Gibt es eine AGFF-Adresse, die das FMIS and
 | **Suchen und Fragen** | letzte Düngung, Güllegaben seit, nicht geschnitten, Weidetage, Regen seit …; CSV |
 | **Mehr** | Startansicht, Schnellerfassung, kleine Parzellen, Kurznamen, Links zu Journal, Parzellen, Auswertung, Düngerarten |
 
+### Mit 0.65.0 (11.12.2026) dazugekommen
+
+- **Übersicht/Raster plus:** Laufhof der Tiergruppen über den Erweiterungspunkt (siehe oben), Sprung zur Parzelle, «Weide
+  weiter» in der Kürzelleiste, grössere Tippflächen am Handy; Benennungen der AGFF («Übersicht», «Liste») in deren Texten.
+- **Tagesdialog:** bei Schnitten (Eingrasen, Silage, Dürrfutter) «Gewicht, TS, Futterwert …» (Gewicht je Einheit oder aus
+  einer Ballenart, TS, Fläche, Stadium, Botanik, Futterwerte); bei der Grasaufwuchshöhe Messart, vor/nach dem Beweiden und
+  Klicks des Herbometers.
+- **Tagesmeldung:** Brix im Gras (je bis 3 Proben morgens und abends).
+- **Steckbrief, Jahr, Druck, Fragen:** Anpassungen der AGFF (Steckbrief als eigener Baustein, Weide zusammengefasst, Druck
+  mit Tierverkäufen und Musterhinweis, die im FMIS leer bleiben).
+- **Nicht im FMIS** (Seiten der AGFF, nicht als Einstieg): Weideleistung mit Weidewoche, Jahresvergleich, Ernte-Seite,
+  Lager (Lagerorte, Grundriss, Umlagern, Heubelüftung/DryWatch), Tierverkauf erfassen, Profil-Menü, Hilfe, Demo-Ansicht,
+  Musterbetriebe, Login-Angebot, Cloud. Die Rechenteile dazu liegen teils im Spiegel (sie hängen an gespiegelten Seiten),
+  bleiben aber ohne Daten: die Karte «Weidewoche abschliessen» erscheint erst mit eingerichteter Weideleistung, «Eingelagert
+  in» ohne Lagerorte nur als Hinweis. Die Knöpfe «Qualität schätzen» (Pratum, Futterwert-App) und DryWatch sind aus
+  (`__OFFLINE__`), weil diese Apps nicht unter der Adresse des FMIS liegen.
+
 Datenbank (`schema/0029_agff_journal.sql`): Parzellen `favorit`, `immer_zeigen`, `name_import`; Gaben `container_size`,
 `incomplete`; Laufhof je Kategorie als Zeichen **X/L/0** statt Häkchen (bisher ✓ → L, sonst automatisch); neue Tabellen
-`auslauf_ausnahmen` und `journal_einstellungen`.
+`auslauf_ausnahmen` und `journal_einstellungen`. Dazu `schema/0030_agff_journal_065.sql` (nur neue Spalten): Nutzungen
+`messart`, `hoehe_bezug`, `klicks`, `ernte` (JSON-Text), Tagesmeldung `brix` (JSON-Text); die Brücke wandelt JSON beim Laden
+und Schreiben (`JSON_SPALTEN` in `abbildung.ts`).
 
 Niederschlag: Die Seiten holen Tageswerte für den Standort des Betriebs von graswachstum.ch (MeteoSchweiz, eine Kachel
 von rund 40 × 40 km; es geht nur die Kachelnummer hin) und halten sie im Browser (`localStorage`

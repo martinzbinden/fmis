@@ -30,7 +30,7 @@ export function Feld({ w, i, aktuell, heute }: { w: Woche; i: number; aktuell: b
 export function Legende() {
   return (
     <details className="text-xs text-gray-700">
-      <summary className="cursor-pointer select-none">Legende</summary>
+      <summary className="inline-flex min-h-11 cursor-pointer select-none items-center text-sm sm:min-h-6 sm:text-xs">Legende</summary>
       <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
         <li>
           <span className="mr-1 inline-block h-3 w-3 bg-[#15803d] align-middle" aria-hidden /> Weide (Höhe = Tage der Woche)
@@ -44,7 +44,7 @@ export function Legende() {
         <li>
           <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[#6d28d9] align-middle" aria-hidden /> Pflege
         </li>
-        <li>Tipp auf eine Woche: im Raster zeigen</li>
+        <li>Tipp auf eine Woche: in der Übersicht zeigen</li>
       </ul>
     </details>
   )

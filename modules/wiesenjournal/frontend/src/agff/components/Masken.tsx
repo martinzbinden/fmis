@@ -1,19 +1,22 @@
 // Masken für Tätigkeiten (Etappe 3, Skizzen B2/B3): Düngen, Schnitt, Weide, Pflege. Ein Bildschirm, drei Fragen (was – wo –
 // wann), mehrere Parzellen auf einmal, Summe unten. Gespeichert wird mit lib/masken.ts (dieselben Funktionen wie im Raster);
 // danach «Rückgängig» wie bei der Kürzelleiste.
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { Link } from '../fmis/router'
 import Modal from './Modal'
 import { ParzellenListe } from './Finder'
+import { GpsKnopf, KartenKnopf } from './StandortKnoepfe'
+import { wahlSetzen } from '../lib/kartenSchicht'
 import { db } from '../db/db'
 import { loadFertilizerTypes } from '../lib/fertilization'
-import { addDaysIso, ANIMAL_CATEGORIES, ANIMAL_CATEGORY_LABEL, ANIMAL_CATEGORY_LETTER, fmtDate, fmtNum, num, todayIso, UNIT_LABEL, USAGE_TYPE_LABEL, USAGE_TYPE_LETTER, YIELD_UNIT_LABEL } from '../lib/format'
+import { addDaysIso, ANIMAL_CATEGORIES, ANIMAL_CATEGORY_LABEL, ANIMAL_CATEGORY_LETTER, fmtDate, fmtNum, MESSART_LABEL, MESSARTEN, num, todayIso, UNIT_LABEL, USAGE_TYPE_LABEL, USAGE_TYPE_LETTER, YIELD_UNIT_LABEL } from '../lib/format'
 import {
   duengenSpeichern,
   letzteEinheit,
   letzterGemeinsamerSchnitt,
   mengeGesamt,
   mengeProHa,
+  letzteHoeheEinheit,
   PFLEGE,
   pflegeSpeichern,
   SCHNITTE,
@@ -23,7 +26,38 @@ import {
   weideSpeichern,
 } from '../lib/masken'
 import { letzteGabe, letzteTiere, rueckgaengig, tageVonBis, type Erfasst, type Tiere } from '../lib/schnell'
-import type { AnimalCategory, FertilizerType, Parcel, UsageType, YieldUnit } from '../types'
+import type { AnimalCategory, FertilizerType, Messart, Parcel, UsageType, YieldUnit } from '../types'
+import { saisonLesen } from '../lib/weideleistung'
+import { herbometerLesen } from '../lib/weideZuwachs'
+
+const WO_ZEIGEN = 'journal:wo-zeigen'
+
+/** GPS- und Karten-Knopf für die Titelzeile einer Maske mit Parzellenwahl. Die Parzelle am Standort wird angekreuzt (die
+ * übrigen Eingaben bleiben), die Karte wählt Parzellen an/ab; beides ohne Seitenwechsel. */
+function useWahlKnoepfe(parcels: Parcel[], wo: Parcel[], setWo: Dispatch<SetStateAction<Parcel[]>>): ReactNode {
+  useEffect(() => {
+    wahlSetzen({
+      parcels,
+      gewaehlt: wo.map((p) => p.id),
+      umschalten: (p, an) => setWo((w) => (an ? (w.some((x) => x.id === p.id) ? w : [...w, p]) : w.filter((x) => x.id !== p.id))),
+    })
+  }, [parcels, wo, setWo])
+  useEffect(() => () => wahlSetzen(null), [])
+  const alle = useCallback(() => parcels, [parcels])
+  const amStandort = useCallback(
+    (p: Parcel) => {
+      setWo((w) => (w.some((x) => x.id === p.id) ? w : [...w, p]))
+      window.dispatchEvent(new CustomEvent(WO_ZEIGEN, { detail: p.id }))
+    },
+    [setWo],
+  )
+  return (
+    <>
+      <GpsKnopf farbe="hell" parcels={alle} onWahl={amStandort} />
+      <KartenKnopf farbe="hell" />
+    </>
+  )
+}
 
 export type MaskenArt = 'weide' | 'schnitt' | 'duengen' | 'pflege'
 export const MASKEN_TITEL: Record<MaskenArt, string> = { weide: 'Weide', schnitt: 'Schnitt', duengen: 'Düngen', pflege: 'Pflege' }
@@ -108,6 +142,27 @@ function Wann({ datum, onDatum }: { datum: string; onDatum: (d: string) => void 
 function Wo({ parcels, gewaehlt, onGewaehlt, jahr, zusatz }: { parcels: Parcel[]; gewaehlt: Parcel[]; onGewaehlt: (ps: Parcel[]) => void; jahr: number; zusatz?: ReactNode }) {
   const [liste, setListe] = useState(gewaehlt.length === 0)
   const ids = gewaehlt.map((p) => p.id)
+  // GPS-Knopf in der Titelzeile: Liste öffnen und die Parzelle in Sicht rollen
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const zeigen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      setListe(true)
+      clearTimeout(t)
+      t = setTimeout(() => {
+        const el = document.querySelector<HTMLElement>(`[data-parzelle-id="${CSS.escape(id)}"]`)
+        if (!el) return
+        el.scrollIntoView({ block: 'nearest' })
+        el.classList.add('zeile-hervor')
+        setTimeout(() => el.classList.remove('zeile-hervor'), 2500)
+      }, 60)
+    }
+    window.addEventListener(WO_ZEIGEN, zeigen)
+    return () => {
+      window.removeEventListener(WO_ZEIGEN, zeigen)
+      clearTimeout(t)
+    }
+  }, [])
   return (
     <div className="space-y-2">
       {zusatz}
@@ -115,7 +170,7 @@ function Wo({ parcels, gewaehlt, onGewaehlt, jahr, zusatz }: { parcels: Parcel[]
         <ul className="flex flex-wrap gap-1.5" aria-label="Gewählte Parzellen">
           {gewaehlt.map((p) => (
             <li key={p.id}>
-              <button type="button" className="chip chip-on min-h-9 gap-1 text-sm" aria-label={`${p.name} abwählen`} onClick={() => onGewaehlt(gewaehlt.filter((x) => x.id !== p.id))}>
+              <button type="button" className="chip chip-on gap-1 text-sm" aria-label={`${p.name} abwählen`} onClick={() => onGewaehlt(gewaehlt.filter((x) => x.id !== p.id))}>
                 {p.name} <span aria-hidden>×</span>
               </button>
             </li>
@@ -192,6 +247,7 @@ function Duengen(p: Props) {
   const [proHa, setProHa] = useState<number | null>(zuletzt?.proHa != null ? Math.round(zuletzt.proHa) : null)
   const [verd, setVerd] = useState(zuletzt?.dilution ?? '')
   const [wo, setWo] = useState<Parcel[]>(p.vorwahl ?? [])
+  const knoepfe = useWahlKnoepfe(p.parcels, wo, setWo)
   const [datum, setDatum] = useState(p.datum)
   const einheit = typ ? (UNIT_LABEL[typ.unit] ?? typ.unit) : ''
   const flaecheHa = summeAren(wo) / 100
@@ -207,7 +263,7 @@ function Duengen(p: Props) {
     .filter(Boolean)
     .join(' · ')
   return (
-    <Modal title={`Düngen · ${fmtDate(datum)}`} onClose={p.onClose} wide dirty={false}>
+    <Modal title={`Düngen · ${fmtDate(datum)}`} onClose={p.onClose} wide dirty={false} aktionen={knoepfe}>
       <div className="space-y-3" data-testid="maske-duengen">
         <Frage nr={1} titel="Was">
           <Wahl name="Dünger" werte={schnell.map((t) => t.id)} wert={typ?.id ?? null} onWahl={(id) => {
@@ -221,7 +277,7 @@ function Duengen(p: Props) {
           }} />
           <label className="flex items-center gap-2 text-sm text-gray-700">
             Andere
-            <select className="inp min-h-10 sm:min-h-9" aria-label="Andere Düngerart" value={schnell.some((t) => t.id === typ?.id) ? '' : (typ?.id ?? '')} onChange={(e) => {
+            <select className="inp sm:min-h-9" aria-label="Andere Düngerart" value={schnell.some((t) => t.id === typ?.id) ? '' : (typ?.id ?? '')} onChange={(e) => {
               const t = typen.find((x) => x.id === e.target.value)
               if (t) {
                 setTyp(t)
@@ -304,6 +360,7 @@ function Schnitt(p: Props) {
   const [art, setArt] = useState<UsageType>(haeufig)
   const [einheit, setEinheit] = useState<YieldUnit>(() => letzteEinheit(s))
   const [wo, setWo] = useState<Parcel[]>(p.vorwahl ?? [])
+  const knoepfe = useWahlKnoepfe(p.parcels, wo, setWo)
   const [ertrag, setErtrag] = useState<Record<string, number | null>>({})
   const [datum, setDatum] = useState(p.datum)
   const letzter = useMemo(() => letzterGemeinsamerSchnitt(s, datum), [s, datum])
@@ -321,7 +378,7 @@ function Schnitt(p: Props) {
         .join(' · ')
     : 'Noch keine Parzelle'
   return (
-    <Modal title={`Schnitt · ${fmtDate(datum)}`} onClose={p.onClose} wide dirty={false}>
+    <Modal title={`Schnitt · ${fmtDate(datum)}`} onClose={p.onClose} wide dirty={false} aktionen={knoepfe}>
       <div className="space-y-3" data-testid="maske-schnitt">
         <Frage nr={1} titel="Was">
           <Wahl name="Art des Schnitts" werte={SCHNITTE} wert={art} onWahl={setArt} text={(u) => <><b>{USAGE_TYPE_LETTER[u]}</b> <span className="ml-1">{USAGE_TYPE_LABEL[u]}</span></>} />
@@ -384,15 +441,16 @@ function Weide(p: Props) {
   const [eigene, setEigene] = useState(zuletzt.length === 0)
   const [tagweide, setTagweide] = useState(false)
   const [wo, setWo] = useState<Parcel[]>(p.vorwahl ?? [])
+  const knoepfe = useWahlKnoepfe(p.parcels, wo, setWo)
   const [von, setVon] = useState(p.datum)
   const [bis, setBis] = useState(p.datum)
   const tage = von <= bis ? tageVonBis(von, bis).length : 0
   const tiereText = (t: Tiere) => [t.animal_count, ANIMAL_CATEGORY_LABEL[t.animal_category], t.animal_group].filter(Boolean).join(' ')
   const summe = wo.length ? `${tiereText(tiere)} · ${n(wo.length, 'Parzelle', 'Parzellen')} · ${n(tage, 'Tag', 'Tage')}${tagweide ? ' · Tagweide' : ''}` : 'Noch keine Parzelle'
   return (
-    <Modal title={`Weide · ${fmtDate(von)}${bis !== von ? `–${fmtDate(bis)}` : ''}`} onClose={p.onClose} wide dirty={false}>
+    <Modal title={`Weide · ${fmtDate(von)}${bis !== von ? `–${fmtDate(bis)}` : ''}`} onClose={p.onClose} wide dirty={false} aktionen={knoepfe}>
       <div className="space-y-3" data-testid="maske-weide">
-        <Frage nr={1} titel="Welche Tiere" rechts={<Link to="/herden" className="text-xs text-brand-700 underline">Ganze Herde umziehen?</Link>}>
+        <Frage nr={1} titel="Welche Tiere" rechts={<Link to="/herden" className="inline-flex min-h-11 items-center text-sm text-brand-700 underline sm:min-h-0 sm:text-xs">Ganze Herde umziehen?</Link>}>
           {zuletzt.length > 0 && (
             <Wahl
               name="Zuletzt geweidet"
@@ -478,12 +536,20 @@ function Pflege(p: Props) {
   const [label, setLabel] = useState('')
   const [wert, setWert] = useState<number | null>(null)
   const [wo, setWo] = useState<Parcel[]>(p.vorwahl ?? [])
+  const knoepfe = useWahlKnoepfe(p.parcels, wo, setWo)
   const [datum, setDatum] = useState(p.datum)
+  const [messart, setMessart] = useState<Messart | null>(() => saisonLesen(s, jahr).messart)
+  const [bezug, setBezug] = useState<'vor' | 'nach' | null>(null)
+  // Herbometer: Höhe in Klicks oder cm (seit 0.44), Vorgabe wie die letzte Herbometer-Messung bzw. Einstellung «Herbometer»
+  const [je, setJe] = useState<'klick' | 'cm'>(() => letzteHoeheEinheit(s))
   const saat = MIT_SAAT.includes(art)
   const hoehe = art === 'aufwuchshoehe'
+  const klicks = hoehe && messart === 'herbometer' && je === 'klick'
+  const klickCm = herbometerLesen(s).klick_cm
+  const wertLabel = saat ? 'Saatmenge kg/ha' : klicks ? 'Aufwuchshöhe Klicks' : 'Aufwuchshöhe cm'
   const summe = wo.length ? `${USAGE_TYPE_LABEL[art]} · ${n(wo.length, 'Parzelle', 'Parzellen')} · ${ha(wo)}` : 'Noch keine Parzelle'
   return (
-    <Modal title={`Pflege · ${fmtDate(datum)}`} onClose={p.onClose} wide dirty={false}>
+    <Modal title={`Pflege · ${fmtDate(datum)}`} onClose={p.onClose} wide dirty={false} aktionen={knoepfe}>
       <div className="space-y-3" data-testid="maske-pflege">
         <Frage nr={1} titel="Was">
           <Wahl name="Art der Pflege" werte={PFLEGE} wert={art} onWahl={setArt} text={(u) => USAGE_TYPE_LABEL[u]} />
@@ -495,8 +561,20 @@ function Pflege(p: Props) {
           )}
           {(saat || hoehe) && (
             <div>
-              <div className="mb-1 text-xs text-gray-600">{saat ? 'Saatmenge kg/ha' : 'Aufwuchshöhe cm (Deckelmethode)'}</div>
-              <Schritte wert={wert} onWert={setWert} label={saat ? 'Saatmenge kg/ha' : 'Aufwuchshöhe cm'} leer />
+              <div className="mb-1 text-xs text-gray-600">{wertLabel}</div>
+              <Schritte wert={wert} onWert={setWert} label={wertLabel} leer />
+              {klicks && (
+                <p className="mt-1 text-xs text-gray-500" data-testid="hoehe-klick-cm">
+                  {wert != null && wert > 0 ? `= ${fmtNum(Math.round(wert * klickCm * 100) / 100)} cm; ` : ''}gespeichert werden Klicks und cm (1 Klick = {fmtNum(klickCm)} cm, Einstellung «Herbometer», zu prüfen)
+                </p>
+              )}
+            </div>
+          )}
+          {hoehe && (
+            <div className="space-y-1" data-testid="hoehe-messart">
+              <Wahl name="Messart" werte={[...MESSARTEN]} wert={messart} onWahl={(m) => setMessart(m as Messart)} text={(m) => MESSART_LABEL[m]} />
+              {messart === 'herbometer' && <Wahl name="Einheit der Höhe" werte={['klick', 'cm'] as ('klick' | 'cm')[]} wert={je} onWahl={setJe} text={(x) => (x === 'klick' ? 'Klicks' : 'cm')} />}
+              <Wahl name="Zeitpunkt" werte={['vor', 'nach'] as ('vor' | 'nach')[]} wert={bezug} onWahl={setBezug} text={(b) => (b === 'vor' ? 'vor dem Beweiden' : 'nach dem Beweiden')} />
             </div>
           )}
         </Frage>
@@ -511,7 +589,7 @@ function Pflege(p: Props) {
         text={summe}
         ok={wo.length > 0 && (art !== 'sonstig' || !!label.trim())}
         onClose={p.onClose}
-        onSpeichern={() => fertig(p, `${USAGE_TYPE_LABEL[art]} auf ${n(wo.length, 'Parzelle', 'Parzellen')}`, pflegeSpeichern(db(), { usage_type: art, parcels: wo, datum, label: label.trim() || null, wert }))}
+        onSpeichern={() => fertig(p, `${USAGE_TYPE_LABEL[art]} auf ${n(wo.length, 'Parzelle', 'Parzellen')}`, pflegeSpeichern(db(), { usage_type: art, parcels: wo, datum, label: label.trim() || null, wert, messart, hoehe_bezug: bezug, hoehe_je: je }))}
       />
     </Modal>
   )

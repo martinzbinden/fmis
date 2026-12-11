@@ -1,6 +1,3 @@
-// FMIS-Fassung (HERKUNFT.json «lokal»): Laufhof, den die Tiergruppen bestimmen (fmis/gruppenAuslauf.ts), grau und
-// kursiv wie «auto», mit den Gruppen im Titel. Sonst unverändert.
-//
 // Raster: Parzellen × Tage (aus fmis components/JournalGrid.tsx, 59425bb). Seit Etappe 1c werden nur die sichtbaren Tage
 // (plus Puffer) gezeichnet: 365 Tage × alle Parzellen als einzelne Knöpfe bremsten am Handy spürbar.
 //
@@ -12,15 +9,17 @@
 // - Hof-Zeilen (Laufhof, Wetter, Niederschlag) auf Wunsch fixiert direkt unter dem Tageskopf;
 // - Summenspalte rechts (Nutzungen, zuletzt, N/ha), fixiert.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from 'react'
-import type { AnimalCategory, AuslaufAusnahme, DailyFarmLog, FertilizationEntry, LaufhofWert, Parcel, UsageEntry } from '../types'
+import type { AnimalCategory, AuslaufAusnahme, AuslaufVonAussen, DailyFarmLog, FertilizationEntry, LaufhofWert, Parcel, UsageEntry } from '../types'
 import { ANIMAL_CATEGORY_LABEL, PARCEL_CATEGORY_COLOR, todayIso, usageDescription, usageLegend, USAGE_COLOR, USAGE_COLOR_FAMILY } from '../lib/format'
 import { ausnahmenAm, ausnahmeText, laufhofZelle } from '../lib/laufhof'
 import { Stern } from './Finder'
 import { fmtRegen, REGEN_QUELLE } from '../lib/regen'
 import { tageZwischen, zeilenZwischen } from '../lib/raster'
-import { gruppenWert } from '../fmis/gruppenAuslauf'
 
 export const ROW_HEIGHT = 46
+/** Handy (unter 640 px): Zeilen so hoch wie die Tippfläche, Betriebszeilen mindestens 40 px */
+const ROW_HEIGHT_HANDY = 44
+const FARM_ROW_HEIGHT_HANDY = 40
 const PUFFER = 12 // Tage links und rechts ausserhalb des Sichtbereichs
 const FARM_ROW_HEIGHT = 26
 
@@ -78,11 +77,13 @@ export default function JournalGrid({
   onParcelClick,
   cellWidth,
   labelWidth,
+  handy = false,
   scrollRef,
   laufhofKategorien,
   weideAm,
   stallAm,
   ausnahmen,
+  aussen,
   onLaufhofClick,
   onBereich,
   markiert,
@@ -105,6 +106,8 @@ export default function JournalGrid({
   onParcelClick: (parcel: Parcel) => void
   cellWidth: number
   labelWidth: number
+  /** schmaler Bildschirm: Favoriten-Stern aus der Zeile (Steckbrief), Name zweizeilig, höhere Betriebszeilen */
+  handy?: boolean
   scrollRef?: MutableRefObject<HTMLDivElement | null>
   /** Laufhof-Zeilen: Kategorien, Weide je Tag (für auto = X), Ausnahmen, Tippen auf eine Zelle */
   laufhofKategorien: AnimalCategory[]
@@ -112,6 +115,8 @@ export default function JournalGrid({
   /** Laufhof auto aus Herden im Stall (L oder 0) */
   stallAm?: Map<string, Map<AnimalCategory, 'L' | '0'>>
   ausnahmen: AuslaufAusnahme[]
+  /** Erweiterungspunkt «Auslauf von aussen» (Store.auslaufVonAussen): massgeblicher Wert je Tag und Kategorie, sonst null */
+  aussen?: ((datum: string, kategorie: AnimalCategory) => AuslaufVonAussen | null) | null
   onLaufhofClick: (kategorie: AnimalCategory, datum: string, ort: { x: number; y: number }) => void
   /** Tipp, Shift+Klick oder Ziehen über Tage (und Parzellen): Kürzelleiste; ohne: onCellClick */
   onBereich?: (parcel: Parcel, von: string, bis: string, ort: { x: number; y: number }, weitere?: Parcel[]) => void
@@ -133,6 +138,8 @@ export default function JournalGrid({
   summeBreite?: number
 }) {
   const eigenRef = useRef<HTMLDivElement | null>(null)
+  const rowH = handy ? ROW_HEIGHT_HANDY : ROW_HEIGHT
+  const farmH = handy ? FARM_ROW_HEIGHT_HANDY : FARM_ROW_HEIGHT
   const [bereich, setBereich] = useState<[number, number]>([0, 45])
   useLayoutEffect(() => {
     const el = eigenRef.current
@@ -390,30 +397,40 @@ export default function JournalGrid({
     ) : null
 
   const zeile = (p: Parcel) => (
-    <div key={p.id} role="row" className={`flex border-b ${p.category === 'acker' ? 'bg-amber-50/40' : ''}`}>
-      <div role="rowheader" className={`sticky left-0 z-10 flex shrink-0 items-center ${p.category === 'acker' ? 'bg-amber-50' : 'bg-white'}`} style={{ width: labelWidth, height: ROW_HEIGHT }}>
-        {/* im Raster kein eigener Tab-Halt (eine Tabelle, ein Tab-Halt); Favoriten per Tastatur in der Parzellenliste */}
-        <Stern parcel={p} tabbar={false} />
+    <div key={p.id} role="row" data-zeile={p.id} className={`flex border-b ${p.category === 'acker' ? 'bg-amber-50/40' : ''}`}>
+      <div role="rowheader" className={`sticky left-0 z-10 flex shrink-0 items-center ${p.category === 'acker' ? 'bg-amber-50' : 'bg-white'}`} style={{ width: labelWidth, height: rowH }}>
+        {/* Handy: kein Stern in der Zeile (Platz für breite Tageszellen); Favorit setzt man im Steckbrief (Name antippen) */}
+        {!handy && <Stern parcel={p} tabbar={false} />}
         <button
           type="button"
           onClick={() => onParcelClick(p)}
           title={`${p.name}${p.kultur_name_de ? ' · ' + p.kultur_name_de : ''} – Steckbrief`}
           aria-label={`${p.name}${p.area_a != null ? `, ${Number(p.area_a).toFixed(0)} a` : ''}: Steckbrief`}
-          className="flex h-full min-w-0 flex-1 items-center gap-1.5 pr-2 text-left text-xs font-medium text-gray-800"
+          className={`flex h-full min-w-0 flex-1 items-center text-left font-medium text-gray-800 ${handy ? 'text-sm' : 'gap-1.5 pr-2 text-xs'}`}
           data-reihe={p.id}
           data-d="name"
           tabIndex={tab(p.id, 'name')}
           onFocus={fokusVon(p.id, 'name')}
         >
-          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: PARCEL_CATEGORY_COLOR[p.category] }} aria-hidden />
-          <span className="min-w-0 flex-1">
-            {/* einzeilig (Wunsch des Betriebs 16.11.2026); lange Namen kürzt man mit «Kürzere Namen vorschlagen» */}
-            <span className="block truncate leading-tight">{p.name}</span>
-            <span className="block truncate text-[11px] font-normal text-gray-600">
-              {p.area_a != null ? `${Number(p.area_a).toFixed(0)} a` : ''}
-              {p.wiesentyp ? ` · ${p.wiesentyp}` : ''}
+          {/* Handy: Farbe der Kategorie als schmaler Streifen links, damit der Name die ganze Breite hat */}
+          {handy ? (
+            <span className="mr-1 h-full w-1 shrink-0" style={{ background: PARCEL_CATEGORY_COLOR[p.category] }} aria-hidden />
+          ) : (
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: PARCEL_CATEGORY_COLOR[p.category] }} aria-hidden />
+          )}
+          {handy ? (
+            // zweizeilig erlaubt (Wunsch des Betriebs 6.12.2026: Namen der Musterbetriebe ganz lesbar)
+            <span className="line-clamp-2 min-w-0 flex-1 break-words pr-0.5 leading-[1.1]">{p.name}</span>
+          ) : (
+            <span className="min-w-0 flex-1">
+              {/* einzeilig (Wunsch des Betriebs 16.11.2026); lange Namen kürzt man mit «Kürzere Namen vorschlagen» */}
+              <span className="block truncate leading-tight">{p.name}</span>
+              <span className="block truncate text-[11px] font-normal text-gray-600">
+                {p.area_a != null ? `${Number(p.area_a).toFixed(0)} a` : ''}
+                {p.wiesentyp ? ` · ${p.wiesentyp}` : ''}
+              </span>
             </span>
-          </span>
+          )}
         </button>
       </div>
       {luecke(links)}
@@ -460,7 +477,7 @@ export default function JournalGrid({
             className={`flex shrink-0 select-none flex-col items-center justify-center overflow-hidden [-webkit-touch-callout:none] hover:bg-brand-50 ${first ? 'border-l-2 border-gray-300' : 'border-l border-gray-100'} ${
               markiertHier ? 'bg-brand-100 ring-2 ring-inset ring-brand-600' : d === heute ? 'bg-yellow-200/60' : weekend ? 'bg-gray-50' : ''
             }`}
-            style={{ width: cellWidth, height: ROW_HEIGHT }}
+            style={{ width: cellWidth, height: rowH }}
           >
             {badge && (
               <span className={`font-bold leading-tight ${badge.length > 2 ? 'text-[11px]' : 'text-[13px]'}`} style={{ color }} aria-hidden>
@@ -490,14 +507,13 @@ export default function JournalGrid({
     <>
       {laufhofKategorien.map((kat) => (
         <div key={kat} role="row" className="flex border-b bg-gray-50">
-          <div role="rowheader" className="sticky left-0 z-10 flex shrink-0 items-center bg-gray-50 px-2 text-xs font-medium text-gray-700" style={{ width: labelWidth, height: FARM_ROW_HEIGHT }}>
+          <div role="rowheader" className={`sticky left-0 z-10 flex shrink-0 items-center bg-gray-50 px-2 font-medium text-gray-700 ${handy ? 'text-sm leading-tight' : 'text-xs'}`} style={{ width: labelWidth, height: farmH }}>
             Laufhof {ANIMAL_CATEGORY_LABEL[kat]}
           </div>
           {luecke(links)}
           {sichtbareTage.map((d) => {
-            const z = laufhofZelle(dailyLogByDate[d]?.[`laufhof_${kat}` as keyof DailyFarmLog] as LaufhofWert, !!weideAm.get(d)?.has(kat), ausnahmenAm(ausnahmen, d, kat), stallAm?.get(d)?.get(kat))
-            const gruppe = gruppenWert(dailyLogByDate[d], kat)
-            const titel = [gruppe ? gruppe.titel : z.auto && z.zeichen ? (z.zeichen === 'X' ? 'X auto (Weide laut Journal)' : `${z.zeichen} auto (Herde im Stall)`) : z.zeichen ? { X: 'X Weide', L: 'L Laufhof', '0': '0 kein Auslauf' }[z.zeichen] : 'auto', ...z.ausnahmen.map(ausnahmeText)].join('\n')
+            const z = laufhofZelle(dailyLogByDate[d]?.[`laufhof_${kat}` as keyof DailyFarmLog] as LaufhofWert, !!weideAm.get(d)?.has(kat), ausnahmenAm(ausnahmen, d, kat), stallAm?.get(d)?.get(kat), aussen?.(d, kat))
+            const titel = [z.aussen ? z.aussen.titel : z.auto && z.zeichen ? (z.zeichen === 'X' ? 'X auto (Weide laut Journal)' : `${z.zeichen} auto (Herde im Stall)`) : z.zeichen ? { X: 'X Weide', L: 'L Laufhof', '0': '0 kein Auslauf' }[z.zeichen] : 'auto', ...z.ausnahmen.map(ausnahmeText)].join('\n')
             return (
               <button
                 key={d}
@@ -510,16 +526,16 @@ export default function JournalGrid({
                 title={titel}
                 aria-label={`Laufhof ${ANIMAL_CATEGORY_LABEL[kat]}, ${langesDatum(d)}: ${titel.replace(/\n/g, '; ')}`}
                 data-laufhof={`${kat}|${d}`}
-                data-gruppen={gruppe ? '' : undefined}
+                data-aussen={z.aussen ? (z.aussen.teilmenge ? 'teil' : '') : undefined}
                 data-reihe={`lh:${kat}`}
                 data-d={d}
                 tabIndex={tab(`lh:${kat}`, d)}
                 onFocus={fokusVon(`lh:${kat}`, d)}
-                className={`relative shrink-0 border-l border-gray-100 text-center text-xs hover:bg-brand-50 ${
+                className={`relative shrink-0 border-l border-gray-100 text-center hover:bg-brand-50 ${handy ? 'text-sm' : 'text-xs'} ${
                   // auto grau und kursiv, von Hand gesetzt fett (Befund R4)
-                  gruppe ? `italic ${gruppe.teilmenge ? 'text-amber-700' : 'text-gray-600'}` : z.auto ? 'italic text-gray-600' : z.zeichen === '0' ? 'font-bold text-red-700' : 'font-bold text-brand-800'
+                  z.aussen?.teilmenge ? 'italic text-amber-700' : z.auto ? 'italic text-gray-600' : z.zeichen === '0' ? 'font-bold text-red-700' : 'font-bold text-brand-800'
                 } ${d === heute ? 'bg-yellow-200/60' : ''}`}
-                style={{ width: cellWidth, height: FARM_ROW_HEIGHT }}
+                style={{ width: cellWidth, height: farmH }}
               >
                 <span aria-hidden>{z.zeichen}</span>
                 {z.ausnahmen.length > 0 && (
@@ -539,8 +555,8 @@ export default function JournalGrid({
         <div key={row.key} role="row" className="flex border-b bg-gray-50">
           <div
             role="rowheader"
-            className="sticky left-0 z-10 flex shrink-0 flex-col justify-center bg-gray-50 px-2 text-xs font-medium leading-none text-gray-700"
-            style={{ width: labelWidth, height: FARM_ROW_HEIGHT }}
+            className={`sticky left-0 z-10 flex shrink-0 flex-col justify-center bg-gray-50 px-2 font-medium leading-none text-gray-700 ${handy ? 'text-sm' : 'text-xs'}`}
+            style={{ width: labelWidth, height: farmH }}
             title={row.key === 'niederschlag_mm' && regenAuto ? `Niederschlag in mm. Grau: automatisch, ${REGEN_QUELLE}. Schwarz: von Hand eingetragen, geht vor.` : undefined}
           >
             {row.label}
@@ -573,8 +589,8 @@ export default function JournalGrid({
                 data-d={d}
                 tabIndex={tab(`hof:${row.key}`, d)}
                 onFocus={fokusVon(`hof:${row.key}`, d)}
-                className={`shrink-0 truncate border-l border-gray-100 text-center text-[11px] hover:bg-brand-50 ${auto != null ? 'italic text-gray-500' : 'font-medium text-gray-800'} ${d === heute ? 'bg-yellow-200/60' : ''}`}
-                style={{ width: cellWidth, height: FARM_ROW_HEIGHT }}
+                className={`shrink-0 truncate border-l border-gray-100 text-center hover:bg-brand-50 ${handy ? 'text-xs' : 'text-[11px]'} ${auto != null ? 'italic text-gray-500' : 'font-medium text-gray-800'} ${d === heute ? 'bg-yellow-200/60' : ''}`}
+                style={{ width: cellWidth, height: farmH }}
               >
                 {content}
               </button>
@@ -594,7 +610,7 @@ export default function JournalGrid({
         if (scrollRef) scrollRef.current = el
       }}
       role="grid"
-      aria-label="Raster: Parzellen und Tage. Pfeiltasten bewegen, Buchstaben tragen Kürzel ein, Entf leert, Shift+Pfeile wählt einen Bereich."
+      aria-label="Übersicht: Parzellen und Tage. Pfeiltasten bewegen, Buchstaben tragen Kürzel ein, Entf leert, Shift+Pfeile wählt einen Bereich."
       aria-rowcount={reihen.length + 1}
       className="card overflow-auto"
       style={{ maxHeight: 'max(20rem, calc(100dvh - 15rem))' }}
@@ -608,30 +624,35 @@ export default function JournalGrid({
       <div style={{ minWidth: labelWidth + days.length * cellWidth + summeBreite }}>
         {/* Kopf: Tage, darunter auf Wunsch die Hof-Zeilen; fixiert beim senkrechten Rollen */}
         <div className="sticky top-0 z-30 bg-white" role="rowgroup">
-          <div className="flex border-b bg-white" role="row">
+          <div className="flex border-b bg-white" role="row" style={handy ? { height: 40 } : undefined}>
             <div role="columnheader" className="sticky left-0 z-20 flex shrink-0 items-end bg-white px-2 pb-1 text-xs font-semibold text-gray-600" style={{ width: labelWidth }}>
               Parzelle
             </div>
             {luecke(links)}
             {meta.map(({ d, dow, dom, first, weekend }) => (
-              <button
-                type="button"
+              // Spaltenkopf als Zelle, darin der Knopf zur Tageskarte (ein Knopf darf nicht selbst columnheader sein; axe aria-allowed-role)
+              <div
                 role="columnheader"
                 key={d}
-                tabIndex={-1}
-                onClick={() => onTagClick?.(d)}
-                title="Tageskarte öffnen"
-                aria-label={`Tageskarte ${langesDatum(d)}${d === heute ? ' (heute)' : ''}`}
-                data-tag-kopf={d}
-                className={`shrink-0 pt-1 text-center text-[11px] leading-tight text-gray-600 hover:bg-brand-50 ${first ? 'border-l-2 border-gray-300' : 'border-l border-gray-100'} ${
-                  d === heute ? 'bg-yellow-300/70 font-bold text-gray-900' : weekend ? 'bg-gray-100 text-gray-700' : ''
+                className={`shrink-0 ${first ? 'border-l-2 border-gray-300' : 'border-l border-gray-100'} ${
+                  d === heute ? 'bg-yellow-300/70 font-bold text-gray-900' : weekend ? 'bg-gray-100 text-gray-700' : 'text-gray-600'
                 }`}
                 style={{ width: cellWidth }}
               >
-                {first && <div className="font-semibold text-gray-700">{new Date(d + 'T00:00:00').toLocaleDateString('de-CH', { month: 'short' })}</div>}
-                <div>{dow}</div>
-                <div>{dom}</div>
-              </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => onTagClick?.(d)}
+                  title="Tageskarte öffnen"
+                  aria-label={`Tageskarte ${langesDatum(d)}${d === heute ? ' (heute)' : ''}`}
+                  data-tag-kopf={d}
+                  className={`h-full w-full text-center text-[11px] hover:bg-brand-50 ${handy ? 'pt-0.5 leading-[1.1]' : 'pt-1 leading-tight'}`}
+                >
+                  {first && <div className="font-semibold text-gray-700">{new Date(d + 'T00:00:00').toLocaleDateString('de-CH', { month: 'short' })}</div>}
+                  <div>{dow}</div>
+                  <div>{dom}</div>
+                </button>
+              </div>
             ))}
             {luecke(rechts)}
             {summenZelle(summeTitel, true)}
@@ -643,7 +664,7 @@ export default function JournalGrid({
           <div key={g.key} role="rowgroup" aria-label={g.titel || undefined}>
             {g.titel && (
               <div className="flex border-b bg-gray-100" data-gruppe={g.key} role="row">
-                <div role="rowheader" className="sticky left-0 z-10 bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-700" style={{ width: labelWidth }}>
+                <div role="rowheader" className="sticky left-0 z-10 whitespace-nowrap bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-700" style={{ minWidth: labelWidth }}>
                   {g.titel} · {g.parcels.length}
                 </div>
               </div>

@@ -5,6 +5,7 @@ import type { Store } from '../db/store'
 import { addDaysIso } from './format'
 import { deleteFertilizationEntry } from './fertilization'
 import type { FertilizationEntry, FertilizationShare, UsageEntry } from '../types'
+import { lokal } from './speicher'
 
 // ---------- Zeitraum ----------
 
@@ -15,7 +16,7 @@ const SPANNE_KEY = 'journal_raster_spanne'
 /** Gewählter Zeitraum dieses Geräts; ohne Wahl am Handy die Woche (E8), am Desktop der Monat. */
 export function spanneLesen(breit: boolean): Spanne {
   try {
-    const v = localStorage.getItem(SPANNE_KEY)
+    const v = lokal.getItem(SPANNE_KEY)
     if (v === 'woche' || v === 'monat' || v === 'saison') return v
   } catch {
     // ohne Speicher die Vorgabe
@@ -24,7 +25,7 @@ export function spanneLesen(breit: boolean): Spanne {
 }
 export function spanneMerken(s: Spanne): void {
   try {
-    localStorage.setItem(SPANNE_KEY, s)
+    lokal.setItem(SPANNE_KEY, s)
   } catch {
     // nur für diese Sitzung
   }
@@ -35,6 +36,11 @@ export function zellbreite(spanne: Spanne, flaeche: number): number {
   if (spanne === 'woche') return Math.max(34, Math.floor(flaeche / 7))
   if (spanne === 'monat') return Math.max(22, Math.floor(flaeche / 31))
   return 14
+}
+
+/** Breite der Namensspalte am Handy (unter 640 px): die Tage haben Vorrang (Woche: mindestens 40 px je Tag), der Rest gehört den Namen (72 bis 88 px). */
+export function labelBreiteHandy(vw: number): number {
+  return Math.max(72, Math.min(88, vw - 26 - 7 * 40))
 }
 
 /** Erster Tag des Monats davor bzw. danach (Blättern im Monat). */

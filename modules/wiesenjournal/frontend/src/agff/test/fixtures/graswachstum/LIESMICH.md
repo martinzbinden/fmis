@@ -11,3 +11,9 @@ Quelle: MeteoSchweiz Open Data (RhiresD/RprelimD, 1-km-Gitter), aufbereitet von 
   - `4_2`, Index 216: Zelle der Rütti, Zollikofen (`public/demo/ruetti-zollikofen-2025.geojson`).
 
 Werte in Zehntel-mm je Tag. Die Tests fragen graswachstum.ch nie live ab.
+
+# Fixture Temperatur (erfunden)
+
+`temperatur_2026/`: gleiches Gitter und gleiche Kacheln wie `niederschlag_2026`, Werte **erfunden** (glatte Jahreskurve um
+9 °C in Zehntel-Grad, für Zelle 220 in `3_2` und 216 in `4_2`). Die Ebene `temperatur_<Jahr>` gibt es auf graswachstum.ch seit
+dem 22.11.2026 (Datenvertrag r-grassgrowth); echte Ausschnitte können diese Fixture später ersetzen.

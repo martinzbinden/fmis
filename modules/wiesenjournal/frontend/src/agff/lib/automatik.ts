@@ -9,7 +9,7 @@
 import type { Store } from '../db/store'
 import { addDaysIso, ANIMAL_CATEGORY_LABEL } from './format'
 import { aufenthaltAm, herdenListe, herdenStand, herdenZuruecksetzen, nutzungen, stallAuslauf, umziehen, type Ziel } from './herden'
-import { laufhofSetzen } from './laufhof'
+import { aussenWert, laufhofSetzen } from './laufhof'
 import { KUERZEL, rueckgaengig, schnellErfassen, type Tiere } from './schnell'
 import { laufhofGestern, wieGestern } from './tageskarte'
 import type { AnimalCategory, DailyFarmLog, Herde, HerdenAufenthalt, LaufhofWert, Parcel } from '../types'
@@ -41,7 +41,7 @@ export interface LaufhofZeile {
   vorschlag: LaufhofWert
   /** was die Automatik heute zeigt bzw. zeigen wird */
   anzeige: 'X' | 'L' | '0' | ''
-  quelle: 'gesetzt' | 'gestern' | 'weide' | 'stall' | 'frage'
+  quelle: 'gesetzt' | 'gestern' | 'weide' | 'stall' | 'frage' | 'aussen'
 }
 
 export interface Automatik {
@@ -89,6 +89,9 @@ export function automatikVorschlag(s: Store, datum: string, parcels: Parcel[], k
   const stall = stallAuslauf(s, datum, datum).get(datum) ?? new Map<AnimalCategory, 'L' | '0'>()
   for (const z of herden) if (!z.heute && z.gestern?.ort === 'stall' && z.gestern.auslauf) stall.set(z.herde.kategorie, z.gestern.auslauf)
   const laufhof: LaufhofZeile[] = kategorien.map((k) => {
+    // Wert von aussen (Erweiterungspunkt): massgeblich, nicht änderbar
+    const aussen = aussenWert(s, datum, k)
+    if (aussen) return { kategorie: k, heute: aussen.wert, vorschlag: aussen.wert, anzeige: aussen.wert, quelle: 'aussen' }
     const gesetzt = (log?.[`laufhof_${k}` as keyof DailyFarmLog] ?? null) as LaufhofWert
     if (gesetzt) return { kategorie: k, heute: gesetzt, vorschlag: gesetzt, anzeige: gesetzt, quelle: 'gesetzt' }
     const g = gestrig.get(k)
@@ -146,7 +149,7 @@ export function automatikSpeichern(s: Store, a: Automatik, w: AutomatikWahl): { 
     if (neu.length) teile.push(`${neu.length} ${neu.length === 1 ? 'Weide' : 'Weiden'}`)
     let lh = 0
     for (const [k, v] of Object.entries(w.laufhof) as [AnimalCategory, LaufhofWert][]) {
-      if ((laufhofVorher.get(k) ?? null) === v) continue
+      if ((laufhofVorher.get(k) ?? null) === v || aussenWert(s, a.datum, k)) continue
       laufhofSetzen(s, a.datum, k, v)
       lh++
       teile.push(`Laufhof ${ANIMAL_CATEGORY_LABEL[k]} ${v ?? 'auto'}`)

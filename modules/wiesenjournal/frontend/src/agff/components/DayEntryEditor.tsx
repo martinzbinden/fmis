@@ -30,7 +30,13 @@ import Modal from './Modal'
 import { ParzellenListe } from './Finder'
 // Karte (Leaflet) erst laden, wenn eine Teilfläche gezeichnet wird
 const ExtentPicker = lazy(() => import('./ExtentPicker'))
-import type { AnimalCategory, ExtentType, FertilizationEntry, FertilizerType, Parcel, UsageEntry, UsageType, YieldUnit } from '../types'
+import ErnteAngabenEditor from './ErnteAngaben'
+import type { AnimalCategory, ErnteAngaben, ExtentType, FertilizationEntry, FertilizerType, Messart, Parcel, UsageEntry, UsageType, YieldUnit } from '../types'
+import { MESSART_LABEL, MESSARTEN } from '../lib/format'
+import { tiereFuerNeueWeide, WEIDE_NEU_TAGE } from '../lib/schnell'
+import { WEIDE_NEU_TAGE_KEY } from './KuerzelLeiste'
+import { getSetting } from '../db/write'
+import { herbometerLesen } from '../lib/weideZuwachs'
 
 const USAGE_TYPE_ORDER: UsageType[] = [
   'weide', 'eingrasen', 'silage', 'duerrfutter_bel', 'duerrfutter_unbel', 'weide_putzen', 'aufwuchshoehe', 'uebersaat',
@@ -51,6 +57,12 @@ interface UsageRow {
   yield_amount: string
   yield_unit: YieldUnit | ''
   notes: string
+  messart: Messart | ''
+  hoehe_bezug: 'vor' | 'nach' | ''
+  /** Herbometer: Klicks, wie abgelesen (seit 0.39) */
+  klicks: string
+  /** Schnitt: Gewicht, TS, Futterwert (seit 0.40) */
+  ernte: ErnteAngaben | null
 }
 
 const s = (v: unknown) => (v == null ? '' : String(num(v) ?? v))
@@ -68,12 +80,16 @@ function usageRowFromEntry(e: UsageEntry): UsageRow {
     yield_amount: s(e.yield_amount),
     yield_unit: e.yield_unit ?? '',
     notes: e.notes ?? '',
+    messart: e.messart ?? '',
+    hoehe_bezug: e.hoehe_bezug ?? '',
+    klicks: s(e.klicks),
+    ernte: e.ernte ?? null,
   }
 }
 
 const EMPTY_USAGE: UsageRow = {
   id: null, usage_type: 'weide', animal_category: 'kuehe', day_only: false, animal_count: '', animal_group: '',
-  label: '', value_num: '', yield_amount: '', yield_unit: '', notes: '',
+  label: '', value_num: '', yield_amount: '', yield_unit: '', notes: '', messart: '', hoehe_bezug: '', klicks: '', ernte: null,
 }
 
 interface FertRow {
@@ -148,6 +164,15 @@ export default function DayEntryEditor({
   const [savedFertIds, setSavedFertIds] = useState<FertilizationEntry[]>([])
   // Weide aus Herden (abgeleitet, hier nicht änderbar – über Herden oder «nicht hier» im Raster)
   const herdenWeide = useMemo(() => weideAusHerden(db(), date, date).filter((u) => u.parcel_id === parcel.id), [date, parcel.id])
+
+  /** «+ Eintrag»: eine Weide mit den Tieren der letzten Weide dieser Parzelle (höchstens N Tage her), sonst leer */
+  function neuerEintrag() {
+    const tiere = tiereFuerNeueWeide(db(), parcel.id, date, getSetting<number>(WEIDE_NEU_TAGE_KEY, WEIDE_NEU_TAGE))
+    setUsageRows((r) => [
+      ...r,
+      tiere ? { ...EMPTY_USAGE, animal_category: tiere.animal_category, animal_group: tiere.animal_group ?? '', animal_count: tiere.animal_count != null ? String(tiere.animal_count) : '' } : { ...EMPTY_USAGE },
+    ])
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -301,6 +326,10 @@ export default function DayEntryEditor({
             yield_amount: numOrNull(row.yield_amount),
             yield_unit: row.yield_unit || null,
             notes: row.notes.trim() || null,
+            messart: row.usage_type === 'aufwuchshoehe' ? row.messart || null : null,
+            hoehe_bezug: row.usage_type === 'aufwuchshoehe' ? row.hoehe_bezug || null : null,
+            klicks: row.usage_type === 'aufwuchshoehe' && row.messart === 'herbometer' ? numOrNull(row.klicks) : null,
+            ernte: HARVEST_TYPES.includes(row.usage_type) ? row.ernte : null,
           },
           { store: pg },
         )
@@ -347,7 +376,7 @@ export default function DayEntryEditor({
           <section>
             <div className="mb-2 flex items-center justify-between">
               <h3 className="font-bold text-gray-700">Nutzung</h3>
-              <button type="button" className="btn min-h-10 px-3 text-xs font-medium text-brand-700" onClick={() => setUsageRows((r) => [...r, { ...EMPTY_USAGE }])}>
+              <button type="button" className="btn px-4 text-sm font-medium text-brand-700" onClick={neuerEintrag} data-testid="neuer-eintrag">
                 + Eintrag
               </button>
             </div>
@@ -361,7 +390,7 @@ export default function DayEntryEditor({
                     {u.day_only ? ' (Tagweide)' : ''}
                   </div>
                 ))}
-                <div className="mt-1 text-emerald-800">Ändern auf der Tageskarte (Umziehen) oder im Raster: Zelle antippen → «nicht hier».</div>
+                <div className="mt-1 text-emerald-800">Ändern auf der Tageskarte (Umziehen) oder in der Übersicht: Zelle antippen → «nicht hier».</div>
               </div>
             )}
             <div className="space-y-3">
@@ -379,7 +408,7 @@ export default function DayEntryEditor({
                     <button
                       type="button"
                       aria-label="Entfernen"
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded text-lg text-red-700 hover:bg-red-50"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded text-lg text-red-700 hover:bg-red-50"
                       onClick={() => {
                         if (row.id) setRemovedUsage((ids) => [...ids, row.id!])
                         setUsageRows((rs) => rs.filter((_, k) => k !== i))
@@ -403,7 +432,7 @@ export default function DayEntryEditor({
                         ))}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <label className="flex items-center gap-1 text-xs text-gray-700">
+                        <label className="flex min-h-11 items-center gap-2 pr-2 text-sm text-gray-700" data-testid="nur-tagweide">
                           <input type="checkbox" checked={row.day_only} onChange={(e) => updUsage(i, { day_only: e.target.checked })} />
                           nur Tagweide
                         </label>
@@ -433,6 +462,19 @@ export default function DayEntryEditor({
                       </Feld>
                     </div>
                   )}
+                  {HARVEST_TYPES.includes(row.usage_type) && (
+                    <details className="rounded border border-gray-200 p-1" open={!!row.ernte}>
+                      <summary className="flex min-h-11 cursor-pointer items-center text-sm text-brand-800 sm:min-h-6 sm:text-xs">Gewicht, TS, Futterwert …</summary>
+                      <ErnteAngabenEditor
+                        wert={row.ernte}
+                        menge={numOrNull(row.yield_amount)}
+                        einheit={row.yield_unit || null}
+                        parzelleA={parcel.area_a}
+                        onChange={(ernte) => updUsage(i, { ernte })}
+                        schnitt={{ parcel_id: parcel.id, parzelle: parcel.name, datum: date, usage_type: row.usage_type, id: row.id }}
+                      />
+                    </details>
+                  )}
                   {SEED_TYPES.includes(row.usage_type) && (
                     <div className="flex gap-1">
                       <Feld label="Mischung / Kultur" className="min-w-0 flex-1">
@@ -444,9 +486,44 @@ export default function DayEntryEditor({
                     </div>
                   )}
                   {row.usage_type === 'aufwuchshoehe' && (
-                    <Feld label="Aufwuchshöhe cm (Deckelmethode)">
-                      <input className="inp w-full" inputMode="decimal" placeholder="Höhe cm (Deckelmethode)" value={row.value_num} onChange={(e) => updUsage(i, { value_num: e.target.value })} />
-                    </Feld>
+                    <div className="flex flex-wrap gap-1">
+                      <Feld label="Aufwuchshöhe cm" className="w-28">
+                        <input className="inp w-full" inputMode="decimal" placeholder="Höhe cm" value={row.value_num} onChange={(e) => updUsage(i, { value_num: e.target.value, klicks: '' })} />
+                      </Feld>
+                      {row.messart === 'herbometer' && (
+                        <Feld label="Klicks (Herbometer)" className="w-32">
+                          <input
+                            className="inp w-full"
+                            inputMode="decimal"
+                            placeholder="Klicks"
+                            value={row.klicks}
+                            onChange={(e) => {
+                              // Höhe in cm aus den Klicks (Einstellung «Herbometer», Vorgabe 1 Klick = 0,5 cm, zu prüfen)
+                              const k = numOrNull(e.target.value)
+                              const cm = k != null && k > 0 ? String(Math.round(k * herbometerLesen(db()).klick_cm * 100) / 100) : row.value_num
+                              updUsage(i, { klicks: e.target.value, value_num: cm })
+                            }}
+                          />
+                        </Feld>
+                      )}
+                      <Feld label="Messart" className="min-w-0 flex-1">
+                        <select className="inp w-full" value={row.messart} onChange={(e) => updUsage(i, { messart: e.target.value as Messart | '' })}>
+                          <option value="">–</option>
+                          {MESSARTEN.map((m) => (
+                            <option key={m} value={m}>
+                              {MESSART_LABEL[m]}
+                            </option>
+                          ))}
+                        </select>
+                      </Feld>
+                      <Feld label="Zeitpunkt" className="min-w-0 flex-1">
+                        <select className="inp w-full" value={row.hoehe_bezug} onChange={(e) => updUsage(i, { hoehe_bezug: e.target.value as 'vor' | 'nach' | '' })}>
+                          <option value="">–</option>
+                          <option value="vor">vor dem Beweiden</option>
+                          <option value="nach">nach dem Beweiden</option>
+                        </select>
+                      </Feld>
+                    </div>
                   )}
                   {(row.usage_type === 'sonstig' || row.usage_type.startsWith('blacken') || row.usage_type === 'weide_putzen') && (
                     <Feld label={row.usage_type === 'sonstig' ? 'Was?' : 'Mittel'}>
@@ -472,7 +549,7 @@ export default function DayEntryEditor({
               <h3 className="font-bold text-gray-700">Düngung</h3>
               <button
                 type="button"
-                className="btn min-h-10 px-3 text-xs font-medium text-brand-700"
+                className="btn px-4 text-sm font-medium text-brand-700"
                 onClick={() =>
                   setFertRows((rs) => [
                     ...rs,
@@ -506,7 +583,7 @@ export default function DayEntryEditor({
                       <button
                         type="button"
                         aria-label="Entfernen"
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded text-lg text-red-700 hover:bg-red-50"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded text-lg text-red-700 hover:bg-red-50"
                         onClick={() => {
                           if (row.id) setRemovedFert((ids) => [...ids, row.id!])
                           setFertRows((rs) => rs.filter((_, k) => k !== i))

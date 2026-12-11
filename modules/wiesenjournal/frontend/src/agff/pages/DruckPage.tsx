@@ -1,6 +1,7 @@
 // Druck «Wiesenjournal» im Format der AGFF (Etappe 5, E6; Muster aus der AGFF-Anleitung): A4 quer, drei Monate je Seite,
 // je Parzelle oben Nutzung und unten Düngung, hinten die Stickstoffdüngung je Gabe, unten Laufhof, Wetter, Niederschlag,
 // Mond. Keine PDF-Bibliothek: @page und @media print (index.css); «Als PDF sichern» kann jeder Browser.
+import { musterHinweis } from '../components/MusterBand'
 import { Fragment, useMemo, useState } from 'react'
 import { Link } from '../fmis/router'
 import { useQuery } from '../hooks/useQuery'
@@ -10,6 +11,7 @@ import { regenAm, regenStand } from '../lib/regen'
 import { druckSeite, MAX_GABEN, ZEITRAEUME, type DruckSeite, type ZeitraumKey } from '../lib/druck'
 import { ANIMAL_CATEGORY_LABEL, ANIMAL_CATEGORY_LETTER, fmtDate, fmtNum, todayIso, UNIT_LABEL } from '../lib/format'
 import { loadFertilizerTypes } from '../lib/fertilization'
+import { HINWEIS_BEZUG, HINWEIS_LEBENDGEWICHT, hatLebendgewicht, VERKAUF_LABEL_MEHRZAHL, verkaufKennzahlen, verkaufZeilen } from '../lib/tierverkauf'
 
 const MONAT = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
 
@@ -23,6 +25,8 @@ export default function DruckPage() {
   const [year] = useYear()
   const [wahl, setWahl] = useState<ZeitraumKey[]>(() => [aktuellerZeitraum()])
   const [leer, setLeer] = useState(3)
+  // Verkaufsseite: vorgewählt, sobald im Jahr Verkäufe erfasst sind; abwählen merkt sich nur das Gegenteil
+  const [verkaufAb, setVerkaufAb] = useState(false)
   const regen = useRegen(year)
   const { data } = useQuery(
     (s) => {
@@ -31,7 +35,7 @@ export default function DruckPage() {
       // Düngerarten, die auf den Seiten vorkommen (Legende unten wie im Original)
       const codes = new Set(seiten.flatMap((x) => x.seite.zeilen.flatMap((z) => [...z.duengung.values()].flatMap((t) => t.split(' + ').map((u) => u.split(' ').pop()!)))))
       const typen = loadFertilizerTypes(s, false).filter((t) => codes.has(t.code))
-      return { seiten, betrieb, typen, regenBis: regenStand(regen[year]) }
+      return { seiten, betrieb, typen, regenBis: regenStand(regen[year]), muster: musterHinweis(s), verkauf: { k: verkaufKennzahlen(s, year), zeilen: verkaufZeilen(s, year) } }
     },
     [year, wahl, regen],
   )
@@ -40,12 +44,15 @@ export default function DruckPage() {
     return [...k].map((c) => `${ANIMAL_CATEGORY_LETTER[c]} = ${ANIMAL_CATEGORY_LABEL[c]}`).join(', ')
   }, [data])
 
+  const hatVerkauf = data.verkauf.zeilen.length > 0
+  const verkaufDrucken = hatVerkauf && !verkaufAb
+
   return (
     <div className="space-y-3 p-3 print:p-0" data-testid="druck">
       <div className="space-y-2 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-bold text-gray-800">Wiesenjournal drucken</h1>
-          <Link to="/jahr" className="ml-auto text-sm text-brand-700 underline">
+          <Link to="/jahr" className="ml-auto inline-flex min-h-6 items-center text-sm text-brand-700 underline">
             ← zum Jahr
           </Link>
         </div>
@@ -55,7 +62,7 @@ export default function DruckPage() {
         </p>
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Seiten">
           {ZEITRAEUME.map((z) => (
-            <label key={z.key} className="flex min-h-10 items-center gap-1.5 rounded-lg border border-gray-400 bg-white px-2 text-sm">
+            <label key={z.key} className="flex min-h-11 items-center gap-1.5 rounded-lg border border-gray-400 bg-white px-2 text-sm">
               <input
                 type="checkbox"
                 className="h-4 w-4"
@@ -65,9 +72,15 @@ export default function DruckPage() {
               {z.text}
             </label>
           ))}
+          {hatVerkauf && (
+            <label className="flex min-h-11 items-center gap-1.5 rounded-lg border border-gray-400 bg-white px-2 text-sm">
+              <input type="checkbox" className="h-4 w-4" checked={verkaufDrucken} onChange={(e) => setVerkaufAb(!e.target.checked)} />
+              Tierverkäufe
+            </label>
+          )}
           <label className="flex items-center gap-1 text-sm text-gray-700">
             leere Zeilen
-            <select className="inp min-h-10 py-1 text-sm" value={leer} onChange={(e) => setLeer(Number(e.target.value))}>
+            <select className="inp py-1 text-sm" value={leer} onChange={(e) => setLeer(Number(e.target.value))}>
               {[0, 3, 6, 10].map((n) => (
                 <option key={n} value={n}>
                   {n}
@@ -75,17 +88,115 @@ export default function DruckPage() {
               ))}
             </select>
           </label>
-          <button type="button" className="btn-primary ml-auto" onClick={() => window.print()} disabled={!data.seiten.length} data-testid="drucken">
+          <button type="button" className="btn-primary ml-auto" onClick={() => window.print()} disabled={!data.seiten.length && !verkaufDrucken} data-testid="drucken">
             🖨 Drucken
           </button>
         </div>
       </div>
-      <div className="overflow-x-auto print:overflow-visible">
+      <div className="overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label="Druckvorschau (seitlich rollbar)">
         {data.seiten.map(({ key, seite }) => (
-          <Seite key={key} seite={seite} jahr={year} betrieb={data.betrieb} leer={leer} typen={data.typen} tierLegende={tierLegende} regenBis={data.regenBis} />
+          <Seite key={key} seite={seite} jahr={year} betrieb={data.betrieb} muster={data.muster} leer={leer} typen={data.typen} tierLegende={tierLegende} regenBis={data.regenBis} />
         ))}
+        {verkaufDrucken && <VerkaufSeite jahr={year} betrieb={data.betrieb} muster={data.muster} k={data.verkauf.k} zeilen={data.verkauf.zeilen} />}
       </div>
     </div>
+  )
+}
+
+/** Betrieb und Band «Musterdaten …» im Kopf jeder Druckseite */
+function Betriebsband({ betrieb, muster }: { betrieb: string; muster: string | null }) {
+  return (
+    <>
+      {betrieb && <div className="dr-betrieb">{betrieb}</div>}
+      {muster && (
+        <div className="dr-muster" data-testid="druck-muster">
+          {muster}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Druckseite «Tierverkäufe <Jahr>» (seit 0.50): ohne Erlös, der Ausdruck geht auch an Dritte */
+function VerkaufSeite({ jahr, betrieb, muster, k, zeilen }: { jahr: number; betrieb: string; muster: string | null; k: ReturnType<typeof verkaufKennzahlen>; zeilen: ReturnType<typeof verkaufZeilen> }) {
+  return (
+    <section className="druck-seite" aria-label={`Tierverkäufe ${jahr}`} data-testid="druck-verkauf">
+      <header className="dr-kopf">
+        <div>
+          <div className="dr-titel">Tierverkäufe {jahr}</div>
+          <div>– verkauftes Fleisch des Jahres</div>
+          <Betriebsband betrieb={betrieb} muster={muster} />
+        </div>
+      </header>
+      <table className="dr-tabelle dr-vk">
+        <thead>
+          <tr>
+            <th>Datum</th>
+            <th>Herde</th>
+            <th>Kategorie</th>
+            <th className="dr-zahl">Anzahl</th>
+            <th className="dr-zahl">Gewicht je Tier kg</th>
+            <th className="dr-zahl">Ausbeute %</th>
+            <th className="dr-zahl">kg SG</th>
+            <th>Notiz</th>
+          </tr>
+        </thead>
+        <tbody>
+          {zeilen.map((z) => (
+            <tr key={z.verkauf.id}>
+              <td>{fmtDate(z.datum)}</td>
+              <td>{z.herde}</td>
+              <td>{z.kategorie_text}</td>
+              <td className="dr-zahl">{z.anzahl ?? ''}</td>
+              <td className="dr-zahl">{z.gewicht_kg != null ? `${fmtNum(z.gewicht_kg, 0)} ${z.gewicht_art === 'lg' ? 'LG' : 'SG'}` : ''}</td>
+              <td className="dr-zahl">{z.ausbeute_pct != null ? fmtNum(z.ausbeute_pct, 1) : ''}</td>
+              <td className="dr-zahl">{fmtNum(z.kg_sg, 0)}</td>
+              <td>{z.notes}</td>
+            </tr>
+          ))}
+          <tr className="dr-vk-summe">
+            <td colSpan={3}>Zusammen</td>
+            <td className="dr-zahl">{k.tiere}</td>
+            <td />
+            <td />
+            <td className="dr-zahl">{fmtNum(k.kg_sg, 0)}</td>
+            <td />
+          </tr>
+        </tbody>
+      </table>
+      <table className="dr-tabelle dr-vk dr-vk-klein">
+        <thead>
+          <tr>
+            <th>Summen</th>
+            <th className="dr-zahl">Tiere</th>
+            <th className="dr-zahl">kg SG</th>
+          </tr>
+        </thead>
+        <tbody>
+          {k.je_kategorie.map((x) => (
+            <tr key={x.kategorie}>
+              <td>{VERKAUF_LABEL_MEHRZAHL[x.kategorie]}</td>
+              <td className="dr-zahl">{x.anzahl}</td>
+              <td className="dr-zahl">{fmtNum(x.kg_sg, 0)}</td>
+            </tr>
+          ))}
+          <tr>
+            <td>kg SG je ha Futterfläche{k.flaeche_ha != null ? ` (${fmtNum(k.flaeche_ha, 1)} ha)` : ''}</td>
+            <td />
+            <td className="dr-zahl">{k.kg_sg_ha != null ? fmtNum(k.kg_sg_ha, 0) : '–'}</td>
+          </tr>
+          <tr>
+            <td>kg SG je Muttertier{k.muttertiere != null ? ` (${fmtNum(k.muttertiere, 0)} Tiere)` : ''}</td>
+            <td />
+            <td className="dr-zahl">{k.kg_sg_muttertier != null ? fmtNum(k.kg_sg_muttertier, 0) : '–'}</td>
+          </tr>
+        </tbody>
+      </table>
+      <footer className="dr-fuss dr-vk-fuss">
+        AGFF Wiesenjournal · gedruckt {new Date().toLocaleDateString('de-CH')} · SG = Schlachtgewicht, LG = Lebendgewicht. {HINWEIS_BEZUG}
+        {hatLebendgewicht(zeilen) ? ` ${HINWEIS_LEBENDGEWICHT}` : ''}
+      </footer>
+    </section>
   )
 }
 
@@ -95,6 +206,7 @@ function Seite({
   seite,
   jahr,
   betrieb,
+  muster,
   leer,
   typen,
   tierLegende,
@@ -103,6 +215,8 @@ function Seite({
   seite: DruckSeite
   jahr: number
   betrieb: string
+  /** Hinweis «Musterdaten (erfunden)», wenn ein Musterbetrieb geladen ist */
+  muster: string | null
   leer: number
   typen: Typ[]
   tierLegende: string
@@ -134,7 +248,7 @@ function Seite({
           <div className="dr-titel">Wiesenjournal {jahr}</div>
           <div>– Nutzung, Düngung und Pflege der Wiesen</div>
           <div>– Weide und Auslauf der Tiere</div>
-          {betrieb && <div className="dr-betrieb">{betrieb}</div>}
+          <Betriebsband betrieb={betrieb} muster={muster} />
         </div>
         <div className="dr-legende">
           <b>Nutzung</b> (obere Zeile): / Eingrasen · {tierLegende || 'X = Kühe'}: Weide · S Silage · DB Dürrfutter belüftet · DU Dürrfutter unbelüftet · P Weide putzen · B Blacken · Ü
@@ -180,8 +294,9 @@ function Seite({
             {seite.tage.map((d) => {
               const t = Number(d.slice(8, 10))
               return (
+                // jeder Tag hat einen Kopf; gedruckt steht nur jede fünfte Zahl, die anderen nur für Screenreader
                 <th key={d} className={`${tagKlasse(d)} dr-tagnr`}>
-                  {t % 5 === 0 ? t : ''}
+                  {t % 5 === 0 ? t : <span className="sr-only">{t}</span>}
                 </th>
               )
             })}

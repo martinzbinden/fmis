@@ -1,6 +1,7 @@
 // FMIS-Fassung (HERKUNFT.json «lokal»): öffnet den AGFF-Store einmal pro Seite, mit pglite als Speicher
-// (agff/fmis/persist.ts) statt IndexedDB. Ohne Cloud, Kacheln und Tab-Abgleich: das FMIS hat dafür Sync und
-// sein Ereignis «Daten geändert», das auch andere Tabs nach dem Sync erreicht.
+// (agff/fmis/persist.ts) statt IndexedDB. Ohne Cloud, Kacheln, Demo-Ansicht, Dateiablage und Tab-Abgleich: das FMIS hat
+// dafür Sync und sein Ereignis «Daten geändert», das auch andere Tabs nach dem Sync erreicht. Die Brücke setzt beim Binden
+// den Erweiterungspunkt «Auslauf von aussen» (Laufhof aus den Tiergruppen, agff/fmis/auslaufAussen.ts).
 import { Store, type Persist } from './store'
 
 let storePromise: Promise<Store> | null = null
@@ -18,7 +19,7 @@ export function getDb(): Promise<Store> {
     storePromise = (persistWahl ? Promise.resolve(null) : import('../fmis/persist')).then(async (bruecke) => {
       const s = await Store.open(persistWahl ?? bruecke!.pglitePersist())
       current = s
-      bruecke?.binden(s)
+      await bruecke?.binden(s)
       return s
     })
     storePromise.catch(() => {

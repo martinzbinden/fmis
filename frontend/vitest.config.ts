@@ -18,6 +18,8 @@ export default defineConfig({
       '@fmis/bau': fileURLToPath(new URL('../modules/bau/frontend/src', import.meta.url)),
     },
   },
+  // wie vite.config.ts (AGFF-Spiegel)
+  define: { __OFFLINE__: 'true' },
   test: {
     root: fileURLToPath(new URL('..', import.meta.url)),
     include: ['core/frontend/src/**/*.test.ts', 'modules/*/frontend/src/**/*.test.ts'],

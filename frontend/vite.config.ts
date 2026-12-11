@@ -28,6 +28,9 @@ export default defineConfig({
       '@fmis/bau': fileURLToPath(new URL('../modules/bau/frontend/src', import.meta.url)),
     },
   },
+  // AGFF-Spiegel (modules/wiesenjournal/frontend/src/agff/): wie im Offline-Paket der AGFF-App keine Knöpfe zu den
+  // Nachbar-Apps (Pratum, Futterwert, DryWatch); die liegen nicht unter der Adresse des FMIS (agff/fmis/globals.d.ts)
+  define: { __OFFLINE__: 'true' },
   plugins: [
     react(),
     // version.json neben der App: die Status-Anzeige vergleicht damit, ob auf dem Server schon eine neuere

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate, Link } from '../fmis/router'
 import type { Store } from '../db/store'
 import { useQuery } from '../hooks/useQuery'
@@ -11,10 +11,11 @@ import DayEntryEditor from '../components/DayEntryEditor'
 import DailyLogEditor from '../components/DailyLogEditor'
 import ParzellenAnlegen from '../components/ParzellenAnlegen'
 import { LaufhofMenue } from '../components/LaufhofAuswahl'
+import RausPruefung from '../components/RausPruefung'
 import KuerzelLeiste, { RueckgaengigToast } from '../components/KuerzelLeiste'
 import { tageVonBis } from '../lib/schnell'
 import { stallAuslauf } from '../lib/herden'
-import { laufhofKategorien as laufhofKategorienFuer, weideKategorien } from '../lib/laufhof'
+import { aussenKategorien, laufhofKategorien as laufhofKategorienFuer, weideKategorien } from '../lib/laufhof'
 import type { AnimalCategory, LaufhofWert } from '../types'
 import { FinderLeiste, useGefunden, useGemeinsamerFinder } from '../components/Finder'
 import type { FertilizationEntry, Parcel, UsageEntry } from '../types'
@@ -24,10 +25,12 @@ import { AnsichtUmschalter, StartFrage } from '../components/Ansicht'
 import { KurznamenHinweis } from '../components/Kurznamen'
 import { gemeinsamerTag, gemeinsamerTagSetzen, montag } from '../lib/ansicht'
 import { useGemeinsamerTag } from '../components/Ansicht'
-import { einfuegen, fuellen, kopieren, leeren, monatSprung, SPANNE_TEXT, spanneLesen, spanneMerken, zellbreite, type Spanne, type Vorlage } from '../lib/raster'
+import { einfuegen, fuellen, kopieren, labelBreiteHandy, leeren, monatSprung, SPANNE_TEXT, spanneLesen, spanneMerken, zellbreite, type Spanne, type Vorlage } from '../lib/raster'
 import { jahresband, vorTagen } from '../lib/jahresband'
 import { db } from '../db/db'
+import { anfrageAbonnieren, anfrageErledigt, anfrageStand } from '../lib/zurParzelle'
 import { gabeText, KUERZEL, letzteGabe, letzteTiere, rueckgaengig, schnellErfassen } from '../lib/schnell'
+import { lokal } from '../lib/speicher'
 
 function seasonDays(year: number): string[] {
   const out: string[] = []
@@ -49,7 +52,7 @@ function loadGrid(st: Store, year: number, from: string, to: string) {
   const { usage, fertilizations } = loadEntriesInRange(st, from, to)
   const logs = st.rows('daily_farm_log').filter((l) => l.entry_date >= from && l.entry_date <= to)
   const ausnahmen = st.rows('auslauf_ausnahmen').filter((a) => a.bis >= from && a.von <= to)
-  return { parcels, usage, fertilizations, logs, ausnahmen, stall: stallAuslauf(st, from, to), stays: new Map(st.rows('herden_aufenthalte').map((a) => [a.id, a])), shares: loadSharesInRange(st, from, to) }
+  return { parcels, usage, fertilizations, logs, ausnahmen, aussenKat: aussenKategorien(st, from, to), stall: stallAuslauf(st, from, to), stays: new Map(st.rows('herden_aufenthalte').map((a) => [a.id, a])), shares: loadSharesInRange(st, from, to) }
 }
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
@@ -64,16 +67,34 @@ export default function JournalGridPage() {
   const [hofOben, setHofOben] = useState(() => {
     try {
       // Vorgabe: am Desktop oben fixiert, am Handy unten (dort sind die Zeilen knapp)
-      const v = localStorage.getItem('journal_raster_hof_oben')
+      const v = lokal.getItem('journal_raster_hof_oben')
       return v == null ? window.innerWidth >= 1024 : v === '1'
     } catch {
       return window.innerWidth >= 1024
     }
   })
   const [legende, setLegende] = useState(false)
+  // Handy: Suche, Sortierung und Filter eingeklappt (mehr Zeilen sichtbar); der Zustand wird pro Gerät gemerkt
+  const [filterOffen, setFilterOffen] = useState(() => {
+    try {
+      return lokal.getItem('journal_raster_filter_offen') === '1'
+    } catch {
+      return false
+    }
+  })
+  const filterUmschalten = () =>
+    setFilterOffen((v) => {
+      try {
+        lokal.setItem('journal_raster_filter_offen', v ? '0' : '1')
+      } catch {
+        // nur für diese Sitzung
+      }
+      return !v
+    })
   const [editor, setEditor] = useState<{ parcel: Parcel; date: string; neueGabe?: 'guelle' | 'mist' } | null>(null)
   const [farmDate, setFarmDate] = useState<string | null>(null)
-  const [schnell, setSchnell] = useState<{ parcel: Parcel; weitere: Parcel[]; tage: string[]; ort: { x: number; y: number } } | null>(null)
+  const [schnell, setSchnell] = useState<{ parcel: Parcel; weitere: Parcel[]; tage: string[]; ort: { x: number; y: number }; nr: number } | null>(null)
+  const schnellNr = useRef(0)
   const [toast, setToast] = useState<{ text: string; rueck: () => void; n: number } | null>(null)
   // Verlauf fürs Rückgängig (Ctrl+Z, Befund U7): die letzten Schritte, nicht nur der letzte
   const verlauf = useRef<{ text: string; rueck: () => void }[]>([])
@@ -94,7 +115,9 @@ export default function JournalGridPage() {
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])
-  const labelWidth = vw < 640 ? Math.round(vw * 0.32) : 200
+  const handy = vw < 640
+  // Handy: Tagesspalten haben Vorrang (mindestens 40 px je Tag in der Woche), die Namensspalte nimmt den Rest (72 bis 88 px)
+  const labelWidth = handy ? labelBreiteHandy(vw) : 200
   const mitSumme = vw >= 1024
   // Breite der Tagesspalten: Raster in der Karte (p-3, Rand); am Desktop höchstens 1600 px
   const flaeche = Math.min(vw, 1600) - 26 - labelWidth - (mitSumme ? SUMME_BREITE : 0)
@@ -106,6 +129,7 @@ export default function JournalGridPage() {
   const [finder, setFinder] = useGemeinsamerFinder()
   const gefunden = useGefunden(data?.parcels ?? [], finder, year)
   const parcels = gefunden.liste
+  const finderAktiv = finder.suche.trim() !== '' || finder.chips.length > 0
   const usageByDay = useMemo(() => {
     const idx: DayIndex<UsageEntry> = {}
     for (const u of data?.usage ?? []) ((idx[u.parcel_id] ??= {})[u.entry_date] ??= []).push(u)
@@ -131,7 +155,7 @@ export default function JournalGridPage() {
   }, [data])
   // Laufhof: auto = X, wenn die Kategorie an diesem Tag auf einer Weide ist
   const weideAm = useMemo(() => weideKategorien(data?.usage ?? []), [data])
-  const laufhofKategorien = useMemo(() => laufhofKategorienFuer(weideAm, data?.logs ?? [], data?.ausnahmen ?? []), [data, weideAm])
+  const laufhofKategorien = useMemo(() => laufhofKategorienFuer(weideAm, data?.logs ?? [], data?.ausnahmen ?? [], data?.aussenKat ?? []), [data, weideAm])
   // Herden, deren abgeleitete Weide in den gewählten Zellen liegt (für «an diesem Tag nicht hier»)
   const herdenIn = (pid: string, tage: string[]) => {
     const m = new Map<string, { aufenthaltId: string; herdeId: string; name: string }>()
@@ -162,6 +186,23 @@ export default function JournalGridPage() {
     gemeinsamerTagSetzen(todayIso())
     scrollToDay(todayIso())
   }
+  /** Tag in der Kürzelleiste gewechselt (‹ Tag, Tag ›, bis): die Zellen markiert lassen und in Sichtweite halten */
+  const tageGewaehlt = useCallback(
+    (tage: string[]) => {
+      setSchnell((s) => (s ? { ...s, tage } : s))
+      const el = scrollRef.current
+      if (!el || !tage.length) return
+      const flaeche = el.clientWidth - labelWidth - (mitSumme ? SUMME_BREITE : 0)
+      for (const d of [tage[tage.length - 1], tage[0]]) {
+        const i = days.indexOf(d)
+        if (i < 0) continue
+        const links = i * cellWidth
+        if (links < el.scrollLeft) el.scrollLeft = links
+        else if (links + cellWidth > el.scrollLeft + flaeche) el.scrollLeft = links + cellWidth - flaeche
+      }
+    },
+    [days, cellWidth, labelWidth, mitSumme],
+  )
   /** ‹ › blättert um eine Woche, einen Monat bzw. 4 Wochen */
   function blaettern(r: 1 | -1) {
     const el = scrollRef.current
@@ -191,6 +232,30 @@ export default function JournalGridPage() {
     else scrollRef.current.scrollLeft = 59 * cellWidth
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, year])
+  // GPS-Knopf / Karte: Parzelle zeigen (Zeile in Sicht, kurz hervorgehoben) und die Kürzelleiste für heute öffnen
+  const anfrage = useSyncExternalStore(anfrageAbonnieren, anfrageStand)
+  useEffect(() => {
+    if (!anfrage || !data) return
+    const p = data.parcels.find((x) => x.id === anfrage.id)
+    if (!p) return anfrageErledigt(anfrage.nr)
+    if (!parcels.some((x) => x.id === p.id)) {
+      // durch Suche, Filter oder «kleine ausblenden» verborgen: mit dem Namen suchen, damit die Zeile erscheint
+      setFinder({ suche: p.name, chips: [] })
+      return
+    }
+    const zeile = document.querySelector<HTMLElement>(`[data-zeile="${CSS.escape(p.id)}"]`)
+    if (!zeile) return
+    const heute = todayIso()
+    const tag = days.includes(heute) ? heute : days.includes(gemeinsamerTag()) ? gemeinsamerTag() : days[0]
+    anfrageErledigt(anfrage.nr)
+    tageGewaehlt([tag])
+    // Zeile ins obere Drittel: unten steht die Kürzelleiste
+    const oben = zeile.getBoundingClientRect().top
+    window.scrollBy({ top: oben - window.innerHeight * 0.3, behavior: 'auto' })
+    zeile.classList.add('zeile-hervor')
+    setTimeout(() => zeile.classList.remove('zeile-hervor'), 2500)
+    setSchnell({ parcel: p, weitere: [], tage: [tag], ort: { x: window.innerWidth / 2, y: window.innerHeight / 2 }, nr: ++schnellNr.current })
+  }, [anfrage, data, parcels, days, tageGewaehlt, setFinder])
   // Beim Blättern den Tag in der Mitte als gemeinsamen Tag merken (Heute und Jahr zeigen dann denselben Tag)
   useEffect(() => {
     const el = scrollRef.current
@@ -276,40 +341,42 @@ export default function JournalGridPage() {
   )
 
   return (
-    <div className="space-y-2 p-3">
+    <div className="space-y-1.5 p-3 pt-2 sm:space-y-2 sm:pt-3">
       {/* kompakter Kopf (Befund R8): eine Zeile Knöpfe, Legende hinter «?», darunter der Finder */}
       <div className="flex flex-wrap items-center gap-1.5">
         {/* am Handy ohne sichtbaren Titel: der Umschalter sagt, wo man ist (Raster weiter oben, Befund U2) */}
         <h1 className="sr-only text-lg font-bold text-gray-800 sm:not-sr-only">Journal {year}</h1>
         <AnsichtUmschalter aktiv="raster" />
         {data.parcels.length > 0 && (
-          <div className="ml-auto flex flex-wrap items-center gap-1.5 text-xs">
-            <div className="inline-flex rounded-lg border border-gray-400 bg-white p-0.5" role="group" aria-label="Zeitraum">
+          <div className="flex w-full flex-wrap items-center justify-between gap-1.5 text-xs sm:ml-auto sm:w-auto sm:justify-start">
+            <div className="inline-flex rounded-lg border border-gray-400 bg-white sm:p-0.5" role="group" aria-label="Zeitraum">
               {(['woche', 'monat', 'saison'] as Spanne[]).map((sp) => (
                 <button
                   key={sp}
                   type="button"
                   aria-pressed={spanne === sp}
                   data-spanne={sp}
-                  className={`min-h-9 rounded-md px-1.5 text-xs sm:min-h-7 sm:px-2 ${spanne === sp ? 'bg-brand-700 font-semibold text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+                  className={`min-h-11 min-w-11 rounded-[7px] px-2 text-sm sm:min-h-7 sm:rounded-md sm:px-2 sm:text-xs ${spanne === sp ? 'bg-brand-700 font-semibold text-white' : 'text-gray-700 hover:bg-gray-100'}`}
                   onClick={() => spanneWaehlen(sp)}
                 >
                   {SPANNE_TEXT[sp]}
                 </button>
               ))}
             </div>
-            <button type="button" className="btn px-2.5 text-sm" onClick={() => blaettern(-1)} aria-label={`${SPANNE_TEXT[spanne]} zurück`}>
-              ‹
-            </button>
-            <button type="button" className="btn px-2.5 text-sm" onClick={() => blaettern(1)} aria-label={`${SPANNE_TEXT[spanne]} vor`}>
-              ›
-            </button>
-            <button type="button" className="btn px-2 text-xs" onClick={scrollToToday} aria-label="Heute">
-              <span aria-hidden>📍</span>
-              <span className="hidden sm:inline">Heute</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button type="button" className="btn min-w-11 px-2.5 text-base sm:text-sm" onClick={() => blaettern(-1)} aria-label={`${SPANNE_TEXT[spanne]} zurück`}>
+                ‹
+              </button>
+              <button type="button" className="btn min-w-11 px-2.5 text-base sm:text-sm" onClick={() => blaettern(1)} aria-label={`${SPANNE_TEXT[spanne]} vor`}>
+                ›
+              </button>
+              <button type="button" className="btn min-w-11 px-2 text-sm sm:text-xs" onClick={scrollToToday} aria-label="Heute">
+                <span aria-hidden>📍</span>
+                <span className="hidden sm:inline">Heute</span>
+              </button>
+            </div>
             <select
-              className="inp hidden min-h-10 py-1 text-xs sm:block sm:min-h-8"
+              className="inp hidden py-1 text-xs sm:block sm:min-h-8"
               aria-label="Gehe zu Monat"
               value={Number(sichtbarAb.slice(5, 7)) - 1}
               onChange={(e) => {
@@ -324,12 +391,39 @@ export default function JournalGridPage() {
                 </option>
               ))}
             </select>
-            <button type="button" className="btn px-3 text-sm" aria-expanded={legende} aria-controls="raster-legende" aria-label="Kürzel und Farben erklären" onClick={() => setLegende((v) => !v)}>
+            <button type="button" className="btn hidden min-w-11 px-3 text-sm sm:inline-flex" aria-expanded={legende} aria-controls="raster-legende" aria-label="Kürzel und Farben erklären" onClick={() => setLegende((v) => !v)}>
               ?
             </button>
             <Link to="/liste" className="btn hidden px-2 text-xs sm:inline-flex">
               📋 Liste
             </Link>
+          </div>
+        )}
+        {/* Handy: eine Zeile «Suchen und filtern» (klappt Suche, Sortierung und Filter auf) und «?» */}
+        {data.parcels.length > 0 && (
+          <div className="flex w-full items-center gap-1.5 sm:hidden">
+            <button
+              type="button"
+              className={`btn min-w-0 flex-1 justify-start px-3 text-sm ${finderAktiv ? 'border-amber-600 bg-amber-50 text-amber-950' : ''}`}
+              aria-expanded={filterOffen}
+              aria-controls="raster-finder"
+              data-testid="filter-umschalter"
+              onClick={filterUmschalten}
+            >
+              <span aria-hidden>🔍</span>
+              <span className="truncate">Suchen und filtern</span>
+              {finderAktiv && (
+                <span className="ml-auto shrink-0 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white" data-testid="filter-aktiv">
+                  {parcels.length} von {gefunden.gesamt}
+                </span>
+              )}
+              <span className={`${finderAktiv ? '' : 'ml-auto'} shrink-0 text-gray-600`} aria-hidden>
+                {filterOffen ? '▴' : '▾'}
+              </span>
+            </button>
+            <button type="button" className="btn min-w-11 shrink-0 px-3 text-sm" aria-expanded={legende} aria-controls="raster-legende" aria-label="Kürzel und Farben erklären" onClick={() => setLegende((v) => !v)}>
+              ?
+            </button>
           </div>
         )}
       </div>
@@ -346,7 +440,7 @@ export default function JournalGridPage() {
             Niederschlag <i className="text-gray-500">kursiv grau</i> = automatisch, {REGEN_QUELLE}
             {regenBis ? `, bis ${fmtDate(regenBis)}` : ' (noch keine Werte für den Standort der Parzellen)'} · <b>von Hand</b> eingetragen geht vor (Tagesmeldung)
           </span>
-          <span className="w-full">Tippen: Kürzel wählen · über mehrere Tage und Parzellen ziehen (am Handy: lange drücken, dann ziehen) oder Shift+Klick · Stern: Favorit · Name: Steckbrief der Parzelle</span>
+          <span className="w-full">Tippen: Kürzel wählen · «Weide weiter» (ganz oben, wenn die Parzelle gestern beweidet wurde) trägt dieselbe Weide für den Tag ein · «‹ Tag» und «Tag ›» wechseln den Tag, «bis» trägt mehrere Tage ein (ohne langes Drücken) · über mehrere Tage und Parzellen ziehen (am Handy: lange drücken, dann ziehen) oder Shift+Klick · Stern: Favorit (am Handy im Steckbrief: Name antippen) · Name: Steckbrief der Parzelle · Kopf: Fadenkreuz = «Zur Parzelle am Standort» (öffnet die Kürzelleiste für heute), Karten-Symbol = Karte einblenden (die Ansicht darunter bleibt, wie sie ist)</span>
           <span className="w-full" data-testid="tasten-hilfe">
             Tastatur: Pfeile bewegen · Pos1 Name, Ende letzter Tag, Bild ↑↓ Woche · Shift+Pfeile Bereich · X Y Z W Weide (Kühe, Rinder, Kälber, Schafe), E
             Eingrasen, S Silage, B Dürrfutter belüftet, D unbelüftet, G Gülle, M Mist, P Weide putzen · Enter Kürzelleiste · Entf leeren · Ctrl+C / Ctrl+V
@@ -360,7 +454,7 @@ export default function JournalGridPage() {
               onChange={(e) => {
                 setHofOben(e.target.checked)
                 try {
-                  localStorage.setItem('journal_raster_hof_oben', e.target.checked ? '1' : '0')
+                  lokal.setItem('journal_raster_hof_oben', e.target.checked ? '1' : '0')
                 } catch {
                   // nur für diese Sitzung
                 }
@@ -372,17 +466,22 @@ export default function JournalGridPage() {
       )}
       <StartFrage />
       {data.parcels.length > 0 && <KurznamenHinweis jahr={year} />}
-      {data.parcels.length > 0 && <FinderLeiste zustand={finder} onZustand={setFinder} anzahl={parcels.length} gesamt={gefunden.gesamt} taste />}
+      {data.parcels.length > 0 && (!handy || filterOffen) && (
+        <div id="raster-finder">
+          <FinderLeiste zustand={finder} onZustand={setFinder} anzahl={parcels.length} gesamt={gefunden.gesamt} taste />
+        </div>
+      )}
 
             {data && data.parcels.length === 0 && (
         <div className="mx-auto max-w-2xl space-y-3 py-4">
           <h2 className="text-lg font-semibold text-gray-800">Willkommen im Wiesenjournal</h2>
           <p className="text-sm text-gray-600">
-            Zuerst die Parzellen für {year} anlegen. Danach erscheinen sie hier im Raster, und du erfasst Nutzung und Düngung je Tag.
+            Zuerst die Parzellen für {year} anlegen. Danach erscheinen sie hier in der Übersicht, und du erfasst Nutzung und Düngung je Tag.
           </p>
           <ParzellenAnlegen variante="kacheln" mitBeispiel />
         </div>
       )}
+      {data.parcels.length > 0 && <RausPruefung monat={sichtbarAb.slice(0, 7)} onErfasst={erfasst} />}
       {parcels.length > 0 && (
         <JournalGrid
           parcels={parcels}
@@ -393,12 +492,13 @@ export default function JournalGridPage() {
           dailyLogByDate={logByDate}
           cellWidth={cellWidth}
           labelWidth={labelWidth}
+          handy={handy}
           scrollRef={scrollRef}
           onCellClick={(parcel, date) => {
             gemeinsamerTagSetzen(date)
             setEditor({ parcel, date })
           }}
-          onBereich={(parcel, a, b, ort, weitere = []) => setSchnell({ parcel, weitere, tage: tageVonBis(a, b), ort })}
+          onBereich={(parcel, a, b, ort, weitere = []) => setSchnell({ parcel, weitere, tage: tageVonBis(a, b), ort, nr: ++schnellNr.current })}
           markiert={schnell ? { pids: [schnell.parcel.id, ...schnell.weitere.map((x) => x.id)], von: schnell.tage[0], bis: schnell.tage[schnell.tage.length - 1] } : null}
           onTaste={taste}
           hofOben={hofOben}
@@ -415,6 +515,7 @@ export default function JournalGridPage() {
           weideAm={weideAm}
           stallAm={data.stall}
           ausnahmen={data?.ausnahmen ?? []}
+          aussen={db().auslaufVonAussen}
           onLaufhofClick={(kategorie, datum, ort) => setLaufhof({ kategorie, datum, ort })}
           regenAuto={regenBis ? regenAuto : undefined}
         />
@@ -431,12 +532,13 @@ export default function JournalGridPage() {
       {editor && <DayEntryEditor parcel={editor.parcel} parcels={data?.parcels ?? []} seasonYear={year} date={editor.date} neueGabe={editor.neueGabe} onClose={() => setEditor(null)} />}
       {schnell && (
         <KuerzelLeiste
-          key={`${schnell.parcel.id}|${schnell.weitere.length}|${schnell.tage[0]}|${schnell.tage.length}`}
+          key={schnell.nr}
           parcel={schnell.parcel}
           weitere={schnell.weitere}
           tage={schnell.tage}
           ort={schnell.ort}
           onClose={schnellZu}
+          onTage={tageGewaehlt}
           onDetails={(neueGabe) => {
             setEditor({ parcel: schnell.parcel, date: schnell.tage[0], neueGabe })
             setSchnell(null)

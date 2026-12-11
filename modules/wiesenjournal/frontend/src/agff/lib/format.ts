@@ -21,6 +21,12 @@ export function fmtDate(v: string | null | undefined): string {
   return d.toLocaleDateString('de-CH')
 }
 
+/** Zeitraum kurz: «9.6.–16.6.2026»; ohne «bis» wie fmtDate */
+export function fmtSpanne(von: string, bis?: string | null): string {
+  if (!bis || bis === von) return fmtDate(von)
+  return von.slice(0, 4) === bis.slice(0, 4) ? `${Number(von.slice(8, 10))}.${Number(von.slice(5, 7))}.–${fmtDate(bis)}` : `${fmtDate(von)}–${fmtDate(bis)}`
+}
+
 export function fmtDateTime(v: string | null | undefined): string {
   if (!v) return '–'
   const d = new Date(v)
@@ -57,6 +63,11 @@ export function addDaysIso(iso: string, days: number): string {
 /** Alle Tage von `from` bis `to` (inklusive), aufsteigend. Hartes Limit statt
  * einer Endlosschleife bei vertauschten Daten — lieber ein lauter Fehler als
  * eine hängende Seite. */
+/** Tage von `von` bis `bis` (ISO-Daten; negativ, wenn `bis` früher ist) */
+export function daysBetween(von: string, bis: string): number {
+  return Math.round((Date.parse(bis + 'T00:00:00Z') - Date.parse(von + 'T00:00:00Z')) / 86400000)
+}
+
 export function isoDateRange(from: string, to: string): string[] {
   const out: string[] = []
   let guard = 0
@@ -104,6 +115,10 @@ export const USAGE_TYPE_LETTER: Record<string, string> = {
   saeuberungsschnitt: 'Ss',
   sonstig: '…',
 }
+
+/** Messart der Grasaufwuchshöhe (Weideleistung) */
+export const MESSARTEN = ['herbometer', 'zollstock', 'schaetzung'] as const
+export const MESSART_LABEL: Record<string, string> = { herbometer: 'Herbometer (Deckel)', zollstock: 'Zollstock / Massstab', schaetzung: 'geschätzt' }
 
 export const ANIMAL_CATEGORIES = ['kuehe', 'rinder', 'kaelber', 'galtkuehe', 'schafe', 'legehennen'] as const
 export const ANIMAL_CATEGORY_LETTER: Record<string, string> = {

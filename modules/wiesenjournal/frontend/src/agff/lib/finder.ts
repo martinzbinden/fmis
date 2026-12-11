@@ -7,6 +7,7 @@ import { addDaysIso, todayIso } from './format'
 import { nutzungen } from './herden'
 import { geschnitten, letzteDuengung } from './fragen'
 import type { Parcel } from '../types'
+import { lokal, sitzung } from './speicher'
 
 export type Chip = 'fav' | 'letzte' | 'herde' | 'futter' | 'acker' | 'weide' | 'n30' | 'ungeschnitten'
 export type Sortierung = 'eigen' | 'name' | 'flaeche' | 'zuletzt'
@@ -149,7 +150,7 @@ const hoerer = new Set<() => void>()
 
 function laden(): FinderZustand {
   try {
-    const z = JSON.parse(sessionStorage.getItem(KEY) ?? localStorage.getItem(KEY) ?? 'null') as Partial<FinderZustand> | null
+    const z = JSON.parse(sitzung.getItem(KEY) ?? lokal.getItem(KEY) ?? 'null') as Partial<FinderZustand> | null
     if (!z) return FINDER_LEER
     return { suche: typeof z.suche === 'string' ? z.suche : '', chips: Array.isArray(z.chips) ? (z.chips as Chip[]) : [], sort: (z.sort as Sortierung) ?? 'eigen' }
   } catch {
@@ -166,8 +167,8 @@ export function finderAbonnieren(h: () => void): () => void {
 export function finderSetzen(neu: Partial<FinderZustand>): void {
   zustand = { ...zustand, ...neu }
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(zustand))
-    localStorage.setItem(KEY, JSON.stringify({ ...zustand, suche: '' }))
+    sitzung.setItem(KEY, JSON.stringify(zustand))
+    lokal.setItem(KEY, JSON.stringify({ ...zustand, suche: '' }))
   } catch {
     // ohne Speicher nur bis zum Neuladen
   }

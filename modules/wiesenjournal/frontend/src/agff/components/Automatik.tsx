@@ -17,6 +17,7 @@ const QUELLE: Record<string, string> = {
   weide: 'auto: Tiere auf der Weide',
   stall: 'auto: Herde im Stall',
   frage: 'keine Angabe – bitte wählen',
+  aussen: 'von aussen bestimmt, nicht änderbar',
 }
 
 export default function AutomatikDialog({
@@ -159,6 +160,11 @@ export default function AutomatikDialog({
               return (
                 <div key={l.kategorie} className={`flex flex-wrap items-center gap-2 rounded-lg p-2 ring-1 ${frage ? 'bg-amber-50 ring-amber-400' : 'ring-gray-300'}`} data-automatik-laufhof={l.kategorie}>
                   <span className="w-24 text-sm font-medium text-gray-800">{ANIMAL_CATEGORY_LABEL[l.kategorie]}</span>
+                  {l.quelle === 'aussen' ? (
+                    <span className="text-sm font-bold italic text-gray-600" aria-label={`Laufhof ${ANIMAL_CATEGORY_LABEL[l.kategorie]}: ${l.anzeige}`}>
+                      {l.anzeige}
+                    </span>
+                  ) : (
                   <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Laufhof ${ANIMAL_CATEGORY_LABEL[l.kategorie]}`}>
                     {l.quelle !== 'frage' && (
                       <Chip an={gewaehlt === null} onClick={() => laufhofSetzen(l.kategorie, null)}>
@@ -176,6 +182,7 @@ export default function AutomatikDialog({
                       </Chip>
                     )}
                   </div>
+                  )}
                   <span className="w-full text-xs text-gray-600">{QUELLE[l.quelle]}</span>
                 </div>
               )
@@ -210,7 +217,7 @@ export default function AutomatikDialog({
 
 function Chip({ an, onClick, children }: { an: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" aria-pressed={an} onClick={onClick} className={`chip min-h-10 px-3 text-sm sm:min-h-8 ${an ? 'chip-on' : 'chip-off'}`}>
+    <button type="button" aria-pressed={an} onClick={onClick} className={`chip px-3 text-sm sm:min-h-8 ${an ? 'chip-on' : 'chip-off'}`}>
       {children}
     </button>
   )

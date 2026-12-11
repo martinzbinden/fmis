@@ -1,17 +1,15 @@
 // Aus fmis components/DailyLogEditor.tsx (59425bb), ohne Herden.
-// FMIS-Fassung (HERKUNFT.json «lokal»): Laufhof, den die Tiergruppen bestimmen (fmis/gruppenAuslauf.ts), nur
-// anzeigen, mit Link zum Auslaufjournal, und nicht speichern. Sonst unverändert.
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { gruppenWert } from '../fmis/gruppenAuslauf'
 import { db, getDb } from '../db/db'
 import { upsertRow } from '../db/write'
 import { ANIMAL_CATEGORIES, ANIMAL_CATEGORY_LABEL, fmtDate } from '../lib/format'
 import Modal from './Modal'
 import type { DailyFarmLog, LaufhofWert } from '../types'
-import { ausnahmenAm, ausnahmeText } from '../lib/laufhof'
+import { ausnahmenAm, ausnahmeText, aussenWert } from '../lib/laufhof'
+import AussenLink from './AussenLink'
 import { useRegen } from '../hooks/useRegen'
 import { fmtRegen, regenAm, regenStand, REGEN_QUELLE } from '../lib/regen'
+import { BRIX_PROBEN, brixAusFeldern, brixFelder } from '../lib/weideKontrollen'
 
 function getAusnahmen() {
   return db().rows('auslauf_ausnahmen')
@@ -25,6 +23,8 @@ export default function DailyLogEditor({ date, onClose }: { date: string; onClos
   const [wetter, setWetter] = useState('')
   const [regen, setRegen] = useState('')
   const [mond, setMond] = useState('')
+  // Brix im Gras (seit 0.44 auch hier; dieselbe Spalte und Prüfung wie in der Auswertung «Weideleistung»)
+  const [brix, setBrix] = useState(() => brixFelder(null))
   const [loading, setLoading] = useState(true)
   // automatisch von graswachstum.ch (lib/regen.ts); ein Eintrag hier geht vor
   const regenSpeicher = useRegen(Number(date.slice(0, 4)))
@@ -51,6 +51,7 @@ export default function DailyLogEditor({ date, onClose }: { date: string; onClos
       setWetter(e?.wetter_code ?? '')
       setRegen(e?.niederschlag_mm == null ? '' : String(Number(e.niederschlag_mm)))
       setMond(e?.mond_phase ?? '')
+      setBrix(brixFelder(e?.brix))
       setLoading(false)
     })()
     return () => {
@@ -63,10 +64,12 @@ export default function DailyLogEditor({ date, onClose }: { date: string; onClos
     await upsertRow('daily_farm_log', {
       id: existing?.id ?? crypto.randomUUID(),
       entry_date: date,
-      ...Object.fromEntries(ANIMAL_CATEGORIES.filter((c) => !gruppenWert(existing, c)).map((c) => [`laufhof_${c}`, laufhof[c] ?? null])),
+      // Felder, deren Wert von aussen kommt (Store.auslaufVonAussen), nicht schreiben
+      ...Object.fromEntries(ANIMAL_CATEGORIES.filter((c) => !aussenWert(db(), date, c)).map((c) => [`laufhof_${c}`, laufhof[c] ?? null])),
       wetter_code: wetter.trim() || null,
       niederschlag_mm: regen.trim() ? Number(regen.replace(',', '.')) : null,
       mond_phase: mond.trim() || null,
+      brix: brixAusFeldern(brix.morgen, brix.abend),
       animal_counts: filled.length ? JSON.stringify(Object.fromEntries(filled.map(([k, v]) => [k, Number(v)]))) : null,
       notes: notes.trim() || null,
     })
@@ -84,17 +87,14 @@ export default function DailyLogEditor({ date, onClose }: { date: string; onClos
             <div className="space-y-1">
               {ANIMAL_CATEGORIES.map((c) => {
                 const ausn = ausnahmenAm(getAusnahmen(), date, c)
-                const gruppe = gruppenWert(existing, c)
-                if (gruppe)
+                const aussen = aussenWert(db(), date, c)
+                if (aussen)
                   return (
-                    <div key={c} className="flex flex-wrap items-center gap-2" data-laufhof-gruppen={c}>
+                    <div key={c} className="flex flex-wrap items-center gap-2" data-laufhof-aussen={c}>
                       <span className="w-24 text-gray-700">{ANIMAL_CATEGORY_LABEL[c]}</span>
-                      <span className={`text-xs italic ${gruppe.teilmenge ? 'text-amber-700' : 'text-gray-600'}`} title={gruppe.titel}>
-                        <b className="font-mono not-italic">{gruppe.wert}</b> aus den{' '}
-                        <Link to="/tiere/auslauf" className="text-brand-700 underline">
-                          Tiergruppen
-                        </Link>
-                        {gruppe.teilmenge ? ' (Mehrheit)' : ''}
+                      <span className={`text-xs italic ${aussen.teilmenge ? 'text-amber-700' : 'text-gray-600'}`} title={aussen.titel}>
+                        <b className="font-mono not-italic">{aussen.wert}</b> {aussen.titel.split('\n')[0]}{' '}
+                        {aussen.link && <AussenLink link={aussen.link} className="text-brand-700 underline" />}
                       </span>
                       {ausn.length > 0 && <span className="text-xs text-amber-700">! {ausn.map(ausnahmeText).join('; ')}</span>}
                     </div>
@@ -125,9 +125,8 @@ export default function DailyLogEditor({ date, onClose }: { date: string; onClos
                 )
               })}
             </div>
-            <p className="mt-1 text-xs text-gray-500">
-              auto = X, wenn die Kategorie an diesem Tag auf einer Weide ist. Ausnahmen über die Laufhof-Zeile im Raster.
-              {ANIMAL_CATEGORIES.some((c) => gruppenWert(existing, c)) && ' Kursiv: bestimmt von den Tiergruppen, hier nicht änderbar.'}
+            <p className="mt-1 text-xs text-gray-500">auto = X, wenn die Kategorie an diesem Tag auf einer Weide ist. Ausnahmen über die Laufhof-Zeile in der Übersicht.
+              {ANIMAL_CATEGORIES.some((c) => aussenWert(db(), date, c)) && ' Kursiv: von aussen bestimmt, hier nicht änderbar.'}
             </p>
           </div>
           <label className="block">
@@ -159,6 +158,25 @@ export default function DailyLogEditor({ date, onClose }: { date: string; onClos
               {regenAuto != null && (regen.trim() ? 'Dein Eintrag geht vor; leer lassen für den automatischen Wert.' : 'Ein Eintrag hier geht vor.')}
             </p>
           )}
+          <div data-testid="tag-brix">
+            <span className="mb-1 block font-medium text-gray-700">Brix im Gras (optional)</span>
+            {(['morgen', 'abend'] as const).map((zeit) => (
+              <div key={zeit} className="mb-1 flex items-center gap-2">
+                <span className="w-16 text-xs text-gray-600">{zeit === 'morgen' ? 'morgens' : 'abends'}</span>
+                {brix[zeit].map((v, i) => (
+                  <input
+                    key={i}
+                    className="inp w-16"
+                    inputMode="decimal"
+                    aria-label={`Brix ${zeit === 'morgen' ? 'morgens' : 'abends'} ${i + 1}`}
+                    value={v}
+                    onChange={(e) => setBrix((b) => ({ ...b, [zeit]: b[zeit].map((y, j) => (j === i ? e.target.value : y)) }))}
+                  />
+                ))}
+              </div>
+            ))}
+            <p className="text-xs text-gray-500">°Brix je Probe (0–40), bis {BRIX_PROBEN} Proben morgens und abends; leere Felder zählen nicht. Auswertung unter «Weideleistung».</p>
+          </div>
           <div>
             <span className="mb-1 block font-medium text-gray-700">Anzahl Tiere (optional)</span>
             <div className="grid grid-cols-3 gap-2">

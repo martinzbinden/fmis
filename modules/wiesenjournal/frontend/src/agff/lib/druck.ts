@@ -6,7 +6,7 @@
 import type { Store } from '../db/store'
 import { addDaysIso, ANIMAL_CATEGORY_LETTER, num, USAGE_TYPE_LETTER } from './format'
 import { nutzungen, stallAuslauf } from './herden'
-import { laufhofKategorien, laufhofZelle, weideKategorien, ausnahmenAm } from './laufhof'
+import { aussenKategorien, aussenWert, laufhofKategorien, laufhofZelle, weideKategorien, ausnahmenAm } from './laufhof'
 import { kleineAusblenden, kleinStand } from './klein'
 import type { AnimalCategory, DailyFarmLog, LaufhofWert, Parcel } from '../types'
 
@@ -154,11 +154,11 @@ export function druckSeite(s: Store, jahr: number, z: ZeitraumKey, regenAuto?: (
   const weideAm = weideKategorien(imZeitraum)
   const ausnahmen = s.rows('auslauf_ausnahmen').filter((a) => a.bis >= von && a.von <= bis)
   const stall = stallAuslauf(s, von, bis)
-  const kategorien = laufhofKategorien(weideAm, [...logs.values()], ausnahmen)
+  const kategorien = laufhofKategorien(weideAm, [...logs.values()], ausnahmen, aussenKategorien(s, von, bis))
   const laufhof = kategorien.map((k) => {
     const werte = new Map<string, string>()
     for (const d of tage) {
-      const zelle = laufhofZelle(logs.get(d)?.[`laufhof_${k}` as keyof DailyFarmLog] as LaufhofWert, !!weideAm.get(d)?.has(k), ausnahmenAm(ausnahmen, d, k), stall.get(d)?.get(k))
+      const zelle = laufhofZelle(logs.get(d)?.[`laufhof_${k}` as keyof DailyFarmLog] as LaufhofWert, !!weideAm.get(d)?.has(k), ausnahmenAm(ausnahmen, d, k), stall.get(d)?.get(k), aussenWert(s, d, k))
       if (zelle.zeichen) werte.set(d, zelle.zeichen)
     }
     return { kategorie: k, werte }

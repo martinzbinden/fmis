@@ -2,7 +2,7 @@
 // sofort, für einen oder mehrere Tage, mit Rückgängig. Komplexere Einträge bleiben im Tagesdialog («…»).
 
 import type { Store } from '../db/store'
-import { addDaysIso, todayIso } from './format'
+import { addDaysIso, ANIMAL_CATEGORY_LABEL, todayIso } from './format'
 import { nutzungen } from './herden'
 import { deleteFertilizationEntry, loadFertilizerTypes, saveFertilizationEntry } from './fertilization'
 import type { AnimalCategory, FertilizerType, Parcel, UsageType } from '../types'
@@ -207,4 +207,67 @@ export function tageVonBis(a: string, b: string): string[] {
     d = x.toISOString().slice(0, 10)
   }
   return out
+}
+
+// ---------- «Weide weiter» (0.47): derselbe Weidegang wie am Vortag, ein Tipp ----------
+
+/** Weidegang vom Vortag, den «Weide weiter» übernimmt: Tiere und «nur Tagweide». */
+export interface WeideWeiter extends Tiere {
+  day_only: boolean
+}
+
+/**
+ * Hat die Parzelle am Vortag der Tage einen von Hand erfassten Weide-Eintrag und an den Tagen selbst noch keine Weide
+ * (auch keine aus einer Herde)? Dann die Vorlage für «Weide weiter», sonst null. Weide aus Herden-Aufenthalten zählt am
+ * Vortag nicht (die Herde leitet sie selbst ab), am Tag selbst schon (dann ist die Parzelle schon beweidet).
+ */
+export function weideWeiter(s: Store, parcelId: string, tage: string[]): WeideWeiter | null {
+  if (!tage.length) return null
+  const erster = tage.reduce((a, b) => (a < b ? a : b))
+  const letzter = tage.reduce((a, b) => (a > b ? a : b))
+  const gestern = addDaysIso(erster, -1)
+  const vortag = s
+    .rows('usage_entries')
+    .filter((u) => u.parcel_id === parcelId && u.entry_date === gestern && u.usage_type === 'weide' && !u.herde_aufenthalt_id && u.animal_category)
+    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0]
+  if (!vortag) return null
+  if (nutzungen(s, erster, letzter).some((u) => u.parcel_id === parcelId && u.usage_type === 'weide' && tage.includes(u.entry_date))) return null
+  return { animal_category: vortag.animal_category!, animal_group: vortag.animal_group, animal_count: vortag.animal_count, day_only: !!vortag.day_only }
+}
+
+/** «42 Kühe, wie gestern» bzw. «Herde A: 42 Kühe, wie gestern» (Untertitel des Knopfs «Weide weiter»). */
+export function weideWeiterText(w: Tiere & { day_only?: boolean }, vorlage = 'wie gestern'): string {
+  const tiere = `${w.animal_count ? `${w.animal_count} ` : ''}${ANIMAL_CATEGORY_LABEL[w.animal_category] ?? w.animal_category}`
+  return `${w.animal_group ? `${w.animal_group}: ` : ''}${tiere}${w.day_only ? ' (Tagweide)' : ''}, ${vorlage}`
+}
+
+/** Weide mit genau diesen Tieren für die Tage anlegen (eine Zeile je Tag); gibt die neuen Zeilen für «Rückgängig» zurück. */
+export function weideWeiterErfassen(s: Store, parcel: Pick<Parcel, 'id'>, tage: string[], w: WeideWeiter): Erfasst[] {
+  const neu: Erfasst[] = []
+  s.batch(() => {
+    for (const d of tage) {
+      const id = crypto.randomUUID()
+      s.put('usage_entries', {
+        id,
+        parcel_id: parcel.id,
+        entry_date: d,
+        usage_type: 'weide',
+        animal_category: w.animal_category,
+        animal_group: w.animal_group,
+        animal_count: w.animal_count,
+        day_only: w.day_only,
+      })
+      neu.push({ table: 'usage_entries', id })
+    }
+  })
+  return neu
+}
+
+/**
+ * Tiere für einen neuen Weide-Eintrag im Tagesdialog: die der letzten Weide dieser Parzelle, wenn sie höchstens `nTage`
+ * zurückliegt (wie `tiereNachfragen`), sonst null (der Dialog beginnt dann mit Kühen ohne Anzahl).
+ */
+export function tiereFuerNeueWeide(s: Store, parcelId: string, datum: string, nTage = WEIDE_NEU_TAGE): Tiere | null {
+  const l = letzteWeide(s, parcelId, datum)
+  return l && tageZwischen(l.entry_date, datum) <= nTage ? l.tiere : null
 }

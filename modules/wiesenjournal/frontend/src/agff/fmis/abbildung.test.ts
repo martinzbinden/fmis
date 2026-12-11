@@ -27,6 +27,18 @@ describe('Abbildung FMIS ↔ AGFF', () => {
     expect(nachFmis('parcels', { ...r, favorit: true }, ['id', 'source', 'farm_id', 'favorit'])).toEqual({ id: 'p', farm_id: 'F1', favorit: true })
   })
 
+  it('JSON-Felder: Ernte und Brix als Objekt im Store, als Text im FMIS', () => {
+    const ernte = { kg_je_einheit: 250, ts_pct: 35, flaeche_a: null }
+    const u = vonFmis('usage_entries', { id: 'u', is_planned: false, ernte: JSON.stringify(ernte), messart: 'herbometer', klicks: 12 })!
+    expect(u).toMatchObject({ ernte, messart: 'herbometer', klicks: 12 })
+    expect(nachFmis('usage_entries', u, ['id', 'ernte', 'messart', 'klicks'])).toEqual({ id: 'u', ernte: JSON.stringify(ernte), messart: 'herbometer', klicks: 12 })
+    expect(nachFmis('usage_entries', { id: 'v', ernte: null }, ['id', 'ernte'])).toEqual({ id: 'v', ernte: null })
+    const d = vonFmis('daily_farm_log', { id: 'd', brix: '{"morgen":[8.5],"abend":[]}' })!
+    expect(d.brix).toEqual({ morgen: [8.5], abend: [] })
+    expect(vonFmis('daily_farm_log', { id: 'e', brix: 'kaputt' })!.brix).toBeNull()
+    expect(nachFmis('daily_farm_log', d, ['id', 'brix']).brix).toBe('{"morgen":[8.5],"abend":[]}')
+  })
+
   it('Einstellungen: gleiche id für denselben Schlüssel, Form einer uuid', async () => {
     const a = await einstellungsId('klein')
     expect(a).toBe(await einstellungsId('klein'))
@@ -37,6 +49,8 @@ describe('Abbildung FMIS ↔ AGFF', () => {
   it('Herde: Kategorie mit den meisten Tieren, Anzahl aus dem Bestand', () => {
     const t: TiereDaten = { groups: [g('g1', 'rinder')], stays: [], locations: [], bestand: new Map([['g1', new Map([['kuehe', 12], ['kaelber', 3]])]]) }
     expect(herdenVonTiere(t)[0]).toMatchObject({ id: 'g1', kategorie: 'kuehe', anzahl: 15 })
+    // Laufhof-Schema führt das Modul Tiere, nicht das AGFF-Journal
+    expect(herdenVonTiere(t)[0]).toMatchObject({ laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null })
   })
 
   it('Stall füllt nur die Lücken zwischen den Weiden', () => {

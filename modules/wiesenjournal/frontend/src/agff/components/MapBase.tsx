@@ -4,12 +4,13 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { BACKGROUND_LAYERS, SWISSTOPO_ATTRIBUTION, swisstopoUrl, type BackgroundKey } from '../lib/swisstopo'
 import Standort from './Standort'
+import { lokal } from '../lib/speicher'
 
 const BG_KEY = 'journal_map_bg'
 
 function readBg(): BackgroundKey {
   try {
-    const v = localStorage.getItem(BG_KEY)
+    const v = lokal.getItem(BG_KEY)
     if (v && v in BACKGROUND_LAYERS) return v as BackgroundKey
   } catch {
     // Standard
@@ -57,7 +58,7 @@ export default function MapBase({
         {children}
         <Standort />
       </MapContainer>
-      <div className="absolute bottom-6 left-2 z-[1000] flex overflow-hidden rounded bg-white/90 text-xs shadow">
+      <div className="absolute bottom-6 left-2 z-[1000] flex overflow-hidden rounded bg-white/90 shadow">
         {(Object.keys(BACKGROUND_LAYERS) as BackgroundKey[]).map((k) => (
           <button
             key={k}
@@ -65,12 +66,12 @@ export default function MapBase({
             onClick={() => {
               setBg(k)
               try {
-                localStorage.setItem(BG_KEY, k)
+                lokal.setItem(BG_KEY, k)
               } catch {
                 // egal
               }
             }}
-            className={`px-2 py-1 ${bg === k ? 'bg-brand-700 text-white' : 'text-gray-700'}`}
+            className={`min-h-11 px-3 text-sm sm:min-h-0 sm:px-2 sm:py-1 sm:text-xs ${bg === k ? 'bg-brand-700 text-white' : 'text-gray-700'}`}
           >
             {BACKGROUND_LAYERS[k].label}
           </button>

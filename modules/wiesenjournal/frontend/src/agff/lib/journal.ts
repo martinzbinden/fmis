@@ -3,7 +3,7 @@
 
 import type { Store } from '../db/store'
 import type { FertilizationEntry, Parcel, UsageEntry } from '../types'
-import { usageDescription, UNIT_LABEL } from './format'
+import { addDaysIso, usageDescription, UNIT_LABEL } from './format'
 import { nutzungen } from './herden'
 
 const byUpdated = (a: { updated_at: string }, b: { updated_at: string }) => (a.updated_at < b.updated_at ? -1 : 1)
@@ -35,6 +35,9 @@ export interface JournalRow {
   summary: string
   detail: string | null
   incomplete: boolean
+  /** zusammengefasst (Befund R21): letzter Tag der Folge und Zahl der Tage; date ist dann der erste Tag */
+  bis?: string
+  tage?: number
 }
 
 const EXTENT_TEXT: Record<string, string> = { parcels: 'mehrere Parzellen', polygon: 'Teilfläche' }
@@ -85,4 +88,47 @@ export function loadJournalRows(s: Store, year: number): { rows: JournalRow[]; p
   }
   rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
   return { rows, parcels }
+}
+
+/** ab = absteigend (Datum: neueste zuerst; Was: Z–A) */
+export type Sortierung = { nach: 'datum' | 'was'; ab: boolean }
+
+/** Verlauf sortieren: nach Datum (Vorgabe neueste zuerst) oder nach «Was» (gleiche Tätigkeiten beieinander, darin neueste zuerst). */
+export function verlaufSortieren(rows: JournalRow[], s: Sortierung): JournalRow[] {
+  const out = [...rows]
+  const datum = (a: JournalRow, b: JournalRow) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)
+  if (s.nach === 'datum') out.sort((a, b) => (s.ab ? datum(a, b) : -datum(a, b)))
+  else out.sort((a, b) => (s.ab ? -1 : 1) * a.summary.localeCompare(b.summary, 'de') || datum(a, b))
+  return out
+}
+
+/**
+ * Aufeinanderfolgende Tage derselben Nutzung auf derselben Parzelle zu einer Zeile zusammenfassen (Befund R21), z.B. eine
+ * Woche Weide als «9.6.–16.6. Weide Kühe (8 Tage)» statt acht Zeilen. Gleich heisst: Parzelle, Text und Einzelheiten
+ * stimmen überein. Düngungen bleiben einzeln. Eingabe neueste zuerst (wie loadJournalRows), Ausgabe ebenso, je Folge an
+ * der Stelle ihres letzten Tages.
+ */
+export function zusammenfassen(rows: JournalRow[]): JournalRow[] {
+  const out: JournalRow[] = []
+  const offen = new Map<string, JournalRow>()
+  for (const r of rows) {
+    if (r.kind !== 'nutzung') {
+      out.push(r)
+      continue
+    }
+    const key = `${r.parcel.id}|${r.summary}|${r.detail ?? ''}`
+    const g = offen.get(key)
+    if (g && r.date === addDaysIso(g.date, -1)) {
+      g.date = r.date
+      g.tage = (g.tage ?? 1) + 1
+      g.incomplete ||= r.incomplete
+      continue
+    }
+    if (g && r.date === g.date) continue // derselbe Tag doppelt (z.B. zwei Herden): zählt einmal
+    const neu: JournalRow = { ...r, bis: r.date, tage: 1 }
+    offen.set(key, neu)
+    out.push(neu)
+  }
+  // Einzeltage ohne Folge wieder ohne bis/tage
+  return out.map((r) => (r.tage === 1 ? (({ bis: _b, tage: _t, ...rest }) => rest)(r) : r))
 }

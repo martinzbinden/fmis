@@ -20,6 +20,8 @@ export const SYNC_TABLES = {
     'animal_group', 'paddock_version_id', 'notes', 'updated_at', 'deleted_at',
     'animal_category', 'day_only', 'label', 'value_num', 'yield_amount',
     'yield_unit', 'import_key', 'is_planned',
+    // AGFF-Journal 0.65 (schema/0030_agff_journal_065.sql)
+    'messart', 'hoehe_bezug', 'klicks', 'ernte',
   ],
   // fertilizer_types VOR fertilization_entries, fertilization_shares DANACH
   // (Pull wendet Tabellen in dieser Reihenfolge an; shares haben echte FKs).
@@ -50,6 +52,7 @@ export const SYNC_TABLES = {
     'niederschlag_mm', 'mond_phase', 'notes', 'updated_at', 'deleted_at',
     'laufhof_kaelber', 'laufhof_galtkuehe', 'laufhof_schafe', 'laufhof_legehennen',
     'animal_counts', 'wetter_quelle',
+    'brix',
   ],
   weed_observations: [
     'id', 'season_year', 'parcel_id', 'track_id', 'observed_at',

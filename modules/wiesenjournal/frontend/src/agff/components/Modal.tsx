@@ -20,6 +20,7 @@ export default function Modal({
   onSubmit,
   dirty,
   wide,
+  aktionen,
   children,
 }: {
   title: string
@@ -30,12 +31,20 @@ export default function Modal({
   dirty?: boolean
   /** breiter Dialog (Tabellen, Karte) */
   wide?: boolean
+  /** Knöpfe in der Titelzeile, links vom Schliessen-Kreuz (z. B. GPS und Karte in den Masken) */
+  aktionen?: ReactNode
   children: ReactNode
 }) {
   const titleId = useId()
   const box = useRef<HTMLDivElement>(null)
   const [edited, setEdited] = useState(false)
   const [engaged, setEngaged] = useState(false)
+  // Rückfrage «Eingaben verwerfen?» im Dialog selbst statt window.confirm (Befund R19)
+  const [fragen, setFragen] = useState(false)
+  const verwerfen = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (fragen) verwerfen.current?.focus({ preventScroll: false })
+  }, [fragen])
   const needsConfirm = dirty ?? edited
 
   // Fokus: auf dem Desktop ins erste Feld, am Handy nicht (die Tastatur
@@ -54,7 +63,10 @@ export default function Modal({
   }, [])
 
   function requestClose() {
-    if (needsConfirm && !window.confirm('Eingaben verwerfen?')) return
+    if (needsConfirm) {
+      setFragen(true)
+      return
+    }
     onClose()
   }
 
@@ -62,7 +74,8 @@ export default function Modal({
     // Verschachtelte Dialoge: nur der oberste reagiert
     if (e.key === 'Escape') {
       e.stopPropagation()
-      requestClose()
+      if (fragen) setFragen(false)
+      else requestClose()
     } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && onSubmit) {
       e.stopPropagation()
       e.preventDefault()
@@ -114,6 +127,7 @@ export default function Modal({
           <h2 id={titleId} className="text-lg font-bold text-gray-800">
             {title}
           </h2>
+          {aktionen && <div className="ml-auto flex shrink-0 items-center">{aktionen}</div>}
           <button
             type="button"
             onClick={requestClose}
@@ -123,6 +137,22 @@ export default function Modal({
             ×
           </button>
         </div>
+        {fragen && (
+          <div
+            role="alertdialog"
+            aria-label="Eingaben verwerfen?"
+            className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg border-2 border-amber-500 bg-amber-50 p-2 text-sm text-amber-950 shadow"
+            data-testid="verwerfen-frage"
+          >
+            <span className="mr-auto font-semibold">Eingaben verwerfen?</span>
+            <button type="button" className="btn" onClick={() => setFragen(false)}>
+              Weiter bearbeiten
+            </button>
+            <button ref={verwerfen} type="button" className="btn-primary bg-red-700 active:bg-red-800" onClick={onClose}>
+              Verwerfen
+            </button>
+          </div>
+        )}
         {children}
       </div>
     </div>

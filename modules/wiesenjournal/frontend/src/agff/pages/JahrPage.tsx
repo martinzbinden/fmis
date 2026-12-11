@@ -9,7 +9,7 @@ import { useYear } from '../hooks/useYear'
 import { gemeinsamerTagSetzen, isoWoche, montag } from '../lib/ansicht'
 import { fmtDate, fmtNum, PARCEL_CATEGORY_COLOR, todayIso } from '../lib/format'
 import { Feld, Legende } from '../components/Jahresband'
-import { jahresband, vorTagen, type Kennzahlen, type Woche } from '../lib/jahresband'
+import { jahresband, vorTagen, wocheUnterTipp, type Kennzahlen, type Woche } from '../lib/jahresband'
 import type { Parcel } from '../types'
 
 const MONAT = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
@@ -56,7 +56,21 @@ export default function JahrPage() {
       ) : (
         <>
           <FinderLeiste zustand={finder} onZustand={setFinder} anzahl={liste.length} gesamt={gesamt} taste />
-          <Legende />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Legende />
+            {/* gleichwertiger Weg zu den schmalen Wochenköpfen (Treffer ≥ 24 px, WCAG 2.5.8) und für die Tastatur */}
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              Woche in der Übersicht zeigen
+              <select className="inp" value="" onChange={(e) => e.target.value !== '' && zuWoche(Number(e.target.value))} data-testid="woche-waehlen">
+                <option value="">KW wählen …</option>
+                {band.wochen.map((w, i) => (
+                  <option key={w} value={i}>
+                    KW {isoWoche(w)[1]} ab {fmtDate(w)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <div className="card overflow-hidden">
             {/* Kopf: Monate und Kalenderwochen über dem Band */}
             <div className="border-b bg-gray-50 lg:grid lg:grid-cols-[15rem_1fr_13rem]" aria-hidden>
@@ -69,15 +83,23 @@ export default function JahrPage() {
                     </span>
                   ))}
                 </div>
-                <div className="grid text-[10px] text-gray-500" style={spalten}>
+                <div
+                  className="grid cursor-pointer text-[10px] text-gray-500"
+                  style={spalten}
+                  onClick={(e) => {
+                    // Tipp irgendwo auf den Streifen: die nächstgelegene Kalenderwoche zählt
+                    const r = e.currentTarget.getBoundingClientRect()
+                    const i = wocheUnterTipp(e.clientX, r.left, r.width, band.wochen.length)
+                    if (i >= 0) zuWoche(i)
+                  }}
+                >
                   {band.wochen.map((w, i) => (
                     <button
                       key={w}
                       type="button"
                       tabIndex={-1}
-                      className={`text-center ${i === aktuelleWoche ? 'font-bold text-gray-900' : ''}`}
-                      title={`KW ${isoWoche(w)[1]} ab ${fmtDate(w)}: im Raster zeigen`}
-                      onClick={() => zuWoche(i)}
+                      className={`min-h-11 text-center sm:min-h-6 ${i === aktuelleWoche ? 'font-bold text-gray-900' : ''}`}
+                      title={`KW ${isoWoche(w)[1]} ab ${fmtDate(w)}: in der Übersicht zeigen`}
                     >
                       {(i + 1) % 4 === 1 || i === aktuelleWoche ? isoWoche(w)[1] : ''}
                     </button>
@@ -142,10 +164,17 @@ function Zeile({
         </Link>
         <span className="ml-auto shrink-0 pl-2 text-xs text-gray-600 lg:hidden">{kurz}</span>
       </div>
-      <div className="mt-1 grid h-7 lg:mt-0" style={spalten} aria-hidden onClick={(e) => {
-        const i = Number((e.target as HTMLElement).closest<HTMLElement>('[data-w]')?.dataset.w)
-        if (Number.isInteger(i)) onWoche(i, '/raster', wochen[i]?.ersterTag)
-      }}>
+      <div
+        className="mt-1 grid h-11 cursor-pointer lg:mt-0 lg:h-7"
+        style={spalten}
+        aria-hidden
+        data-testid="jahr-band"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          const i = wocheUnterTipp(e.clientX, r.left, r.width, wochen.length)
+          if (i >= 0) onWoche(i, '/raster', wochen[i]?.ersterTag)
+        }}
+      >
         {wochen.map((w, i) => (
           <Feld key={i} w={w} i={i} aktuell={i === aktuell} heute={i === heute} />
         ))}

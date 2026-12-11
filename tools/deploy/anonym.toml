@@ -1757,6 +1757,7 @@ laufhof_schafe = "behalten"
 laufhof_legehennen = "behalten"
 animal_counts = "behalten"
 wetter_quelle = "behalten"
+brix = "behalten"                  # JSON mit Messwerten (°Brix)
 synced_at = "behalten"
 first_synced_at = "behalten"
 
@@ -1929,6 +1930,10 @@ yield_amount = "behalten"
 yield_unit = "behalten"
 import_key = "behalten"
 is_planned = "behalten"
+messart = "behalten"
+hoehe_bezug = "behalten"
+klicks = "behalten"
+ernte = "bereinigen"               # JSON: Gewicht, TS, Futterwerte, Lagerorte; Hinweistexte der Belüftung
 synced_at = "behalten"
 first_synced_at = "behalten"
 

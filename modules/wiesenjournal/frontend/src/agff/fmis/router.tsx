@@ -21,6 +21,8 @@ const UMLEITUNG: [RegExp, string][] = [
   [/^\/sicherung(?=$|\?)/, '__/'],
   [/^\/admin(?=$|\?)/, '__/'],
   [/^\/unkraut(?=$|\?)/, '/karte'],
+  // Verweis des Erweiterungspunkts «Auslauf von aussen» (auslaufAussen.ts): Seite des Moduls Tiere
+  [/^\/tiere\/auslauf(?=$|\?)/, '__/tiere/auslauf'],
 ]
 
 export function fmisPfad(pfad: string): string {

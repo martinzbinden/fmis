@@ -1,12 +1,9 @@
-// FMIS-Fassung (HERKUNFT.json «lokal»): bestimmen die Tiergruppen den Laufhof (fmis/gruppenAuslauf.ts), zeigt das
-// Menü deren Wert mit Link zum Auslaufjournal statt der Auswahl; Ausnahmen gehen weiterhin. Sonst unverändert.
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { gruppenWert } from '../fmis/gruppenAuslauf'
 import Modal from './Modal'
 import { db } from '../db/db'
 import { ANIMAL_CATEGORY_LABEL, fmtDate } from '../lib/format'
-import { ausnahmeSpeichern, ausnahmenAm, ausnahmeText, GRUND_LABEL, laufhofSetzen } from '../lib/laufhof'
+import { ausnahmeSpeichern, ausnahmenAm, ausnahmeText, aussenWert, GRUND_LABEL, laufhofSetzen } from '../lib/laufhof'
+import AussenLink from './AussenLink'
 import type { AnimalCategory, AusnahmeGrund, LaufhofWert } from '../types'
 
 /** Auswahl direkt beim Tippen auf eine Laufhof-Zelle: auto (X bei Weide) / L / 0 / Ausnahme. */
@@ -62,6 +59,8 @@ export function LaufhofMenue({
     laufhofSetzen(db(), datum, kategorie, w)
     onClose()
   }
+  // Wert von aussen (Erweiterungspunkt): nur anzeigen, mit Verweis statt Auswahl; «Ausnahme …» bleibt
+  const aussen = aussenWert(db(), datum, kategorie)
   const breite = 232
   const left = Math.max(8, Math.min(ort.x - breite / 2, window.innerWidth - breite - 8))
   const top = ort.y + 220 > window.innerHeight ? Math.max(8, ort.y - 230) : ort.y + 8
@@ -78,12 +77,6 @@ export function LaufhofMenue({
     </button>
   )
   if (ausnahme) return <AusnahmeDialog kategorie={kategorie} datum={datum} onClose={onClose} />
-  const gruppe = gruppenWert(
-    db()
-      .rows('daily_farm_log')
-      .find((l) => l.entry_date === datum),
-    kategorie,
-  )
   return (
     <div
       ref={box}
@@ -97,14 +90,12 @@ export function LaufhofMenue({
       <div className="px-3 pb-1 pt-1 text-xs text-gray-500">
         {ANIMAL_CATEGORY_LABEL[kategorie]} · {fmtDate(datum)}
       </div>
-      {gruppe ? (
-        <div className="flex items-start gap-3 px-3 py-2 text-sm" title={gruppe.titel} data-testid="laufhof-gruppen">
-          <span className="w-6 text-center font-mono text-base font-bold italic text-gray-600">{gruppe.wert}</span>
+      {aussen ? (
+        <div className="flex items-start gap-3 px-3 py-2 text-sm" title={aussen.titel} data-testid="laufhof-aussen">
+          <span className={`w-6 text-center font-mono text-base font-bold italic ${aussen.teilmenge ? 'text-amber-700' : 'text-gray-600'}`}>{aussen.wert}</span>
           <span>
-            aus den Tiergruppen{gruppe.teilmenge ? ' (Mehrheit)' : ''}
-            <Link role="menuitem" to="/tiere/auslauf" className="block text-xs text-brand-700 underline" onClick={onClose}>
-              im Auslaufjournal ändern
-            </Link>
+            {aussen.titel.split('\n')[0]}
+            {aussen.link && <AussenLink link={aussen.link} role="menuitem" className="block text-xs text-brand-700 underline" onClick={onClose} />}
           </span>
         </div>
       ) : (

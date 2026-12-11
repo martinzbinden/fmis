@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { memoryDb } from '../test/helpers'
-import { einfuegen, fuellen, kopieren, leeren, monatSprung, tageZwischen, zeilenZwischen, zellbreite } from './raster'
+import { einfuegen, fuellen, kopieren, labelBreiteHandy, leeren, monatSprung, tageZwischen, zeilenZwischen, zellbreite } from './raster'
 
 async function setup() {
   const s = await memoryDb()
@@ -38,5 +38,19 @@ describe('Raster plus (Etappe 4)', () => {
     expect(am(s, 'a', '2026-06-15')).toHaveLength(0)
     l.rueck()
     expect(am(s, 'a', '2026-06-16')).toHaveLength(1)
+  })
+})
+
+describe('Raster am Handy', () => {
+  it('Woche: bei 390 px mindestens 40 px je Tag, Namensspalte 72–88 px', () => {
+    const lw = labelBreiteHandy(390)
+    expect(lw).toBeGreaterThanOrEqual(72)
+    expect(lw).toBeLessThanOrEqual(88)
+    expect(zellbreite('woche', 390 - 26 - lw)).toBeGreaterThanOrEqual(40)
+  })
+  it('schmale und breite Handys bleiben im Rahmen', () => {
+    expect(labelBreiteHandy(320)).toBe(72)
+    expect(labelBreiteHandy(639)).toBe(88)
+    expect(zellbreite('woche', 360 - 26 - labelBreiteHandy(360))).toBeGreaterThanOrEqual(37)
   })
 })

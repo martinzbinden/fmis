@@ -135,3 +135,9 @@ export function vorTagen(datum: string, heute = todayIso()): string {
   if (t === 1) return 'gestern'
   return t > 0 ? `vor ${t} T.` : `in ${-t} T.`
 }
+
+/** Welche Woche liegt unter dem Tipp? Die Felder sind am Handy nur wenige Pixel breit: es zählt die nächstgelegene Woche nach der Lage des Tipps in der Zeile (-1: keine Wochen). */
+export function wocheUnterTipp(clientX: number, links: number, breite: number, anzahl: number): number {
+  if (breite <= 0 || anzahl <= 0) return -1
+  return Math.max(0, Math.min(anzahl - 1, Math.floor(((clientX - links) / breite) * anzahl)))
+}

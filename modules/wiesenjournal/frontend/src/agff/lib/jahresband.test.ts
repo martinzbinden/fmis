@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { memoryDb } from '../test/helpers'
 import { herdeAnlegen } from './herden'
 import { saveFertilizationEntry } from './fertilization'
-import { jahresband, vorTagen, wochenDesJahres } from './jahresband'
+import { jahresband, vorTagen, wocheUnterTipp, wochenDesJahres } from './jahresband'
 
 describe('Jahresband', () => {
   it('Wochen des Jahres: KW 1 bis 52/53, je Montag', () => {
@@ -41,5 +41,18 @@ describe('Jahresband', () => {
     expect(vorTagen('2026-06-16', '2026-06-16')).toBe('heute')
     expect(vorTagen('2026-06-15', '2026-06-16')).toBe('gestern')
     expect(vorTagen('2026-06-03', '2026-06-16')).toBe('vor 13 T.')
+  })
+})
+
+describe('wocheUnterTipp', () => {
+  it('nächstgelegene Woche nach der Lage des Tipps', () => {
+    // 53 Wochen auf 318 px: eine Woche ist 6 px breit
+    expect(wocheUnterTipp(10, 10, 318, 53)).toBe(0)
+    expect(wocheUnterTipp(10 + 159, 10, 318, 53)).toBe(26)
+    expect(wocheUnterTipp(10 + 318, 10, 318, 53)).toBe(52)
+    expect(wocheUnterTipp(0, 10, 318, 53)).toBe(0)
+    expect(wocheUnterTipp(999, 10, 318, 53)).toBe(52)
+    expect(wocheUnterTipp(50, 10, 0, 53)).toBe(-1)
+    expect(wocheUnterTipp(50, 10, 318, 0)).toBe(-1)
   })
 })

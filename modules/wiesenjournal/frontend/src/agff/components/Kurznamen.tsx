@@ -22,10 +22,10 @@ export function KurznamenHinweis({ jahr }: { jahr: number }) {
     <>
       {vorschlaege.length > 0 && aus !== jahr && (
         <div className="flex items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 pl-2 text-xs text-sky-950" data-testid="kurznamen-hinweis">
-          <button type="button" className="min-h-9 min-w-0 flex-1 truncate text-left font-medium underline sm:min-h-7" onClick={() => setOffen(true)}>
+          <button type="button" className="min-h-11 min-w-0 flex-1 truncate text-left text-sm font-medium underline sm:min-h-7 sm:text-xs" onClick={() => setOffen(true)}>
             ✂️ {vorschlaege.length} lange Parzellennamen: kürzere vorschlagen
           </button>
-          <button type="button" className="min-h-9 shrink-0 px-2 text-sky-900 underline sm:min-h-7" onClick={() => setAus(jahr)}>
+          <button type="button" className="min-h-11 shrink-0 px-2 text-sm text-sky-900 underline sm:min-h-7 sm:text-xs" onClick={() => setAus(jahr)}>
             nicht mehr zeigen
           </button>
         </div>
@@ -91,10 +91,10 @@ export function KurznamenDialog({ parcels, onClose }: { parcels: Parcel[]; onClo
       ) : (
         <>
           <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-            <button type="button" className="btn min-h-9 py-1 sm:min-h-7" onClick={() => setAn(new Set(vorschlaege.map((v) => v.parcel.id)))}>
+            <button type="button" className="btn py-1 sm:min-h-7" onClick={() => setAn(new Set(vorschlaege.map((v) => v.parcel.id)))}>
               Alle wählen
             </button>
-            <button type="button" className="btn min-h-9 py-1 sm:min-h-7" onClick={() => setAn(new Set())}>
+            <button type="button" className="btn py-1 sm:min-h-7" onClick={() => setAn(new Set())}>
               Keine
             </button>
             <span className="ml-auto text-xs text-gray-600" aria-live="polite">
@@ -141,7 +141,7 @@ export function KurznamenDialog({ parcels, onClose }: { parcels: Parcel[]; onClo
                   </div>
                   <button
                     type="button"
-                    className="btn mt-0.5 min-h-10 shrink-0 px-2 text-xs sm:min-h-9"
+                    className="btn mt-0.5 shrink-0 px-2 text-sm sm:min-h-9 sm:text-xs"
                     disabled={!n.trim()}
                     onClick={() => {
                       uebernehmen([p.id])

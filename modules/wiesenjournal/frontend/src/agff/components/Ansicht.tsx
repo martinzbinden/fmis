@@ -11,8 +11,13 @@ import {
   startAnsichtSetzen,
   startFrageSchliessen,
   startGefragt,
+  inSitzungGefragt,
+  loginAngebotBeantwortet,
   type Ansicht,
 } from '../lib/ansicht'
+import LoginAngebot from './LoginAngebot'
+import { useKonto } from './Konto'
+import { istDemoAnsicht } from '../lib/demoAnsicht'
 
 export function useStartAnsicht(): Ansicht {
   return useSyncExternalStore(ansichtAbonnieren, startAnsicht)
@@ -48,11 +53,18 @@ export function AnsichtUmschalter({ aktiv }: { aktiv: Ansicht }) {
   )
 }
 
-/** Einmal beim ersten Start: welche Ansicht beim Öffnen? (Vorgabe nach Gerät; jederzeit unter «Mehr» änderbar) */
+/** Einmal beim ersten Start: welche Ansicht beim Öffnen? Vorher ohne Anmeldung einmal das Login-Angebot. (Vorgabe nach Gerät; jederzeit unter «Mehr» änderbar) */
 export function StartFrage() {
   const gefragt = useSyncExternalStore(ansichtAbonnieren, startGefragt)
+  const login = useSyncExternalStore(ansichtAbonnieren, loginAngebotBeantwortet)
+  const sitzung = useSyncExternalStore(ansichtAbonnieren, inSitzungGefragt)
+  const konto = useKonto()
   const start = useStartAnsicht()
-  if (gefragt) return null
+  if (istDemoAnsicht()) return null
+  // Zuerst (einmal) das Login-Angebot, solange niemand angemeldet ist; während der Prüfung des Kontos noch nichts zeigen
+  if (!login && konto.art === 'pruefen') return null
+  if (!login && konto.art === 'gast') return <LoginAngebot />
+  if (gefragt || sitzung) return null
   return (
     <section className="card border-2 border-brand-300 p-3" aria-labelledby="startfrage-titel" data-testid="startfrage">
       <h2 id="startfrage-titel" className="text-sm font-semibold text-gray-800">
@@ -76,7 +88,7 @@ export function StartFrage() {
           </button>
         ))}
       </div>
-      <button type="button" className="mt-2 text-xs text-brand-700 underline" onClick={startFrageSchliessen}>
+      <button type="button" className="mt-2 inline-flex min-h-6 items-center text-xs text-brand-700 underline" onClick={startFrageSchliessen}>
         So lassen
       </button>
     </section>
@@ -93,7 +105,7 @@ export function StartAnsichtWahl() {
         Startansicht auf diesem Gerät
       </div>
       {ANSICHTEN.map((a) => (
-        <label key={a.key} className="flex min-h-10 cursor-pointer items-start gap-2 py-1">
+        <label key={a.key} className="flex min-h-11 cursor-pointer items-start gap-2 py-1">
           <input type="radio" name="startansicht" className="mt-1 h-4 w-4" checked={a.key === start} onChange={() => startAnsichtSetzen(a.key)} />
           <span>
             <span className="font-medium text-gray-800">

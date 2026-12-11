@@ -59,7 +59,7 @@ export default function ParzelleBearbeiten({ parcel, year, onClose }: { parcel: 
     const n =
       st.rows('usage_entries').filter((u) => u.parcel_id === parcel.id).length +
       st.rows('fertilization_shares').filter((x) => x.parcel_id === parcel.id).length
-    if (!window.confirm(n ? `«${parcel.name}» hat ${n} Einträge. Trotzdem löschen? Die Einträge verschwinden aus Raster und Bericht.` : `«${parcel.name}» löschen?`)) return
+    if (!window.confirm(n ? `«${parcel.name}» hat ${n} Einträge. Trotzdem löschen? Die Einträge verschwinden aus Übersicht und Bericht.` : `«${parcel.name}» löschen?`)) return
     await softDeleteRow('parcels', parcel.id)
     onClose()
   }

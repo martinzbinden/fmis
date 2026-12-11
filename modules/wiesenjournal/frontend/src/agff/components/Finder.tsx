@@ -77,7 +77,7 @@ export function FinderLeiste({
           <input
             ref={feld}
             type="search"
-            className="inp min-h-10 w-full pl-8 sm:min-h-9"
+            className="inp min-h-11 w-full pl-8 sm:min-h-9"
             placeholder={taste ? 'Parzelle suchen ( / )' : 'Parzelle suchen'}
             aria-label="Parzelle suchen"
             value={zustand.suche}
@@ -85,9 +85,9 @@ export function FinderLeiste({
             onChange={(e) => onZustand({ suche: e.target.value })}
           />
         </label>
-        <label className="flex items-center gap-1 text-xs text-gray-700">
+        <label className="flex items-center gap-1 text-sm text-gray-700 sm:text-xs">
           <span className={kompakt ? 'sr-only' : ''}>Sortieren</span>
-          <select className="inp min-h-10 py-1 text-xs sm:min-h-9" aria-label="Sortieren" value={zustand.sort} onChange={(e) => onZustand({ sort: e.target.value as Sortierung })}>
+          <select className="inp min-h-11 py-1 text-sm sm:min-h-9 sm:text-xs" aria-label="Sortieren" value={zustand.sort} onChange={(e) => onZustand({ sort: e.target.value as Sortierung })}>
             {(Object.keys(SORT_TEXT) as Sortierung[]).map((k) => (
               <option key={k} value={k}>
                 {SORT_TEXT[k]}
@@ -96,7 +96,7 @@ export function FinderLeiste({
           </select>
         </label>
         {!kompakt && zustand.sort === 'eigen' && (
-          <Link to="/parzellen?ordnen=1" className="text-xs text-brand-700 underline" data-testid="reihenfolge-link">
+          <Link to="/parzellen?ordnen=1" className="treffer inline-flex min-h-6 items-center text-sm text-brand-700 underline sm:text-xs" data-testid="reihenfolge-link">
             ↕ ändern
           </Link>
         )}
@@ -140,7 +140,7 @@ export function Stern({ parcel, gross = false, tabbar = true }: { parcel: Parcel
         e.stopPropagation()
         sternUmschalten(db(), parcel)
       }}
-      className={`flex shrink-0 items-center justify-center rounded-full text-lg leading-none hover:bg-amber-50 ${gross ? 'h-11 w-11' : 'h-9 w-9'} ${
+      className={`treffer flex shrink-0 items-center justify-center rounded-full text-lg leading-none hover:bg-amber-50 ${gross ? 'h-11 w-11' : 'h-9 w-9'} ${
         parcel.favorit ? 'text-[#b45309]' : 'text-gray-500'
       }`}
     >
@@ -221,7 +221,7 @@ export function ParzellenListe({
                   </>
                 )
                 return (
-                  <li key={`${g.key}-${p.id}`} className="flex items-center">
+                  <li key={`${g.key}-${p.id}`} data-parzelle-id={p.id} className="flex items-center">
                     {mehrfach ? (
                       <label className="flex min-h-11 flex-1 cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-brand-50">
                         <input type="checkbox" className="h-5 w-5" checked={an} onChange={(e) => onUmschalten!(p, e.target.checked)} />

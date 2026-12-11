@@ -3,6 +3,7 @@
 
 import type { Store } from '../db/store'
 import { addDaysIso, ANIMAL_CATEGORY_LABEL, todayIso } from './format'
+import { hatSchema } from './laufhofPlan'
 import type { AnimalCategory, Herde, HerdenAufenthalt, UsageEntry } from '../types'
 
 export type Ziel = { ort: 'weide'; parcel_id: string; tagweide?: boolean } | { ort: 'stall'; auslauf: 'L' | '0' }
@@ -131,6 +132,8 @@ export function stallAuslauf(s: Store, von: string, bis: string, bisHeute = toda
     if (a.ort !== 'stall' || !a.auslauf) continue
     const h = herden.get(a.herde_id)
     if (!h) continue
+    // Herde mit Wochenschema: «Stall, Laufhof» ist nur an den eingetragenen Schema-Tagen Laufhof (lib/laufhofPlan.ts)
+    if (a.auslauf === 'L' && hatSchema(h)) continue
     const ende = [a.bis ?? bisHeute, bis].sort()[0]
     for (let d = a.von > von ? a.von : von; d <= ende; d = addDaysIso(d, 1)) {
       const t = m.get(d) ?? new Map<AnimalCategory, 'L' | '0'>()

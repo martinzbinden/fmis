@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { ansichtenReihenfolge, isoWoche, montag, vorgabeAnsicht } from './ansicht'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ansichtenReihenfolge, inSitzungGefragt, isoWoche, loginAngebotBeantwortet, loginAngebotSchliessen, montag, startGefragt, vorgabeAnsicht } from './ansicht'
 
 describe('Ansichten', () => {
   it('Vorgabe: Handy Heute, Desktop Raster', () => {
@@ -17,5 +17,27 @@ describe('Ansichten', () => {
     expect(isoWoche('2025-12-29')).toEqual([2026, 1])
     expect(montag('2026-06-16')).toBe('2026-06-15')
     expect(montag('2026-06-15')).toBe('2026-06-15')
+  })
+})
+
+describe('Login-Angebot beim ersten Laden', () => {
+  const speicher = () => {
+    const m = new Map<string, string>()
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
+  }
+  afterEach(() => vi.unstubAllGlobals())
+  it('einmal: beantwortet bleibt beantwortet, die Startfrage wartet bis zur nächsten Sitzung', () => {
+    const lokal = speicher()
+    vi.stubGlobal('localStorage', lokal)
+    vi.stubGlobal('sessionStorage', speicher())
+    expect(loginAngebotBeantwortet()).toBe(false)
+    loginAngebotSchliessen()
+    expect(loginAngebotBeantwortet()).toBe(true)
+    expect(inSitzungGefragt()).toBe(true)
+    expect(startGefragt()).toBe(false)
+    // nächste Sitzung (neuer Tab): Angebot nicht mehr, Sitzung frei für die Startfrage
+    vi.stubGlobal('sessionStorage', speicher())
+    expect(loginAngebotBeantwortet()).toBe(true)
+    expect(inSitzungGefragt()).toBe(false)
   })
 })

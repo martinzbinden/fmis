@@ -93,7 +93,7 @@ export default function FragenPage() {
             {frage.seit && (
               <label className="flex items-center gap-1 text-sm text-gray-700">
                 seit
-                <input type="date" className="inp min-h-10" value={seit} onChange={(e) => e.target.value && setSeit(e.target.value)} />
+                <input type="date" className="inp" value={seit} onChange={(e) => e.target.value && setSeit(e.target.value)} />
               </label>
             )}
             <button type="button" className="btn" onClick={() => downloadCsv(`frage-${frage.key}-${year}.csv`, antwort.spalten, antwort.zeilen.map((z) => z.werte))} data-testid="frage-csv">
@@ -112,7 +112,7 @@ export default function FragenPage() {
                   navigate('/raster')
                 }}
               >
-                Als Chip im Raster: «{CHIP_TEXT[frage.chip]}»
+                Als Chip in der Übersicht: «{CHIP_TEXT[frage.chip]}»
               </button>
             )}
           </div>

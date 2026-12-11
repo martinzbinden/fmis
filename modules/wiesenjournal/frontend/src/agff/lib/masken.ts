@@ -7,7 +7,8 @@ import type { Store } from '../db/store'
 import { addDaysIso, num, todayIso } from './format'
 import { saveFertilizationEntry } from './fertilization'
 import { tageVonBis, type Erfasst, type Tiere } from './schnell'
-import type { FertilizerType, Parcel, UsageType, YieldUnit } from '../types'
+import { herbometerLesen, hoeheSpeicherwerte } from './weideZuwachs'
+import type { FertilizerType, Messart, Parcel, UsageType, YieldUnit } from '../types'
 
 export const SCHNITTE: UsageType[] = ['silage', 'duerrfutter_bel', 'duerrfutter_unbel', 'eingrasen']
 export const PFLEGE: UsageType[] = ['weide_putzen', 'saeuberungsschnitt', 'blacken_stechen', 'blacken_einzelstock', 'blacken_flaeche', 'uebersaat', 'saat', 'striegeln', 'pflug', 'aufwuchshoehe', 'sonstig']
@@ -176,9 +177,26 @@ export interface PflegeEingabe {
   datum: string
   /** Mittel, Mischung oder «Was?» (Spalte label) */
   label: string | null
-  /** Saatmenge kg/ha bzw. Aufwuchshöhe cm (Spalte value_num) */
+  /** Saatmenge kg/ha bzw. Aufwuchshöhe in cm oder (Herbometer, `hoehe_je` 'klick') in Klicks */
   wert: number | null
   notes?: string | null
+  /** nur Aufwuchshöhe */
+  messart?: Messart | null
+  hoehe_bezug?: 'vor' | 'nach' | null
+  /** nur Aufwuchshöhe mit dem Herbometer: Wert in Klicks oder cm (seit 0.44; ohne Angabe cm) */
+  hoehe_je?: 'klick' | 'cm'
+}
+
+/**
+ * Vorgabe für die Einheit der Herbometer-Höhe in der Pflege-Maske: wie die letzte Herbometer-Messung erfasst wurde
+ * (mit Klicks → Klicks), sonst die Einstellung «Herbometer» (Vorgabe Klicks).
+ */
+export function letzteHoeheEinheit(s: Store): 'klick' | 'cm' {
+  let best: { d: string; je: 'klick' | 'cm' } | null = null
+  for (const u of s.rows('usage_entries'))
+    if (u.usage_type === 'aufwuchshoehe' && u.messart === 'herbometer' && u.value_num != null && (!best || u.entry_date >= best.d))
+      best = { d: u.entry_date, je: u.klicks != null ? 'klick' : 'cm' }
+  return best?.je ?? herbometerLesen(s).je
 }
 
 export function pflegeSpeichern(s: Store, e: PflegeEingabe): Erfasst[] {
@@ -186,7 +204,13 @@ export function pflegeSpeichern(s: Store, e: PflegeEingabe): Erfasst[] {
   s.batch(() => {
     for (const p of e.parcels) {
       const id = crypto.randomUUID()
-      s.put('usage_entries', { id, parcel_id: p.id, entry_date: e.datum, usage_type: e.usage_type, label: e.label, value_num: e.wert, notes: e.notes ?? null, day_only: false })
+      const hoehe = e.usage_type === 'aufwuchshoehe'
+      // Herbometer in Klicks: Klicks wie abgelesen und cm (wie Weidewoche und Demo Grangeneuve), sonst nur value_num
+      const h = hoehe && e.wert != null ? hoeheSpeicherwerte(e.wert, { ...herbometerLesen(s), je: e.hoehe_je ?? 'cm' }, e.messart === 'herbometer') : { value_num: e.wert, klicks: null }
+      s.put('usage_entries', {
+        id, parcel_id: p.id, entry_date: e.datum, usage_type: e.usage_type, label: e.label, ...h, notes: e.notes ?? null, day_only: false,
+        messart: hoehe ? (e.messart ?? null) : null, hoehe_bezug: hoehe ? (e.hoehe_bezug ?? null) : null,
+      })
       out.push({ table: 'usage_entries', id })
     }
   })

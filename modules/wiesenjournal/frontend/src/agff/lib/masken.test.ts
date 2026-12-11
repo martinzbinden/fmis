@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { memoryDb } from '../test/helpers'
-import { duengenSpeichern, letzterGemeinsamerSchnitt, mengeProHa, offen, pflegeSpeichern, schnittNummer, schnittSpeichern, weideSpeichern } from './masken'
+import { duengenSpeichern, letzteHoeheEinheit, letzterGemeinsamerSchnitt, mengeProHa, offen, pflegeSpeichern, schnittNummer, schnittSpeichern, weideSpeichern } from './masken'
 import { rueckgaengig } from './schnell'
+import { herbometerSchreiben } from './weideZuwachs'
 
 async function setup() {
   const s = await memoryDb()
@@ -46,5 +47,23 @@ describe('Masken (Etappe 3)', () => {
     expect(s.rows('usage_entries').every((u) => u.usage_type === 'weide' && u.animal_category === 'rinder' && u.animal_count === 12 && u.day_only)).toBe(true)
     pflegeSpeichern(s, { usage_type: 'blacken_stechen', parcels: [a], datum: '2026-06-16', label: 'Harmony', wert: null })
     expect(s.rows('usage_entries').find((u) => u.usage_type === 'blacken_stechen')).toMatchObject({ parcel_id: 'a', label: 'Harmony' })
+  })
+  it('Pflege Aufwuchshöhe: Herbometer in Klicks speichert Klicks und cm (wie Demo Grangeneuve), sonst nur cm', async () => {
+    const { s, a, b } = await setup()
+    expect(letzteHoeheEinheit(s)).toBe('klick') // Einstellung «Herbometer», Vorgabe Klicks
+    pflegeSpeichern(s, { usage_type: 'aufwuchshoehe', parcels: [a], datum: '2026-06-10', label: null, wert: 14, messart: 'herbometer', hoehe_bezug: 'vor', hoehe_je: 'klick' })
+    expect(s.rows('usage_entries').find((u) => u.parcel_id === 'a')).toMatchObject({ value_num: 7, klicks: 14, messart: 'herbometer', hoehe_bezug: 'vor' })
+    // cm am Herbometer und Zollstock (Klick-Wahl gilt nur fürs Herbometer)
+    pflegeSpeichern(s, { usage_type: 'aufwuchshoehe', parcels: [b], datum: '2026-06-11', label: null, wert: 8, messart: 'herbometer', hoehe_je: 'cm' })
+    expect(letzteHoeheEinheit(s)).toBe('cm')
+    pflegeSpeichern(s, { usage_type: 'aufwuchshoehe', parcels: [b], datum: '2026-06-12', label: null, wert: 9, messart: 'zollstock', hoehe_je: 'klick' })
+    const hb = s.rows('usage_entries').filter((u) => u.parcel_id === 'b').sort((x, y) => (x.entry_date < y.entry_date ? -1 : 1))
+    expect(hb.map((u) => [u.value_num, u.klicks])).toEqual([[8, null], [9, null]])
+    expect(letzteHoeheEinheit(s)).toBe('cm') // Zollstock zählt nicht
+    // eigene Umrechnung aus der Einstellung
+    herbometerSchreiben(s, { klick_cm: 0.6 })
+    pflegeSpeichern(s, { usage_type: 'aufwuchshoehe', parcels: [a], datum: '2026-06-13', label: null, wert: 10, messart: 'herbometer', hoehe_je: 'klick' })
+    expect(s.rows('usage_entries').find((u) => u.entry_date === '2026-06-13')).toMatchObject({ value_num: 6, klicks: 10 })
+    expect(letzteHoeheEinheit(s)).toBe('klick')
   })
 })

@@ -7,7 +7,8 @@ import type { Store } from '../db/store'
 import { db } from '../db/db'
 import { useQuery } from '../hooks/useQuery'
 import { addDaysIso, ANIMAL_CATEGORY_LABEL, fmtDate, todayIso, UNIT_LABEL, usageDescription } from '../lib/format'
-import { ausnahmenAm, ausnahmeText, laufhofKategorien, laufhofSetzen, weideKategorien } from '../lib/laufhof'
+import { ausnahmenAm, ausnahmeText, aussenKategorien, aussenWert, laufhofKategorien, laufhofSetzen, weideKategorien } from '../lib/laufhof'
+import AussenLink from '../components/AussenLink'
 import { KUERZEL, rueckgaengig, schnellErfassen } from '../lib/schnell'
 import { aufenthaltAm, herdenListe, nutzungen, stallAuslauf } from '../lib/herden'
 import HerdenKarte from '../components/HerdenKarte'
@@ -24,9 +25,11 @@ import { ParzellenListe } from '../components/Finder'
 import { AnsichtUmschalter, StartFrage } from '../components/Ansicht'
 import Maske, { type MaskenArt } from '../components/Masken'
 import AutomatikDialog from '../components/Automatik'
+import { WeideWocheHinweis } from '../components/weide/WeideWoche'
 import { offen } from '../lib/masken'
 import { gemeinsamerTagSetzen } from '../lib/ansicht'
 import DailyLogEditor from '../components/DailyLogEditor'
+import LaufhofErinnerung from '../components/LaufhofErinnerung'
 import { useRegen } from '../hooks/useRegen'
 import { fmtRegen, regenSumme, regenTag, REGEN_QUELLE } from '../lib/regen'
 
@@ -47,7 +50,7 @@ function laden(s: Store, datum: string, kleineZeigen: boolean) {
   const usage = nutzungen(s, von, datum)
   const logs = s.rows('daily_farm_log').filter((l) => l.entry_date >= von && l.entry_date <= datum)
   const ausnahmen = s.rows('auslauf_ausnahmen')
-  const kategorien = laufhofKategorien(weideKategorien(usage), logs, ausnahmen.filter((a) => a.bis >= von && a.von <= datum))
+  const kategorien = laufhofKategorien(weideKategorien(usage), logs, ausnahmen.filter((a) => a.bis >= von && a.von <= datum), aussenKategorien(s, datum, datum))
   const heuteWeide = weideKategorien(usage.filter((u) => u.entry_date === datum)).get(datum) ?? new Set<AnimalCategory>()
   const log = logs.find((l) => l.entry_date === datum) ?? null
   const stall = stallAuslauf(s, datum, datum).get(datum) ?? new Map<AnimalCategory, 'L' | '0'>()
@@ -82,6 +85,8 @@ function laden(s: Store, datum: string, kleineZeigen: boolean) {
     stall,
     herden,
     log,
+    // Erweiterungspunkt «Auslauf von aussen»: massgeblicher Wert je Kategorie (nur anzeigen)
+    aussen: new Map(kategorien.flatMap((k) => { const a = aussenWert(s, datum, k); return a ? [[k, a] as const] : [] })),
     // Niederschlag von Hand je Tag (für Tageswert und 7-Tage-Summe; sonst automatisch von graswachstum.ch)
     regenHand: new Map(logs.filter((l) => l.niederschlag_mm != null).map((l) => [l.entry_date, Number(l.niederschlag_mm)])),
     ausnahmen,
@@ -109,7 +114,7 @@ export default function TagPage() {
   const { data } = useQuery((s) => laden(s, datum, kleineZeigen), [datum, kleineZeigen])
   const sichtbar = useMemo(() => new Set(data.klein.sichtbar.map((p) => p.id)), [data])
 
-  const [leiste, setLeiste] = useState<{ parcel: Parcel; ort: { x: number; y: number } } | null>(null)
+  const [leiste, setLeiste] = useState<{ parcel: Parcel; ort: { x: number; y: number }; tage?: string[] } | null>(null)
   const [editor, setEditor] = useState<Parcel | null>(null)
   const [editorGabe, setEditorGabe] = useState<'guelle' | 'mist' | undefined>(undefined)
   const [taetigkeit, setTaetigkeit] = useState<MaskenArt | null>(null)
@@ -195,6 +200,41 @@ export default function TagPage() {
   const allesN = data.gestern.length + data.laufhofGestern.length
   const istHeute = datum === heute
 
+  // «Wie gestern» rückt unter die Tätigkeiten, sobald es gestern etwas zu übernehmen gibt (0.47); sonst bleibt es unten
+  const gesternOben = allesN > 0
+  const gesternBlock = (
+    <section className="card p-3" aria-label="Wie gestern" data-testid="wie-gestern">
+      <div className="mb-2 flex items-center gap-2">
+        <h2 className="text-sm font-semibold text-gray-700">Wie gestern</h2>
+        {allesN > 0 && (
+          <button type="button" className="btn-primary ml-auto min-h-12 px-4 py-1.5 text-sm font-semibold" onClick={allesUebernehmen}>
+            Alles wie gestern
+          </button>
+        )}
+      </div>
+      {allesN === 0 ? (
+        <p className="text-sm text-gray-500">Nichts offen von gestern.</p>
+      ) : (
+        <ul className="divide-y">
+          {data.gestern.map((v, i) => (
+            <Abhaken key={v.key} titel={v.parcel.name} text={v.text} onHaken={() => gesternUebernehmen(i)} />
+          ))}
+          {data.laufhofGestern.map((l) => (
+            <Abhaken
+              key={`lf|${l.kategorie}`}
+              titel={`Laufhof ${ANIMAL_CATEGORY_LABEL[l.kategorie]}`}
+              text={l.wert === 'L' ? 'L Laufhof' : l.wert === '0' ? '0 kein Auslauf' : 'X Weide'}
+              onHaken={() => {
+                laufhofSetzen(db(), datum, l.kategorie, l.wert)
+                zeigeToast(`Laufhof ${ANIMAL_CATEGORY_LABEL[l.kategorie]}: ${l.wert}`, () => laufhofSetzen(db(), datum, l.kategorie, null))
+              }}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+
   return (
     <div
       className="mx-auto max-w-xl space-y-3 p-3"
@@ -215,25 +255,25 @@ export default function TagPage() {
       </div>
       <StartFrage />
       <div className="flex items-center gap-2">
-        <button type="button" className="btn h-10 w-10 p-0 text-lg" aria-label="Vortag" onClick={() => geheZu(addDaysIso(datum, -1))}>
+        <button type="button" className="btn h-11 w-11 p-0 text-lg" aria-label="Vortag" onClick={() => geheZu(addDaysIso(datum, -1))}>
           ‹
         </button>
         <div className="min-w-0 flex-1 text-center">
           <h1 className="truncate text-lg font-bold text-gray-800">{langesDatum(datum)}</h1>
           {!istHeute && (
-            <button type="button" className="text-xs text-brand-700 underline" onClick={() => geheZu(heute)}>
+            <button type="button" className="inline-flex min-h-11 items-center text-sm text-brand-700 underline sm:min-h-0 sm:text-xs" onClick={() => geheZu(heute)}>
               zu heute
             </button>
           )}
         </div>
-        <button type="button" className="btn h-10 w-10 p-0 text-lg" aria-label="Folgetag" onClick={() => geheZu(addDaysIso(datum, 1))}>
+        <button type="button" className="btn h-11 w-11 p-0 text-lg" aria-label="Folgetag" onClick={() => geheZu(addDaysIso(datum, 1))}>
           ›
         </button>
       </div>
       {data.parcels.length > 0 && (regenHeute || regen7.letzter) && (
         <button
           type="button"
-          className="mx-auto -mt-1 block text-center text-sm text-gray-700 hover:underline"
+          className="mx-auto -mt-1 flex min-h-11 flex-col items-center justify-center text-center text-sm text-gray-700 hover:underline"
           onClick={() => setTagesmeldung(true)}
           data-testid="regen-tag"
           aria-label={`Niederschlag ${regenHeute ? `${fmtRegen(regenHeute.mm)} mm${regenHeute.vonHand ? ', von Hand' : ''}` : 'noch kein Wert'}, letzte 7 Tage ${fmtRegen(regen7.mm)} mm${
@@ -255,6 +295,8 @@ export default function TagPage() {
         <p className="card p-4 text-sm text-gray-600">Für {datum.slice(0, 4)} sind noch keine Parzellen angelegt.</p>
       ) : (
         <>
+          {/* Weideleistung: Karte «Weidewoche abschliessen», bis die Woche abgeschlossen ist (Konzept 4.2) */}
+          {istHeute && <WeideWocheHinweis heute={heute} onToast={zeigeToast} />}
           <section aria-label="Tätigkeiten" data-testid="taetigkeiten">
             {/* Etappe 3: jede Tätigkeit öffnet ihre Maske (was – wo – wann, mehrere Parzellen) */}
             <div className="grid grid-cols-4 gap-2">
@@ -283,6 +325,8 @@ export default function TagPage() {
               🐄 Weide/Auslauf vorschlagen
             </button>
           </section>
+          {istHeute && <LaufhofErinnerung onToast={zeigeToast} />}
+          {gesternOben && gesternBlock}
           <section className="card p-3" aria-label="Laufhof">
             <h2 className="mb-2 text-sm font-semibold text-gray-700">Laufhof</h2>
             <div className="space-y-1.5">
@@ -292,6 +336,7 @@ export default function TagPage() {
                 const stall = data.stall.get(k) ?? null
                 const autoZeichen = aufWeide ? 'X' : (stall ?? 'auto')
                 const aus = ausnahmenAm(data.ausnahmen, datum, k)
+                const aussen = data.aussen.get(k)
                 const opt = (v: LaufhofWert, zeichen: string, titel: string) => (
                   <button
                     type="button"
@@ -299,7 +344,7 @@ export default function TagPage() {
                     aria-checked={w === v}
                     title={titel}
                     onClick={() => laufhofSetzen(db(), datum, k, v)}
-                    className={`h-9 min-w-[2.75rem] px-2 text-sm font-bold first:rounded-l-lg last:rounded-r-lg ${
+                    className={`h-11 min-w-[2.75rem] px-2 text-sm font-bold first:rounded-l-lg last:rounded-r-lg ${
                       w === v ? 'bg-brand-600 text-white' : 'bg-white text-gray-700 hover:bg-brand-50'
                     }`}
                   >
@@ -307,15 +352,22 @@ export default function TagPage() {
                   </button>
                 )
                 return (
-                  <div key={k}>
+                  <div key={k} data-laufhof-kategorie={k}>
                     <div className="flex items-center gap-2">
                       <span className="w-24 shrink-0 text-sm text-gray-700">{ANIMAL_CATEGORY_LABEL[k]}</span>
+                      {aussen ? (
+                        <span className={`min-w-0 text-sm italic ${aussen.teilmenge ? 'text-amber-700' : 'text-gray-600'}`} title={aussen.titel} data-testid="laufhof-aussen">
+                          <b className="font-mono not-italic">{aussen.wert}</b> {aussen.titel.split('\n')[0]}{' '}
+                          {aussen.link && <AussenLink link={aussen.link} className="inline-flex min-h-11 items-center text-brand-700 underline" />}
+                        </span>
+                      ) : (
                       <div role="radiogroup" aria-label={`Laufhof ${ANIMAL_CATEGORY_LABEL[k]}`} className="flex divide-x rounded-lg ring-1 ring-gray-300">
                         {opt(null, autoZeichen, aufWeide ? 'auto: auf Weide' : stall ? 'auto: Herde im Stall' : 'auto: X, wenn auf Weide')}
                         {opt('L', 'L', 'Laufhof')}
                         {opt('0', '0', 'kein Auslauf')}
                       </div>
-                      <button type="button" className="ml-auto inline-flex min-h-10 items-center px-2 text-xs text-amber-800 underline sm:min-h-6" onClick={() => setAusnahme(k)}>
+                      )}
+                      <button type="button" className="ml-auto inline-flex min-h-11 items-center px-2 text-sm text-amber-800 underline sm:min-h-6 sm:text-xs" onClick={() => setAusnahme(k)}>
                         Ausnahme
                       </button>
                     </div>
@@ -332,36 +384,7 @@ export default function TagPage() {
 
           <HerdenKarte datum={datum} herden={data.herden} parcels={data.parcels} onToast={zeigeToast} />
 
-          <section className="card p-3" aria-label="Wie gestern" data-testid="wie-gestern">
-            <div className="mb-2 flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-gray-700">Wie gestern</h2>
-              {allesN > 0 && (
-                <button type="button" className="btn-primary ml-auto px-3 py-1.5 text-sm" onClick={allesUebernehmen}>
-                  Alles wie gestern
-                </button>
-              )}
-            </div>
-            {allesN === 0 ? (
-              <p className="text-sm text-gray-500">Nichts offen von gestern.</p>
-            ) : (
-              <ul className="divide-y">
-                {data.gestern.map((v, i) => (
-                  <Abhaken key={v.key} titel={v.parcel.name} text={v.text} onHaken={() => gesternUebernehmen(i)} />
-                ))}
-                {data.laufhofGestern.map((l) => (
-                  <Abhaken
-                    key={`lf|${l.kategorie}`}
-                    titel={`Laufhof ${ANIMAL_CATEGORY_LABEL[l.kategorie]}`}
-                    text={l.wert === 'L' ? 'L Laufhof' : l.wert === '0' ? '0 kein Auslauf' : 'X Weide'}
-                    onHaken={() => {
-                      laufhofSetzen(db(), datum, l.kategorie, l.wert)
-                      zeigeToast(`Laufhof ${ANIMAL_CATEGORY_LABEL[l.kategorie]}: ${l.wert}`, () => laufhofSetzen(db(), datum, l.kategorie, null))
-                    }}
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
+          {!gesternOben && gesternBlock}
 
           {data.faellig.length > 0 && (
             <section className="card p-3" aria-label="Könnte fällig sein" data-testid="faellig">
@@ -389,7 +412,7 @@ export default function TagPage() {
             <div className="mb-1 flex items-center gap-2">
               <h2 className="text-sm font-semibold text-gray-700">In der Nähe</h2>
               {naehe.status !== 'suchen' && (
-                <button type="button" className="btn ml-auto px-2 py-1 text-xs" onClick={naeheSuchen}>
+                <button type="button" className="btn ml-auto px-3 py-1 text-sm sm:text-xs" onClick={naeheSuchen}>
                   {naehe.status === 'aus' ? '◎ Standort verwenden' : '↻ neu suchen'}
                 </button>
               )}
@@ -412,7 +435,7 @@ export default function TagPage() {
           <section className="card p-3" aria-label="Erfasst" data-testid="erfasst">
             <div className="mb-1 flex items-center gap-2">
               <h2 className="text-sm font-semibold text-gray-700">Erfasst {istHeute ? 'heute' : 'an diesem Tag'}</h2>
-              <button type="button" className="btn ml-auto text-xs" onClick={(e) => setWahlOrt(ortVon(e.currentTarget))}>
+              <button type="button" className="btn ml-auto text-sm sm:text-xs" onClick={(e) => setWahlOrt(ortVon(e.currentTarget))}>
                 ＋ Parzelle …
               </button>
             </div>
@@ -422,7 +445,7 @@ export default function TagPage() {
               <ul className="divide-y">
                 {data.erfasst.map((x) => (
                   <li key={x.id}>
-                    <button type="button" className="flex w-full items-center gap-2 py-2 text-left text-sm" onClick={() => setEditor(x.parcel)}>
+                    <button type="button" className="flex min-h-11 w-full items-center gap-2 py-2 text-left text-sm" onClick={() => setEditor(x.parcel)}>
                       <span className="text-brand-700">✓</span>
                       <span className="font-medium">{x.parcel.name}</span>
                       <span className="truncate text-gray-600">{x.text}</span>
@@ -443,7 +466,7 @@ export default function TagPage() {
                       {o.parcelIds.map((id) => {
                         const parcel = db().get('parcels', id)
                         return parcel ? (
-                          <button key={id} type="button" className="btn min-h-9 px-2 text-xs sm:min-h-7" onClick={() => setNachtragen({ parcel, datum: o.datum })}>
+                          <button key={id} type="button" className="btn min-h-11 px-3 text-sm sm:min-h-7 sm:text-xs" onClick={() => setNachtragen({ parcel, datum: o.datum })}>
                             {parcel.name} nachtragen
                           </button>
                         ) : null
@@ -483,9 +506,10 @@ export default function TagPage() {
         <KuerzelLeiste
           key={leiste.parcel.id}
           parcel={leiste.parcel}
-          tage={[datum]}
+          tage={leiste.tage ?? [datum]}
           ort={leiste.ort}
           onClose={leisteZu}
+          onTage={(tage) => setLeiste((l) => (l ? { ...l, tage } : l))}
           onDetails={(neueGabe) => {
             setEditorGabe(neueGabe)
             setEditor(leiste.parcel)
@@ -519,7 +543,7 @@ export default function TagPage() {
 function Abhaken({ titel, text, onHaken }: { titel: string; text: string; onHaken: (el: HTMLElement) => void }) {
   return (
     <li>
-      <button type="button" className="flex min-h-11 w-full items-center gap-3 py-2 text-left" onClick={(e) => onHaken(e.currentTarget)} aria-label={`${titel}: ${text} übernehmen`}>
+      <button type="button" className="flex min-h-12 w-full items-center gap-3 py-2 text-left" onClick={(e) => onHaken(e.currentTarget)} aria-label={`${titel}: ${text} übernehmen`}>
         {/* leerer Kreis: noch nicht erledigt (Befund R10); beim Darüberfahren der Haken als Vorschau */}
         <span className="group/k flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-brand-700 text-transparent hover:text-brand-700" aria-hidden>
           ✓

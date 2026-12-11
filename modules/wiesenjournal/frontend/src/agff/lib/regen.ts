@@ -57,7 +57,7 @@ export type RegenSpeicher = Record<string, RegenJahr>
 
 export class RegenFehler extends Error {}
 
-type Fetch = (url: string) => Promise<Response>
+export type Fetch = (url: string) => Promise<Response>
 
 export function zelleFuer(g: RegenGitter, lng: number, lat: number): { col: number; row: number } | null {
   const col = Math.floor(((lng - g.x0) / (g.x1 - g.x0)) * g.ncol)
@@ -85,7 +85,7 @@ export function standortFuer(parcels: { season_year: number; base_geometry: stri
   return { lat: median(m.map((x) => x[0])), lng: median(m.map((x) => x[1])) }
 }
 
-async function json(url: string, f: Fetch): Promise<unknown | null> {
+export async function json(url: string, f: Fetch): Promise<unknown | null> {
   let r: Response
   try {
     r = await f(url)

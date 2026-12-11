@@ -4,7 +4,7 @@
 
 import type { Store } from '../db/store'
 import { addDaysIso, ANIMAL_CATEGORY_LABEL } from './format'
-import { laufhofSetzen } from './laufhof'
+import { aussenWert, laufhofSetzen } from './laufhof'
 import { KUERZEL, schnellErfassen, type Erfasst, type Kuerzel, type Tiere } from './schnell'
 import { pointInMulti, toLv, type LvMulti } from './geo'
 import { nutzungen } from './herden'
@@ -70,7 +70,7 @@ export function laufhofGestern(s: Store, datum: string, kategorien: readonly Ani
   const feld = (k: AnimalCategory) => `laufhof_${k}` as keyof DailyFarmLog
   return kategorien
     .map((k) => ({ kategorie: k, wert: (g?.[feld(k)] ?? null) as LaufhofWert }))
-    .filter((x) => x.wert != null && (h?.[feld(x.kategorie)] ?? null) == null)
+    .filter((x) => x.wert != null && (h?.[feld(x.kategorie)] ?? null) == null && !aussenWert(s, datum, x.kategorie))
 }
 
 /** Alle Vorschläge von gestern auf einmal übernehmen (Nutzungen und von Hand gesetzter Laufhof). */

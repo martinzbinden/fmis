@@ -6,17 +6,27 @@
 
 import type {
   AuslaufAusnahme,
+  AuslaufVonAussenFn,
+  Ballenart,
   Herde,
   HerdenAufenthalt,
+  Milchkontrolle,
   DailyFarmLog,
   Einstellung,
   FertilizationEntry,
   FertilizationShare,
   FertilizerType,
+  Futtermittel,
   Parcel,
+  Stallration,
+  StockEntnahme,
+  Lagerort,
+  Tierverkauf,
   Trip,
   UsageEntry,
   WeedObservation,
+  WeideParzelle,
+  WeideWoche,
 } from '../types'
 import { DEFAULTS, SEED_FERTILIZER_TYPES } from './seed'
 
@@ -33,6 +43,15 @@ export interface TableTypes {
   herden: Herde
   herden_aufenthalte: HerdenAufenthalt
   einstellungen: Einstellung
+  futtermittel: Futtermittel
+  stallrationen: Stallration
+  weide_wochen: WeideWoche
+  ballenarten: Ballenart
+  weide_parzellen: WeideParzelle
+  stock_entnahmen: StockEntnahme
+  milchkontrollen: Milchkontrolle
+  tierverkaeufe: Tierverkauf
+  lagerorte: Lagerort
 }
 export type Table = keyof TableTypes
 export const TABLES: Table[] = [
@@ -48,6 +67,15 @@ export const TABLES: Table[] = [
   'herden',
   'herden_aufenthalte',
   'einstellungen',
+  'futtermittel',
+  'stallrationen',
+  'weide_wochen',
+  'ballenarten',
+  'weide_parzellen',
+  'stock_entnahmen',
+  'milchkontrollen',
+  'tierverkaeufe',
+  'lagerorte',
 ]
 
 /**
@@ -55,7 +83,7 @@ export const TABLES: Table[] = [
  * Betriebseinstellungen und liegen in der Tabelle «einstellungen» (Entscheid des Betriebs 16.11.2026: mit der Cloud abgleichen).
  * «regen»: von graswachstum.ch geholte Regenmengen (lib/regen.ts), jedes Gerät holt sie selbst.
  */
-export const GERAET_EINSTELLUNGEN = new Set(['schema', 'angelegt', 'regen'])
+export const GERAET_EINSTELLUNGEN = new Set(['schema', 'angelegt', 'regen', 'temperatur'])
 
 export type Snapshot = { [K in Table]: TableTypes[K][] } & { settings: Record<string, unknown> }
 export type Change = ({ table: Table; row: { id: string } } | { table: 'settings'; key: string; value: unknown }) & {
@@ -122,6 +150,14 @@ export class Store {
   lastError: string | null = null
   loadMs = 0
   onChanges: ((changes: Change[]) => void) | null = null
+  /**
+   * Erweiterungspunkt «Auslauf von aussen» (optional, im Journal selbst nie gesetzt): Eine einbettende Anwendung (FMIS)
+   * liefert je Tag und Kategorie den massgeblichen Laufhof-Wert { wert, titel, teilmenge, link? } oder null (= Tagesjournal
+   * gilt). Gesetzt zeigen Raster, Tagesmeldung, Laufhof-Auswahl, Heute, Automatik, «wie gestern» und Druck diesen Wert statt der
+   * Auswahl; geschrieben werden diese Felder nicht. Setzen mit `auslaufVonAussenSetzen` (löst eine Neuberechnung der Ansichten
+   * aus; bei geänderten Quelldaten erneut aufrufen). Beschreibung: docs/einbettung.md.
+   */
+  auslaufVonAussen: AuslaufVonAussenFn | null = null
   private changeHoerer = new Set<(changes: Change[]) => void>()
 
   private constructor(readonly persist: Persist) {
@@ -279,6 +315,13 @@ export class Store {
     this.writing = Promise.all([this.writing, geschrieben]).then(() => undefined)
     this.onChanges?.(changes)
     this.changeHoerer.forEach((h) => h(changes))
+    this.emit()
+  }
+
+  /** Erweiterungspunkt «Auslauf von aussen» setzen oder entfernen (null); die Ansichten rechnen neu. */
+  auslaufVonAussenSetzen(fn: AuslaufVonAussenFn | null): void {
+    this.auslaufVonAussen = fn
+    this.version++
     this.emit()
   }
 

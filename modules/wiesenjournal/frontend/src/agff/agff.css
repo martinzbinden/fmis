@@ -33,23 +33,31 @@
 @layer components {
   /* Eingabefelder einheitlich; Ränder mit 3 : 1 Kontrast (Befund R13) */
   .inp {
-    @apply rounded border border-gray-500 bg-white px-2 py-1.5 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600;
+    @apply min-h-11 rounded border border-gray-500 bg-white px-2 py-1.5 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600 sm:min-h-0;
   }
-  /* Treffer am Handy mindestens 40 px, am Desktop 32 px (Befund R9) */
+  /* Treffer am Handy mindestens 44 px (Knöpfe, Befund C5) bzw. 40 px (Chips), am Desktop 32 px (Befund R9) */
   .btn {
-    @apply inline-flex min-h-10 items-center justify-center gap-1 rounded-lg border border-gray-400 bg-white px-3 py-1.5 text-sm font-medium text-gray-800 active:bg-gray-100 disabled:opacity-50 sm:min-h-8;
+    @apply inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-gray-400 bg-white px-3 py-1.5 text-sm font-medium text-gray-800 active:bg-gray-100 disabled:opacity-50 sm:min-h-8;
   }
   .btn-primary {
-    @apply inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-medium text-white active:bg-brand-800 disabled:opacity-50 sm:min-h-8;
+    @apply inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-medium text-white active:bg-brand-800 disabled:opacity-50 sm:min-h-8;
   }
   .chip {
-    @apply inline-flex min-h-10 items-center rounded-full border px-3 py-0.5 text-xs font-medium sm:min-h-7;
+    @apply inline-flex min-h-11 items-center rounded-full border px-3 py-0.5 text-sm font-medium sm:min-h-7 sm:text-xs;
   }
   .chip-on {
     @apply border-brand-700 bg-brand-100 text-brand-900;
   }
   .chip-off {
     @apply border-gray-500 text-gray-700;
+  }
+  /* Tippfläche am Handy mindestens 44×44 px, auch wenn die sichtbare Form kleiner ist (0.47): unsichtbare Fläche per ::before */
+  .treffer {
+    @apply relative;
+  }
+  /* Rollbare Tabellen sind Bezugsrahmen: ihre sr-only-Zellen (position: absolute) laufen sonst über den Rand und machen die Seite breit (Weideleistung bei 390 px, 0.63) */
+  .overflow-x-auto {
+    @apply relative;
   }
   .card {
     @apply rounded-lg bg-white shadow-sm ring-1 ring-black/5;
@@ -106,6 +114,14 @@
   align-items: flex-start;
   margin-bottom: 2mm;
   font-size: 8pt;
+}
+.dr-muster {
+  margin-top: 1mm;
+  padding: 0.5mm 2mm;
+  border: 0.4mm solid #000;
+  font-size: 9pt;
+  font-weight: 700;
+  display: inline-block;
 }
 .dr-titel {
   font-size: 14pt;
@@ -247,6 +263,38 @@
   font-size: 5.5pt;
   color: #4b5563;
 }
+/* Druckseite «Tierverkäufe» (0.50): Schrift grösser als im Raster, die Tabelle hat nur wenige Zeilen */
+.dr-vk {
+  table-layout: auto;
+  margin-bottom: 4mm;
+  font-size: 9pt;
+}
+.dr-vk th,
+.dr-vk td {
+  padding: 0.6mm 1.5mm;
+  white-space: normal;
+  text-align: left;
+  font-size: 9pt;
+}
+.dr-vk thead th {
+  font-size: 8.5pt;
+  background: #f3f4f6;
+}
+.dr-vk .dr-zahl {
+  text-align: right;
+  font-size: 9pt;
+}
+.dr-vk-summe td {
+  font-weight: 700;
+  border-top: 0.5mm solid #4b5563;
+}
+.dr-vk-klein {
+  width: auto;
+  min-width: 120mm;
+}
+.dr-vk-fuss {
+  font-size: 7pt;
+}
 @media print {
   html,
   body {
@@ -257,6 +305,58 @@
     margin: 0;
     padding: 0;
   }
+  /* kein Rand unter dem Inhalt und kein Abstand über der ersten Seite: sonst läuft die letzte Seite auf eine leere Folgeseite über */
+  main#inhalt {
+    padding-bottom: 0;
+  }
+  [data-testid='druck'] > * {
+    margin-top: 0 !important;
+  }
+}
+
+@media (max-width: 639px) {
+  /* Ankreuzfelder: die ganze Zeile antippbar, mindestens 44 px hoch (0.47) */
+  label:has(> input[type='checkbox']),
+  label:has(> input[type='radio']) {
+    min-height: 2.75rem;
+    align-items: center;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+  }
+  /* Zoom-Knöpfe der Karte 44 px */
+  .leaflet-touch .leaflet-bar a {
+    width: 44px !important;
+    height: 44px !important;
+    line-height: 44px !important;
+    font-size: 24px;
+  }
+  .treffer::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* Zeile kurz hervorheben (GPS-Knopf, Karte): Parzelle in Übersicht und Auswahllisten; der Rahmen liegt über den Zellen */
+@keyframes zeile-hervor {
+  0%, 60% { outline-color: #eab308; background-color: #fef08a; }
+  100% { outline-color: transparent; background-color: transparent; }
+}
+.zeile-hervor {
+  outline: 4px solid transparent;
+  outline-offset: -4px;
+  animation: zeile-hervor 2.4s ease-out;
+}
+.zeile-hervor > [role='rowheader'] {
+  animation: zeile-hervor 2.4s ease-out;
 }
 
 /* FMIS: benanntes Druckformat (tools/agff_journal.py) */

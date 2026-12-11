@@ -13,7 +13,8 @@ export const DEFAULTS: Record<Table, Record<string, unknown>> = {
   },
   usage_entries: {
     ...base, parcel_id: '', entry_date: '', usage_type: 'weide', animal_category: null, day_only: false, animal_count: null,
-    animal_group: null, label: null, value_num: null, yield_amount: null, yield_unit: null, notes: null,
+    animal_group: null, label: null, value_num: null, yield_amount: null, yield_unit: null, notes: null, messart: null,
+    hoehe_bezug: null, klicks: null, ernte: null,
   },
   fertilizer_types: {
     ...base, code: '', name: '', unit: 'm3', n_kg_per_unit: 0, n_avail_pct: 0, p2o5_kg_per_unit: 0, k2o_kg_per_unit: 0,
@@ -28,16 +29,40 @@ export const DEFAULTS: Record<Table, Record<string, unknown>> = {
   daily_farm_log: {
     ...base, entry_date: '', laufhof_kuehe: null, laufhof_rinder: null, laufhof_kaelber: null, laufhof_galtkuehe: null,
     laufhof_schafe: null, laufhof_legehennen: null, wetter_code: null, niederschlag_mm: null, mond_phase: null, animal_counts: null,
-    notes: null,
+    brix: null, notes: null,
   },
   weed_observations: {
     ...base, season_year: 0, parcel_id: null, observed_at: '', weed_type: 'blacken', weed_name: null, severity: null,
     treatment: null, treated_at: null, source: 'karte', geometry: '', accuracy_m: null, photo: null, notes: null,
   },
   auslauf_ausnahmen: { ...base, kategorie: 'kuehe', grund: 'andere', freitext: null, anzahl: null, tier: null, von: '', bis: '' },
-  herden: { ...base, name: '', kategorie: 'kuehe', anzahl: null, sort_order: 0, aktiv: true, notes: null },
+  herden: { ...base, name: '', kategorie: 'kuehe', anzahl: null, sort_order: 0, aktiv: true, notes: null, lg_kg: null, bedarf_mj: null, stallanteil_pct: 0,
+    laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null },
   herden_aufenthalte: { ...base, herde_id: '', ort: 'weide', parcel_id: null, auslauf: null, tagweide: false, von: '', bis: null },
   einstellungen: { ...base, wert: null },
+  futtermittel: {
+    ...base, name: '', gruppe: 'grund', ts_pct: null, nel_mj: null, rp_g: null, apde_g: null, quelle: 'eigen', quelle_ref: null,
+    aktiv: true, sort_order: 0, notes: null,
+  },
+  stallrationen: { ...base, gilt_ab: '', herde_id: null, posten: '[]', notes: null },
+  weide_wochen: {
+    ...base, bis: '', weidetage: 0, kuehe: null, milch_kg: null, milch_tage: null, kaelbermilch_kg_tag: 0, hausmilch_kg_tag: 0,
+    fett_pct: null, eiweiss_pct: null, laktose_pct: null, harnstoff_mg_dl: null, zellzahl: null, laktationstage: null,
+    weidestunden: null, flaeche_a: null, abgeschlossen: false, hinweise_ok: '[]', notes: null,
+  },
+  // seit 0.37: eigene Ballenarten (Ballenrechner) und eingetragene Angaben je Parzelle (Übersicht je Parzelle)
+  ballenarten: { ...base, name: '', gewicht_kg: null, ts_pct: null, bestimmt: 'geschaetzt', sort_order: 0, notes: null },
+  weide_parzellen: { ...base, parcel_id: '', jahr: 0, weidebeginn: null, weideende: null, schnitte: null, umtriebe: null, notes: null },
+  // seit 0.42: Entnahme aus dem Lager und Herdenstruktur an der Milchkontrolle (Grangeneuve)
+  stock_entnahmen: { ...base, bis: '', tage: 7, futtermittel_id: null, kg: null, bezug: 'fs', ts_pct: null, kuehe: null, notes: null },
+  milchkontrollen: {
+    ...base, datum: '', kuehe: null, laktationstage: null, milch_kg_kuh: null, kuehe_unter60: null, kuehe_60_200: null,
+    kuehe_ueber200: null, erstlaktierende: null, mehrlaktierende: null, notes: null,
+  },
+  // seit 0.49: verkaufte Tiere (Fleisch) einer Herde; keine Käufer, keine Namen
+  tierverkaeufe: { ...base, datum: '', herde_id: null, kategorie: 'jungtier', anzahl: null, gewicht_kg: null, gewicht_art: 'sg', ausbeute_pct: null, erloes_chf: null, notes: null },
+  // seit 0.53: Lagerorte für Futter (Standort, Foto); Schnitte und Entnahmen zeigen per ID darauf
+  lagerorte: { ...base, name: '', art: 'heustock', geometry: null, accuracy_m: null, photo: null, leer_seit: null, aktiv: true, sort_order: 0, notes: null },
   trips: { ...base, source: 'live', label: null, started_at: '', ended_at: null, points: '[]', gaps: '[]', file_name: null, notes: null },
 }
 

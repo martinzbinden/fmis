@@ -6,6 +6,7 @@
 // - fertilization_entries: duengung_code ↔ code, track_id ↔ trip_id; geplante Gaben (is_planned) bleiben draussen
 // - usage_entries: geplante Nutzungen (is_planned) bleiben draussen
 // - daily_farm_log: Laufhof als Zeichen X/L/0 (ältere Geräte: true/false)
+// - JSON-Felder (usage_entries.ernte, daily_farm_log.brix): im Store Objekte, im FMIS JSON-Text (schema/0030)
 // - einstellungen: im FMIS «journal_einstellungen» mit uuid aus dem Schlüssel und Wert als JSON-Text
 // - herden / herden_aufenthalte: abgeleitet aus den Herdengruppen des Moduls Tiere (herd_groups, herd_stays). Dort
 //   laufen Stall und Weide nebeneinander; das AGFF-Journal kennt je Tag nur einen Ort. Darum gilt die Weide, der
@@ -31,6 +32,22 @@ export function laufhofZeichen(v: unknown): 'X' | 'L' | '0' | null {
   return null
 }
 
+/** Spalten, die im FMIS JSON-Text sind und im AGFF-Store Objekte (schema/0030_agff_journal_065.sql) */
+export const JSON_SPALTEN: Partial<Record<WjTabelle, readonly string[]>> = {
+  usage_entries: ['ernte'],
+  daily_farm_log: ['brix'],
+}
+
+function jsonLesen(v: unknown): unknown {
+  if (v == null || v === '') return null
+  if (typeof v !== 'string') return v
+  try {
+    return JSON.parse(v)
+  } catch {
+    return null
+  }
+}
+
 /** FMIS-Zeile → AGFF-Zeile (oder null, wenn sie nicht ins Journal gehört, z.B. geplante Gaben). */
 export function vonFmis(tabelle: WjTabelle, r: Zeile): Zeile | null {
   if ((tabelle === 'usage_entries' || tabelle === 'fertilization_entries') && r.is_planned === true) return null
@@ -46,6 +63,7 @@ export function vonFmis(tabelle: WjTabelle, r: Zeile): Zeile | null {
   }
   if (tabelle === 'fertilization_entries') out.incomplete = r.incomplete === true
   if (tabelle === 'daily_farm_log') for (const k of Object.keys(r)) if (k.startsWith('laufhof_')) out[k] = laufhofZeichen(r[k])
+  for (const k of JSON_SPALTEN[tabelle] ?? []) if (k in out) out[k] = jsonLesen(out[k])
   return out
 }
 
@@ -75,6 +93,7 @@ export function nachFmis(tabelle: WjTabelle, r: Zeile, spalten: readonly string[
   // «gelan» ist im FMIS 'fields' (aus dem Kulturen-Modul) oder 'excel': den gespeicherten Wert behalten
   if (tabelle === 'parcels' && out.source === 'gelan') delete out.source
   if (tabelle === 'daily_farm_log') for (const k of Object.keys(out)) if (k.startsWith('laufhof_')) out[k] = laufhofZeichen(out[k])
+  for (const k of JSON_SPALTEN[tabelle] ?? []) if (k in out) out[k] = out[k] == null ? null : JSON.stringify(out[k])
   return out
 }
 
@@ -129,7 +148,9 @@ export function herdenVonTiere(t: TiereDaten): Herde[] {
       let max = 0
       for (const [k, n] of b) if (n > max) [kategorie, max] = [k, n]
       const anzahl = [...b.values()].reduce((s, n) => s + n, 0)
-      return { id: g.id, name: g.name, kategorie, anzahl: anzahl || null, sort_order: g.sort_order, aktiv: g.active, notes: g.notes, updated_at: g.updated_at, deleted_at: null }
+      // Laufhof-Schema der AGFF-Herden (0.64) bewusst leer: im FMIS steht es an der Tiergruppe (herd_groups.laufhof_days …)
+      // und wirkt über das Auslaufjournal; leer rechnet das AGFF-Journal wie ohne Schema (docs/wiesenjournal-agff.md).
+      return { id: g.id, name: g.name, kategorie, anzahl: anzahl || null, sort_order: g.sort_order, aktiv: g.active, notes: g.notes, laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null, updated_at: g.updated_at, deleted_at: null }
     })
 }
 

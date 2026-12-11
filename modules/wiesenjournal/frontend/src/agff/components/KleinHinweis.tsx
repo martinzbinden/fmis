@@ -19,7 +19,7 @@ export default function KleinHinweis({
   return (
     <p className={`text-xs text-gray-500 ${className}`} data-testid="klein-hinweis">
       {was} (&lt; {grenzeText(grenze)}) {zeigen ? 'eingeblendet' : 'ausgeblendet'} ·{' '}
-      <button type="button" className="inline-flex min-h-10 items-center px-1 text-brand-800 underline sm:min-h-6" onClick={onUmschalten}>
+      <button type="button" className="inline-flex min-h-11 items-center px-1 text-brand-800 underline sm:min-h-6" onClick={onUmschalten}>
         {zeigen ? 'wieder ausblenden' : 'zeigen'}
       </button>
     </p>

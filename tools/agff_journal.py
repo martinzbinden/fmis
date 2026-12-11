@@ -44,6 +44,10 @@ IMPORT_RE = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)['"](\.{1
 ROUTER_RE = re.compile(r"""from\s+(['"])react-router-dom\1""")
 # Das FMIS-Repo ist öffentlich und enthält keine Personennamen: «Wunsch Martin» usw. in AGFF-Kommentaren wird neutral
 NAMEN_RE = re.compile(r'\b(Entscheid|Wunsch|Vorgabe|Go|Freigabe|von) Martin\b')
+# weitere Formen: «…, Martin 22.11.2026» (Datum dahinter) → «…, Betrieb 22.11.2026»; «Wunsch E. Leisen» (Wunsch einer
+# Person mit Initiale) → «Wunsch aus der Praxis». Literaturangaben («Leisen et al. 2013») bleiben.
+NAMEN_DATUM_RE = re.compile(r'\bMartin(?= \d{1,2}\.\d{1,2}\.\d{4})')
+WUNSCH_PERSON_RE = re.compile(r'\b(Wunsch|Wünsche) [A-ZÄÖÜ]\. [A-ZÄÖÜ][a-zäöü]+\b')
 
 
 def git(*args: str, cwd: Path = CACHE) -> str:
@@ -159,6 +163,8 @@ def umformen(pfad: str, text: str) -> str:
         text = ROUTER_RE.sub(f"from '{rel}'", text)
     if pfad.endswith(('.ts', '.tsx', '.css', '.md')):
         text = NAMEN_RE.sub(lambda m: f'{m.group(1)} des Betriebs' if m.group(1) != 'von' else 'vom Betrieb', text)
+        text = NAMEN_DATUM_RE.sub('Betrieb', text)
+        text = WUNSCH_PERSON_RE.sub(lambda m: f'{m.group(1)} aus der Praxis', text)
     return text
 
 

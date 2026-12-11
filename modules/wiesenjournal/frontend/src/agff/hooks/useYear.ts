@@ -1,12 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import { JAHR_KEY, lokal } from '../lib/speicher'
 
 // Gewählte Saison (Jahr) — pro Gerät gemerkt, für alle Seiten gleich.
-const KEY = 'journal_season_year'
+const KEY = JAHR_KEY
 const listeners = new Set<() => void>()
 
 function read(): number {
   try {
-    const v = Number(localStorage.getItem(KEY))
+    const v = Number(lokal.getItem(KEY))
     if (v > 2000 && v < 2100) return v
   } catch {
     // ohne localStorage: laufendes Jahr
@@ -25,7 +26,7 @@ export function useYear(): [number, (y: number) => void] {
   )
   const set = useCallback((y: number) => {
     try {
-      localStorage.setItem(KEY, String(y))
+      lokal.setItem(KEY, String(y))
     } catch {
       // nur für diese Sitzung
     }
