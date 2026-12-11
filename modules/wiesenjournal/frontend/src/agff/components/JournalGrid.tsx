@@ -1,3 +1,6 @@
+// FMIS-Fassung (HERKUNFT.json «lokal»): Laufhof, den die Tiergruppen bestimmen (fmis/gruppenAuslauf.ts), grau und
+// kursiv wie «auto», mit den Gruppen im Titel. Sonst unverändert.
+//
 // Raster: Parzellen × Tage (aus fmis components/JournalGrid.tsx, 59425bb). Seit Etappe 1c werden nur die sichtbaren Tage
 // (plus Puffer) gezeichnet: 365 Tage × alle Parzellen als einzelne Knöpfe bremsten am Handy spürbar.
 //
@@ -15,6 +18,7 @@ import { ausnahmenAm, ausnahmeText, laufhofZelle } from '../lib/laufhof'
 import { Stern } from './Finder'
 import { fmtRegen, REGEN_QUELLE } from '../lib/regen'
 import { tageZwischen, zeilenZwischen } from '../lib/raster'
+import { gruppenWert } from '../fmis/gruppenAuslauf'
 
 export const ROW_HEIGHT = 46
 const PUFFER = 12 // Tage links und rechts ausserhalb des Sichtbereichs
@@ -492,7 +496,8 @@ export default function JournalGrid({
           {luecke(links)}
           {sichtbareTage.map((d) => {
             const z = laufhofZelle(dailyLogByDate[d]?.[`laufhof_${kat}` as keyof DailyFarmLog] as LaufhofWert, !!weideAm.get(d)?.has(kat), ausnahmenAm(ausnahmen, d, kat), stallAm?.get(d)?.get(kat))
-            const titel = [z.auto && z.zeichen ? (z.zeichen === 'X' ? 'X auto (Weide laut Journal)' : `${z.zeichen} auto (Herde im Stall)`) : z.zeichen ? { X: 'X Weide', L: 'L Laufhof', '0': '0 kein Auslauf' }[z.zeichen] : 'auto', ...z.ausnahmen.map(ausnahmeText)].join('\n')
+            const gruppe = gruppenWert(dailyLogByDate[d], kat)
+            const titel = [gruppe ? gruppe.titel : z.auto && z.zeichen ? (z.zeichen === 'X' ? 'X auto (Weide laut Journal)' : `${z.zeichen} auto (Herde im Stall)`) : z.zeichen ? { X: 'X Weide', L: 'L Laufhof', '0': '0 kein Auslauf' }[z.zeichen] : 'auto', ...z.ausnahmen.map(ausnahmeText)].join('\n')
             return (
               <button
                 key={d}
@@ -505,13 +510,14 @@ export default function JournalGrid({
                 title={titel}
                 aria-label={`Laufhof ${ANIMAL_CATEGORY_LABEL[kat]}, ${langesDatum(d)}: ${titel.replace(/\n/g, '; ')}`}
                 data-laufhof={`${kat}|${d}`}
+                data-gruppen={gruppe ? '' : undefined}
                 data-reihe={`lh:${kat}`}
                 data-d={d}
                 tabIndex={tab(`lh:${kat}`, d)}
                 onFocus={fokusVon(`lh:${kat}`, d)}
                 className={`relative shrink-0 border-l border-gray-100 text-center text-xs hover:bg-brand-50 ${
                   // auto grau und kursiv, von Hand gesetzt fett (Befund R4)
-                  z.auto ? 'italic text-gray-600' : z.zeichen === '0' ? 'font-bold text-red-700' : 'font-bold text-brand-800'
+                  gruppe ? `italic ${gruppe.teilmenge ? 'text-amber-700' : 'text-gray-600'}` : z.auto ? 'italic text-gray-600' : z.zeichen === '0' ? 'font-bold text-red-700' : 'font-bold text-brand-800'
                 } ${d === heute ? 'bg-yellow-200/60' : ''}`}
                 style={{ width: cellWidth, height: FARM_ROW_HEIGHT }}
               >

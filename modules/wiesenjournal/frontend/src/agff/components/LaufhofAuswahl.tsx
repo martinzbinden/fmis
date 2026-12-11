@@ -1,4 +1,8 @@
+// FMIS-Fassung (HERKUNFT.json «lokal»): bestimmen die Tiergruppen den Laufhof (fmis/gruppenAuslauf.ts), zeigt das
+// Menü deren Wert mit Link zum Auslaufjournal statt der Auswahl; Ausnahmen gehen weiterhin. Sonst unverändert.
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { gruppenWert } from '../fmis/gruppenAuslauf'
 import Modal from './Modal'
 import { db } from '../db/db'
 import { ANIMAL_CATEGORY_LABEL, fmtDate } from '../lib/format'
@@ -74,6 +78,12 @@ export function LaufhofMenue({
     </button>
   )
   if (ausnahme) return <AusnahmeDialog kategorie={kategorie} datum={datum} onClose={onClose} />
+  const gruppe = gruppenWert(
+    db()
+      .rows('daily_farm_log')
+      .find((l) => l.entry_date === datum),
+    kategorie,
+  )
   return (
     <div
       ref={box}
@@ -87,9 +97,23 @@ export function LaufhofMenue({
       <div className="px-3 pb-1 pt-1 text-xs text-gray-500">
         {ANIMAL_CATEGORY_LABEL[kategorie]} · {fmtDate(datum)}
       </div>
-      {opt(null, aufWeide ? 'X' : (stall ?? '·'), aufWeide ? 'Auto: auf Weide' : stall ? `Auto: Herde im Stall (${stall === 'L' ? 'Laufhof' : 'ohne Auslauf'})` : 'Auto (X, wenn auf Weide)')}
-      {opt('L', 'L', 'Laufhof')}
-      {opt('0', '0', 'kein Auslauf')}
+      {gruppe ? (
+        <div className="flex items-start gap-3 px-3 py-2 text-sm" title={gruppe.titel} data-testid="laufhof-gruppen">
+          <span className="w-6 text-center font-mono text-base font-bold italic text-gray-600">{gruppe.wert}</span>
+          <span>
+            aus den Tiergruppen{gruppe.teilmenge ? ' (Mehrheit)' : ''}
+            <Link role="menuitem" to="/tiere/auslauf" className="block text-xs text-brand-700 underline" onClick={onClose}>
+              im Auslaufjournal ändern
+            </Link>
+          </span>
+        </div>
+      ) : (
+        <>
+          {opt(null, aufWeide ? 'X' : (stall ?? '·'), aufWeide ? 'Auto: auf Weide' : stall ? `Auto: Herde im Stall (${stall === 'L' ? 'Laufhof' : 'ohne Auslauf'})` : 'Auto (X, wenn auf Weide)')}
+          {opt('L', 'L', 'Laufhof')}
+          {opt('0', '0', 'kein Auslauf')}
+        </>
+      )}
       <button
         type="button"
         role="menuitem"

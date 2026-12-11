@@ -1,5 +1,9 @@
 // Aus fmis components/DailyLogEditor.tsx (59425bb), ohne Herden.
+// FMIS-Fassung (HERKUNFT.json «lokal»): Laufhof, den die Tiergruppen bestimmen (fmis/gruppenAuslauf.ts), nur
+// anzeigen, mit Link zum Auslaufjournal, und nicht speichern. Sonst unverändert.
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { gruppenWert } from '../fmis/gruppenAuslauf'
 import { db, getDb } from '../db/db'
 import { upsertRow } from '../db/write'
 import { ANIMAL_CATEGORIES, ANIMAL_CATEGORY_LABEL, fmtDate } from '../lib/format'
@@ -59,7 +63,7 @@ export default function DailyLogEditor({ date, onClose }: { date: string; onClos
     await upsertRow('daily_farm_log', {
       id: existing?.id ?? crypto.randomUUID(),
       entry_date: date,
-      ...Object.fromEntries(ANIMAL_CATEGORIES.map((c) => [`laufhof_${c}`, laufhof[c] ?? null])),
+      ...Object.fromEntries(ANIMAL_CATEGORIES.filter((c) => !gruppenWert(existing, c)).map((c) => [`laufhof_${c}`, laufhof[c] ?? null])),
       wetter_code: wetter.trim() || null,
       niederschlag_mm: regen.trim() ? Number(regen.replace(',', '.')) : null,
       mond_phase: mond.trim() || null,
@@ -80,6 +84,21 @@ export default function DailyLogEditor({ date, onClose }: { date: string; onClos
             <div className="space-y-1">
               {ANIMAL_CATEGORIES.map((c) => {
                 const ausn = ausnahmenAm(getAusnahmen(), date, c)
+                const gruppe = gruppenWert(existing, c)
+                if (gruppe)
+                  return (
+                    <div key={c} className="flex flex-wrap items-center gap-2" data-laufhof-gruppen={c}>
+                      <span className="w-24 text-gray-700">{ANIMAL_CATEGORY_LABEL[c]}</span>
+                      <span className={`text-xs italic ${gruppe.teilmenge ? 'text-amber-700' : 'text-gray-600'}`} title={gruppe.titel}>
+                        <b className="font-mono not-italic">{gruppe.wert}</b> aus den{' '}
+                        <Link to="/tiere/auslauf" className="text-brand-700 underline">
+                          Tiergruppen
+                        </Link>
+                        {gruppe.teilmenge ? ' (Mehrheit)' : ''}
+                      </span>
+                      {ausn.length > 0 && <span className="text-xs text-amber-700">! {ausn.map(ausnahmeText).join('; ')}</span>}
+                    </div>
+                  )
                 return (
                   <div key={c} className="flex flex-wrap items-center gap-2">
                     <span className="w-24 text-gray-700">{ANIMAL_CATEGORY_LABEL[c]}</span>
@@ -106,7 +125,10 @@ export default function DailyLogEditor({ date, onClose }: { date: string; onClos
                 )
               })}
             </div>
-            <p className="mt-1 text-xs text-gray-500">auto = X, wenn die Kategorie an diesem Tag auf einer Weide ist. Ausnahmen über die Laufhof-Zeile im Raster.</p>
+            <p className="mt-1 text-xs text-gray-500">
+              auto = X, wenn die Kategorie an diesem Tag auf einer Weide ist. Ausnahmen über die Laufhof-Zeile im Raster.
+              {ANIMAL_CATEGORIES.some((c) => gruppenWert(existing, c)) && ' Kursiv: bestimmt von den Tiergruppen, hier nicht änderbar.'}
+            </p>
           </div>
           <label className="block">
             <span className="mb-1 block font-medium text-gray-700">Wetter</span>

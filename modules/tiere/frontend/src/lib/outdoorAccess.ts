@@ -36,6 +36,8 @@ export interface GroupDay {
   stallLaufhof: LaufhofMode | null
   /** Laufhofgang erfasst (auch wenn die Weide Vorrang hat) */
   laufhofEntry: boolean
+  /** Ort bekannt: Aufenthalt (Stall oder Weide) oder Laufhofgang an diesem Tag */
+  located: boolean
 }
 
 const laufhofKey = (groupId: string, date: string) => `${groupId}|${date}`
@@ -55,7 +57,7 @@ export function accessIndex(input: AccessInput) {
     const stallLaufhof = stall?.location_id ? (locLaufhof.get(stall.location_id) ?? 'keiner') : null
     const laufhofEntry = entries.has(laufhofKey(groupId, date))
     const kind: AccessKind | null = weide ? 'weide' : laufhofEntry ? 'laufhof' : stallLaufhof === 'staendig' ? 'laufhof_staendig' : null
-    return { animals, kind, stallLaufhof, laufhofEntry }
+    return { animals, kind, stallLaufhof, laufhofEntry, located: !!(weide || stall || laufhofEntry) }
   }
   return { groupDay }
 }
@@ -141,7 +143,8 @@ export interface CategoryDay {
   animals: number
   /** davon mit Auslauf */
   withAccess: number
-  groups: { id: string; name: string; animals: number; kind: AccessKind | null }[]
+  /** located: Gruppe hat an diesem Tag einen Aufenthalt oder Laufhofgang (sonst ist «kein Auslauf» nur «nicht erfasst») */
+  groups: { id: string; name: string; animals: number; kind: AccessKind | null; located: boolean }[]
 }
 
 /** Je Journal-Kategorie (kuehe, rinder, …): Tiere in Gruppen und wie viele
@@ -162,7 +165,7 @@ export function categoryDay(idx: AccessIndex, input: AccessInput, date: string):
       const e = out.get(cat) ?? { animals: 0, withAccess: 0, groups: [] }
       e.animals += n
       if (day.kind) e.withAccess += n
-      e.groups.push({ id: g.id, name: g.name, animals: n, kind: day.kind })
+      e.groups.push({ id: g.id, name: g.name, animals: n, kind: day.kind, located: day.located })
       out.set(cat, e)
     }
   }

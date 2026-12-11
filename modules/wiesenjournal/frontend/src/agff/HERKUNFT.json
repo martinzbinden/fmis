@@ -15,7 +15,10 @@
   "lokal": [
     "db/db.ts",
     "pages/MorePage.tsx",
-    "components/ParzellenAnlegen.tsx"
+    "components/ParzellenAnlegen.tsx",
+    "components/JournalGrid.tsx",
+    "components/DailyLogEditor.tsx",
+    "components/LaufhofAuswahl.tsx"
   ],
   "ausgeschlossen": [
     "App.tsx",
@@ -48,17 +51,14 @@
   "dateien": [
     "components/Ansicht.tsx",
     "components/Automatik.tsx",
-    "components/DailyLogEditor.tsx",
     "components/DayEntryEditor.tsx",
     "components/ExtentPicker.tsx",
     "components/Finder.tsx",
     "components/HerdenKarte.tsx",
     "components/Jahresband.tsx",
-    "components/JournalGrid.tsx",
     "components/KleinHinweis.tsx",
     "components/KuerzelLeiste.tsx",
     "components/Kurznamen.tsx",
-    "components/LaufhofAuswahl.tsx",
     "components/MapBase.tsx",
     "components/Masken.tsx",
     "components/Modal.tsx",

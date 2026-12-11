@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkAuslauf, planAuslauf, readAuslauf, type AuslaufValue, type ExistingDayLog } from './pasteAuslauf'
+import { checkAuslauf, planAuslauf, readAuslauf, type AuslaufValue, type ExistingDayLog, type GruppenTage } from './pasteAuslauf'
 
 const TODAY = '2026-11-20'
 const log = (entry_date: string, extra: Record<string, unknown> = {}) => ({ id: `id-${entry_date}`, entry_date, notes: null, ...extra }) as ExistingDayLog
@@ -76,5 +76,19 @@ describe('Tagesjournal Auslauf einfügen', () => {
     expect(r[0].problems[0]).toContain('mehrfach')
     expect(r[2].problems[0]).toContain('Zukunft')
     expect(r[6].warnings).toContain('unbekannte Felder ignoriert: ziegen')
+  })
+
+  it('von den Tiergruppen bestimmte Kategorien werden übersprungen (Warnung), der Rest ergänzt', () => {
+    const gruppen: GruppenTage = new Map([['2026-11-12', new Map([['kuehe', { wert: 'L' as const, teilmenge: false, titel: '' }]])]])
+    const [r] = checkAuslauf([{ datum: '2026-11-12', kuehe: 'X', schafe: 'L' }], [], TODAY, gruppen)
+    expect(r.status).toBe('neu')
+    expect(r.warnings).toContain('kuehe am 12.11.: wird von den Tiergruppen bestimmt (L), Eintrag übersprungen')
+    expect(planAuslauf(r.value as AuslaufValue, null, gruppen).patch).toEqual({ id: null, set: { schafe: 'L' }, notes: undefined })
+    // nur bestimmte Kategorien: nichts zu tun, bestehender Wert bleibt unangetastet
+    const ex = log('2026-11-12', { laufhof_kuehe: '0' })
+    const [d] = checkAuslauf([{ datum: '2026-11-12', kuehe: 'X' }], [ex], TODAY, gruppen)
+    expect(d.status).toBe('doppelt')
+    expect(d.problems).toEqual(['nichts zu ergänzen (von den Tiergruppen bestimmt)'])
+    expect(planAuslauf({ date: '2026-11-12', wanted: { kuehe: 'X' }, note: null }, ex, gruppen).patch).toBeNull()
   })
 })

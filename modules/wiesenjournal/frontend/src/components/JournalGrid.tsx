@@ -1,6 +1,7 @@
 import type { AnimalCategory, DailyFarmLog, FertilizationEntry, Parcel, UsageEntry } from '../types'
-import { categoryMark, categoryTitle, type CategoryDay } from '@fmis/tiere/lib/outdoorAccess'
-import { PARCEL_CATEGORY_COLOR, laufhofZeichen, todayIso, usageDescription, usageLegend } from '../lib/format'
+import type { CategoryDay } from '@fmis/tiere/lib/outdoorAccess'
+import { wirksamerAuslauf } from '../lib/auslaufWirksam'
+import { PARCEL_CATEGORY_COLOR, todayIso, usageDescription, usageLegend } from '../lib/format'
 import type { SortField, SortState } from '../lib/parcelSort'
 import type { ParcelSummary } from '../lib/parcelSummary'
 import ParcelHeaderSort from './ParcelHeaderSort'
@@ -255,20 +256,21 @@ export default function JournalGrid({
               {days.map((d) => {
                 const log = dailyLogByDate[d]
                 let content: string | null = null
-                if (log) {
+                // Laufhof: wirksamer Wert aus Tiergruppen oder Tagesjournal (lib/auslaufWirksam.ts)
+                const auslauf = row.key.startsWith('laufhof_')
+                  ? wirksamerAuslauf(d, herdAccessByDate[d]?.get(row.key.slice(8) as AnimalCategory), log?.[row.key as keyof DailyFarmLog])
+                  : null
+                if (auslauf) content = auslauf.wert
+                else if (log) {
                   const v = log[row.key as keyof DailyFarmLog]
-                  if (row.key.startsWith('laufhof_')) content = laufhofZeichen(v)
-                  else if (v != null) content = String(v)
+                  if (v != null) content = String(v)
                 }
-                // Laufhof ohne Häkchen: aus den Herdengruppen (✓ alle, ◐ ein Teil)
-                const herdCat = row.key.startsWith('laufhof_') ? herdAccessByDate[d]?.get(row.key.slice(8) as AnimalCategory) : undefined
-                const herdMark = content == null ? categoryMark(herdCat) : null
-                if (herdMark) content = herdMark
+                const ausGruppen = auslauf?.quelle === 'gruppen'
                 // Automatisch vom (künftigen) Geodatenserver übernommene
                 // Werte kursiv andeuten — lokale Eingabe (Standard) bleibt
                 // normal; siehe DailyLogEditor.tsx.
                 const fromGeodata = (row.key === 'wetter_code' || row.key === 'niederschlag_mm') && log?.wetter_quelle === 'geodaten'
-                const cls = `shrink-0 border-l border-gray-100 text-center text-[10px] ${herdMark ? 'font-semibold text-emerald-700' : 'text-gray-600'} hover:bg-brand-50 ${fromGeodata ? 'italic text-sky-700' : ''}`
+                const cls = `shrink-0 border-l border-gray-100 text-center text-[10px] ${ausGruppen ? `italic ${auslauf?.teilmenge ? 'text-amber-700' : 'text-gray-500'}` : 'text-gray-600'} hover:bg-brand-50 ${fromGeodata ? 'italic text-sky-700' : ''}`
                 const style = { width: CELL_WIDTH, height: FARM_ROW_HEIGHT }
                 // Leere Zelle: kein eigener Knopf (Klick geht über die Zeile)
                 if (content == null || content === '') return <div key={d} data-tag={d} className={cls} style={style} />
@@ -277,7 +279,7 @@ export default function JournalGrid({
                     key={d}
                     type="button"
                     data-tag={d}
-                    title={fromGeodata ? 'Automatisch vom Geodatenserver' : herdMark && herdCat ? `Aus den Herden:\n${categoryTitle(herdCat)}` : undefined}
+                    title={fromGeodata ? 'Automatisch vom Geodatenserver' : ausGruppen ? (auslauf?.titel ?? undefined) : undefined}
                     className={cls}
                     style={style}
                   >

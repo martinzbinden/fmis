@@ -177,8 +177,9 @@ export default function JournalGridPage() {
     for (const log of data?.dailyLogs ?? []) idx[isoDate(log.entry_date)] = log
     return idx
   }, [data])
-  // Auslauf je Kategorie aus den Herdengruppen (lib/outdoorAccess.ts) —
-  // ergänzt die Laufhof-Zeilen der Tagesmeldung, bis heute.
+  // Auslauf je Kategorie aus den Herdengruppen (lib/outdoorAccess.ts), bis
+  // heute; die Laufhof-Zeilen zeigen daraus den wirksamen Wert
+  // (lib/auslaufWirksam.ts: ab Stichtag bestimmen die Gruppen allein).
   const herdAccessByDate = useMemo(() => {
     const out: Record<string, Map<AnimalCategory, CategoryDay>> = {}
     if (!data?.herd) return out

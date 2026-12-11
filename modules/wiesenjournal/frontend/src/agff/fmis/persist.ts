@@ -3,6 +3,8 @@
 // gemeinsamen Schreibweg des FMIS (core/frontend/src/writer.ts), also mit Outbox, Sync, Verlauf und «Rückgängig».
 // Ändern sich die Daten von aussen (Sync, andere FMIS-Seite, Rückgängig), lädt die Brücke neu und gibt dem Store
 // nur, was neuer ist als sein Stand (Zeilen mit laufender Schreibung bleiben unberührt).
+// Laufhof: ab dem Stichtag überlagern die Werte der Tiergruppen die Tagesmeldungen (gruppenAuslauf.ts); diese Felder
+// werden nie zurückgeschrieben.
 
 import type { PGlite } from '@electric-sql/pglite'
 import type { Change, Persist, Row, Snapshot, Store, Table } from '../db/store'
@@ -14,7 +16,11 @@ import { getSyncedDb as getTiereDb } from '@fmis/tiere/db/access'
 import { writeBatch as tiereBatch } from '@fmis/tiere/db/write'
 import { compositionAt, journalCategory } from '@fmis/tiere/lib/herdModel'
 import { localTodayIso } from '@fmis/core/dates'
-import { errorText, notifyError } from '@fmis/core/toast'
+import { errorText, notifyError, notifyInfo } from '@fmis/core/toast'
+import { loadHerdData } from '@fmis/tiere/lib/herds'
+import { massgeblicheGruppen } from '../../lib/auslaufWirksam'
+import { ANIMAL_CATEGORY_LABEL, fmtDate } from '../lib/format'
+import { gruppenUeberlagern, MARKE, vorSchreiben, wiederGruppen } from './gruppenAuslauf'
 import type { AnimalCategory } from '../types'
 import {
   aufenthalteVonTiere,
@@ -118,6 +124,14 @@ export async function snapshotLaden(): Promise<Snapshot> {
     // ohne Recht auf die Tiere: Journal ohne Herden
     console.warn('Herden aus dem Modul Tiere nicht geladen', e)
   }
+  try {
+    // Laufhof ab Stichtag aus den Tiergruppen (lib/auslaufWirksam.ts)
+    const heute = localTodayIso()
+    const gruppen = massgeblicheGruppen(await loadHerdData(), heute, heute)
+    s.daily_farm_log = gruppenUeberlagern(s.daily_farm_log as never, gruppen as never) as Row[]
+  } catch (e) {
+    console.warn('Auslauf aus den Tiergruppen nicht geladen', e)
+  }
   snap.settings = { ...geraetLesen(), schema: SCHEMA }
   return snap
 }
@@ -151,7 +165,22 @@ async function schreiben(changes: Change[], store: () => Store | null): Promise<
     const loeschen = !!r.deleted_at
     if ((WJ_TABELLEN as readonly string[]).includes(c.table)) {
       const t = c.table as WjTabelle
-      wj.push({ table: t, row: nachFmis(t, r, WJ_SPALTEN[t] as readonly string[]), loeschen })
+      let zeile: Z | null = r
+      if (t === 'daily_farm_log') {
+        // Laufhof, den die Tiergruppen bestimmen: nicht schreiben; wer ihn ändern wollte, bekommt einen Hinweis
+        const v = vorSchreiben(r)
+        zeile = v.row
+        if (v.verworfen.length) {
+          const st = store()
+          const jetzt = st?.get('daily_farm_log', r.id) as Z | null | undefined
+          if (st && jetzt) st.applyRemote([{ table: 'daily_farm_log', row: wiederGruppen(jetzt) as Row }])
+          notifyInfo(
+            `Laufhof ${v.verworfen.map((k) => ANIMAL_CATEGORY_LABEL[k]).join(', ')} am ${fmtDate(String(r.entry_date))} bestimmen die Tiergruppen (Tiere → Auslauf); hier nicht geändert.`,
+          )
+        }
+        if (!zeile) continue
+      }
+      wj.push({ table: t, row: nachFmis(t, zeile, WJ_SPALTEN[t] as readonly string[]), loeschen })
     } else if (c.table === 'einstellungen') {
       wj.push({
         table: 'journal_einstellungen',
@@ -240,6 +269,8 @@ export async function abgleichen(store: Store): Promise<void> {
       neu.delete(alt.id)
       if (!gleich(alt, n) && String(n.updated_at ?? '') >= String(alt.updated_at ?? '')) changes.push({ table: t, row: n })
       else if (!gleich(alt, n) && (t === 'herden' || t === 'herden_aufenthalte')) changes.push({ table: t, row: n })
+      // Werte der Tiergruppen geändert (abgeleitet, ohne eigenen Zeitstempel)
+      else if (t === 'daily_farm_log' && JSON.stringify((alt as Record<string, unknown>)[MARKE]) !== JSON.stringify((n as Record<string, unknown>)[MARKE])) changes.push({ table: t, row: n })
     }
     for (const n of neu.values()) if (!laufend.has(schluessel(t, n.id))) changes.push({ table: t, row: n })
   }
