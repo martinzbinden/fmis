@@ -4,7 +4,7 @@ import { animalProvider } from '@fmis/core/animals'
 import { useHasPermission } from '@fmis/core/AuthContext'
 import NumberInput from '@fmis/core/NumberInput'
 import { fmtDate, localTodayIso } from '../lib/format'
-import { damListName, damsOf, weighingDates, weighingsOfDay, sortWeighings, atLeastKg, summarize, basisText, type WeighingSort } from '../lib/lambWeighings'
+import { damListName, damsOf, weighingDates, weighingsOfDay, sortWeighings, atLeastKg, summarize, segBasisText, type WeighingSort } from '../lib/lambWeighings'
 import type { Lamb } from '../lib/lambs'
 import { DamTag, LambTag, type DamRef } from './LambTag'
 import LambCurve from './LambCurve'
@@ -115,8 +115,11 @@ export default function LambWeighingList({
             {' · '}
             {sum.avgGain != null ? (
               <>
-                Ø {sum.nEstimated > 0 ? '≈ ' : ''}
-                {sum.avgGain} g/Tag
+                Ø{' '}
+                <b className={`rounded px-1.5 ${LEVEL_CLASS[gainLevel(sum.avgGain, limits)]}`}>
+                  {sum.nEstimated > 0 ? '≈ ' : ''}
+                  {sum.avgGain} g/Tag
+                </b>
                 <span className="text-gray-600"> ({sum.nGain} {sum.nGain === 1 ? 'Tier' : 'Tiere'}{sum.nEstimated > 0 ? `, davon ${sum.nEstimated} geschätzt` : ''})</span>
               </>
             ) : (
@@ -151,8 +154,9 @@ export default function LambWeighingList({
               {rows.map((r) => {
                 const l = r.lamb
                 const tagged = !!l.animalId
-                const g = r.gain
+                const g = r.seg
                 const lvl = g ? gainLevel(g.gain, limits) : null
+                const sinceBirth = r.gain && g && r.gain.gain !== g.gain ? r.gain : null
                 const fresh = highlight?.has(l.key)
                 return (
                   <li key={l.key} className={`${selected.has(l.key) ? 'bg-brand-50' : ''} ${fresh ? 'animate-pulse bg-green-50 ring-2 ring-inset ring-green-400' : ''}`}>
@@ -166,7 +170,7 @@ export default function LambWeighingList({
                           <span className="text-gray-700">{l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : ''}</span>
                           <span className="text-sm text-gray-700">{r.ageDays} T.</span>
                           <b className="ml-auto text-gray-900">{String(r.kg).replace('.', ',')} kg</b>
-                          <span className={`rounded px-1.5 text-sm ${lvl ? LEVEL_CLASS[lvl] : 'text-gray-700'} ${g?.basis === 'geschaetzt' ? 'opacity-70' : 'font-semibold'}`}>{g ? `${g.basis === 'geschaetzt' ? '≈ ' : ''}${g.gain} g/Tag` : '– g/Tag'}</span>
+                          <span className={`rounded px-1.5 text-sm ${lvl ? LEVEL_CLASS[lvl] : 'text-gray-700'} ${g?.estimated ? 'opacity-70' : 'font-semibold'}`}>{g ? `${g.estimated ? '≈ ' : ''}${g.gain} g/Tag` : '– g/Tag'}</span>
                         </span>
                         <span className="block text-xs text-gray-600">
                           {!tagged && 'ohne Ohrmarke · '}
@@ -178,7 +182,8 @@ export default function LambWeighingList({
                             'Mutter unbekannt'
                           )}
                           {' · '}
-                          {g ? basisText(g, fmtDate) : l.birthWeight == null ? 'keine Grundlage für die Zunahme (kein Geburtsgewicht, keine frühere Wägung, keine Schätzung möglich)' : 'am Geburtstag gewogen'}
+                          {g ? segBasisText(g, fmtDate) : l.birthWeight == null ? 'keine Grundlage für die Zunahme (kein Geburtsgewicht, keine frühere Wägung, keine Schätzung möglich)' : 'am Geburtstag gewogen'}
+                          {sinceBirth && ` · ${sinceBirth.basis === 'waegung' ? 'seit erster Wägung' : 'seit Geburt'} ${sinceBirth.basis === 'geschaetzt' ? '≈ ' : ''}${sinceBirth.gain} g/Tag`}
                         </span>
                         <button
                           type="button"

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildLambs, estimateBirthWeight, type LambInput } from './lambs'
+import { segmentGainAt } from './lambCurve'
 import { atLeastKg, basisText, damListName, damsOf, summarize, sortWeighings, weighingDates, weighingsOfDay } from './lambWeighings'
 
 const TODAY = '2026-11-08'
@@ -90,7 +91,7 @@ describe('Wägungen eines Tages', () => {
     const rows = weighingsOfDay(lambs, '2026-11-08')
     expect(sortWeighings(rows, 'kg').map((r) => r.kg)).toEqual([20, 16, 13])
     expect(sortWeighings(rows, 'kg', false).map((r) => r.kg)).toEqual([13, 16, 20])
-    expect(sortWeighings(rows, 'gain').map((r) => r.lamb.key)).toEqual(['c', 'a', 'b']) // c: geschätzt 533 g
+    expect(sortWeighings(rows, 'gain').map((r) => r.lamb.key)).toEqual(['a', 'c', 'b']) // a: 667 g seit Wägung 30.10., c: geschätzt 533 g, b: 300 g
     const ohne = weighingsOfDay(buildLambs(input([off('x', 'bx', 'w', null), off('y', 'by', 'w', null)], [w('x', '2026-11-08', 9), w('y', '2026-10-20', 7), w('y', '2026-11-08', 12)]), TODAY), '2026-11-08')
     expect(sortWeighings(ohne, 'gain').map((r) => r.lamb.key)).toEqual(['y', 'x']) // x: weder Geburtsgewicht noch frühere Wägung
   })
@@ -107,7 +108,7 @@ describe('Wägungen eines Tages', () => {
     const rows = weighingsOfDay(lambs, '2026-11-08')
     const s = summarize(rows)
     expect(s).toMatchObject({ n: 3, avgKg: 16.3, nGain: 3, nEstimated: 1 })
-    expect(s.avgGain).toBe(Math.round((400 + 300 + 533) / 3))
+    expect(s.avgGain).toBe(Math.round((667 + 300 + 533) / 3)) // Abschnitts-Zunahme (a: seit Wägung 30.10.)
     expect(summarize([])).toMatchObject({ n: 0, avgKg: null, avgGain: null })
     const est = buildLambs(input([off('a', 'ba', 'w', 4), off('x', 'bx', 'w', null)], [w('x', '2026-11-08', 19)]), TODAY)
     const rs = weighingsOfDay(est, '2026-11-08')
@@ -124,6 +125,23 @@ describe('Mütter markierter Lämmer', () => {
   it('schlägt den Namen der Merkliste vor', () => {
     expect(damListName('2026-12-04')).toBe('Lämmer weg 4.12.')
     expect(damListName('2026-11-08', 'Kälber')).toBe('Kälber weg 8.11.')
+  })
+})
+
+describe('Zunahme des letzten Abschnitts', () => {
+  it('ist die Zunahme seit der vorherigen Wägung, «seit Geburt» bleibt als Nebenangabe', () => {
+    const ls = buildLambs(input([off('a', 'ba', 'w', 4)], [w('a', '2026-10-30', 10), w('a', '2026-11-08', 16)]), TODAY)
+    const [r1] = weighingsOfDay(ls, '2026-10-30')
+    const [r2] = weighingsOfDay(ls, '2026-11-08')
+    expect(r1.seg?.gain).toBe(286) // 6 kg in 21 Tagen
+    expect(r2.seg).toMatchObject({ gain: 667, days: 9 })
+    expect(r2.gain).toMatchObject({ gain: 400, basis: 'geburt' }) // 12 kg in 30 Tagen
+    expect(segmentGainAt(ls[0], '2026-11-08')?.gain).toBe(667)
+    expect(segmentGainAt(ls[0], '2026-11-01')).toBeNull()
+  })
+  it('ohne Grundlage keine Abschnitts-Zunahme', () => {
+    const [l] = buildLambs(input([off('x', 'bx', 'w', null)], [w('x', '2026-11-08', 14)]), TODAY)
+    expect(weighingsOfDay([l], '2026-11-08')[0].seg).toBeNull()
   })
 })
 

@@ -56,6 +56,13 @@ export function buildCurve(l: CurveLamb, preview?: { date: string; kg: number } 
   return { birthDate: l.birthDate, points: pts, segments }
 }
 
+/** Zunahme des Abschnitts, der an diesem Tag endet (vorherige Wägung bzw. Geburt → diese Wägung): dieselbe Zahl wie
+ * der Abschnitt in der Grafik. Null ohne Grundlage (keine frühere Wägung, kein Geburtsgewicht, keine Schätzung). */
+export function segmentGainAt(l: CurveLamb, date: string): CurveSegment | null {
+  const c = buildCurve({ ...l, weights: l.weights.filter((w) => w.date <= date) })
+  return c.segments.find((s) => s.to.date === date) ?? null
+}
+
 /** Letzter Abschnitt der Kurve (für die kleine Fassung). */
 export const lastSegment = (c: Curve): CurveSegment | null => c.segments[c.segments.length - 1] ?? null
 

@@ -3,6 +3,7 @@
 
 import { daysBetween } from './format'
 import { gainAt, type GainResult, type Lamb } from './lambs'
+import { segmentGainAt, type CurveSegment } from './lambCurve'
 
 export interface WeighingRow<L extends Lamb = Lamb> {
   lamb: L
@@ -12,7 +13,10 @@ export interface WeighingRow<L extends Lamb = Lamb> {
   at: string | null
   /** Alter am Tag der Wägung */
   ageDays: number
+  /** Zunahme seit Geburt bzw. der Grundlage von `gainAt` (Nebenangabe) */
   gain: GainResult | null
+  /** Zunahme des letzten Abschnitts (vorherige Wägung bzw. Geburt → diese Wägung): Hauptzahl, wie die Grafik */
+  seg: CurveSegment | null
 }
 
 /** Tage mit mindestens einer Wägung eines Jungtiers, neueste zuerst. */
@@ -29,7 +33,7 @@ export function weighingsOfDay<L extends Lamb>(lambs: L[], date: string): Weighi
     if (!w) continue
     const ageDays = daysBetween(l.birthDate, date)
     if (ageDays < 0) continue
-    rows.push({ lamb: l, date, kg: w.kg, at: w.at ?? null, ageDays, gain: gainAt(l, date, w.kg) })
+    rows.push({ lamb: l, date, kg: w.kg, at: w.at ?? null, ageDays, gain: gainAt(l, date, w.kg), seg: segmentGainAt(l, date) })
   }
   return rows
 }
@@ -44,7 +48,7 @@ export function sortWeighings<L extends Lamb>(rows: WeighingRow<L>[], by: Weighi
     const idx = new Map(rows.map((r, i) => [r, i]))
     return [...rows].sort((a, b) => dir * ((a.at ?? '').localeCompare(b.at ?? '') || idx.get(a)! - idx.get(b)!))
   }
-  const val = (r: WeighingRow<L>) => (by === 'kg' ? r.kg : (r.gain?.gain ?? null))
+  const val = (r: WeighingRow<L>) => (by === 'kg' ? r.kg : (r.seg?.gain ?? null))
   return [...rows].sort((a, b) => {
     const x = val(a)
     const y = val(b)
@@ -63,7 +67,7 @@ export function atLeastKg<L extends Lamb>(rows: WeighingRow<L>[], minKg: number 
 export interface WeighingSummary {
   n: number
   avgKg: number | null
-  /** Ø Tageszunahme in g über die Tiere mit Zunahme */
+  /** Ø Tageszunahme in g (letzter Abschnitt) über die Tiere mit Zunahme */
   avgGain: number | null
   nGain: number
   /** davon mit geschätztem Geburtsgewicht */
@@ -71,13 +75,13 @@ export interface WeighingSummary {
 }
 
 export function summarize(rows: WeighingRow<Lamb>[]): WeighingSummary {
-  const gains = rows.flatMap((r) => (r.gain ? [r.gain] : []))
+  const gains = rows.flatMap((r) => (r.seg ? [r.seg] : []))
   return {
     n: rows.length,
     avgKg: rows.length ? Math.round((rows.reduce((s, r) => s + r.kg, 0) / rows.length) * 10) / 10 : null,
     avgGain: gains.length ? Math.round(gains.reduce((s, g) => s + g.gain, 0) / gains.length) : null,
     nGain: gains.length,
-    nEstimated: gains.filter((g) => g.basis === 'geschaetzt').length,
+    nEstimated: gains.filter((g) => g.estimated).length,
   }
 }
 
@@ -88,6 +92,13 @@ export function basisText(g: GainResult, fmtDate: (d: string) => string): string
   const e = g.estimate!
   const woher = e.source === 'klasse' ? `Median von ${e.n} erfassten, gleiches Geschlecht und Wurfgrösse` : e.source === 'alle' ? `Median aller ${e.n} erfassten Geburtsgewichte` : 'Annahme der Mastauswertung, keine Geburtsgewichte erfasst'
   return `geschätzt: Geburtsgewicht ${String(e.kg).replace('.', ',')} kg (${woher})`
+}
+
+/** Wortlaut der Grundlage der Abschnitts-Zunahme: von der Geburt oder der vorherigen Wägung. */
+export function segBasisText(s: CurveSegment, fmtDate: (d: string) => string): string {
+  const kg = String(s.from.kg).replace('.', ',')
+  if (s.from.kind === 'geburt') return s.estimated ? `seit Geburt, geschätzt (${kg} kg)` : `seit Geburt (${kg} kg)`
+  return `seit Wägung am ${fmtDate(s.from.date)} (${kg} kg)`
 }
 
 /** Mütter der Lämmer (über die Geburt, `damId`), ohne Doppel; Lämmer ohne bekannte Mutter fehlen. */
