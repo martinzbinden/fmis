@@ -126,3 +126,22 @@ describe('Mütter markierter Lämmer', () => {
     expect(damListName('2026-11-08', 'Kälber')).toBe('Kälber weg 8.11.')
   })
 })
+
+describe('zuletzt erfasst', () => {
+  it('sortiert nach Erfassungszeit, neueste zuerst; ohne Zeit nach Reihenfolge', () => {
+    const ws = [
+      { ...w('o1', '2026-11-08', 14), updated_at: '2026-11-08T08:00:00.000Z' },
+      { ...w('o2', '2026-11-08', 16), updated_at: '2026-11-08T09:30:00.000Z' },
+      { ...w('o3', '2026-11-08', 15), updated_at: '2026-11-08T08:45:00.000Z' },
+    ]
+    const ls = buildLambs(input([off('o1', 'b1', 'w', 4), off('o2', 'b2', 'm', 4), off('o3', 'b3', 'w', 4)], ws), TODAY)
+    const rows = weighingsOfDay(ls, '2026-11-08')
+    expect(rows.every((r) => r.at)).toBe(true)
+    expect(sortWeighings(rows, 'recent').map((r) => r.kg)).toEqual([16, 15, 14])
+    expect(sortWeighings(rows, 'recent', false).map((r) => r.kg)).toEqual([14, 15, 16])
+    // ohne Zeit: später in der Liste = neuer
+    const plain = weighingsOfDay(buildLambs(input([off('o1', 'b1', 'w', 4), off('o2', 'b2', 'm', 4)], [w('o1', '2026-11-08', 14), w('o2', '2026-11-08', 16)]), TODAY), '2026-11-08')
+    expect(plain.every((r) => r.at === null)).toBe(true)
+    expect(sortWeighings(plain, 'recent').map((r) => r.kg)).toEqual([16, 14])
+  })
+})

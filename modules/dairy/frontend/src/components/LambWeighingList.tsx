@@ -7,6 +7,9 @@ import { fmtDate, localTodayIso } from '../lib/format'
 import { damListName, damsOf, weighingDates, weighingsOfDay, sortWeighings, atLeastKg, summarize, basisText, type WeighingSort } from '../lib/lambWeighings'
 import type { Lamb } from '../lib/lambs'
 import { DamTag, LambTag, type DamRef } from './LambTag'
+import LambCurve from './LambCurve'
+import GainLimitsEditor from './GainLimitsEditor'
+import { gainLevel, LEVEL_CLASS, type GainLimits, type GainSpecies } from '../lib/lambGainLimits'
 import { ActionPanel, LIST_ACTIONS, ToWatchlist, type ListAction } from './ListActions'
 
 /** Wägungen eines Tages (Aktion «Wägen» der Jungtiere): Tageszunahme (geschätzt, wenn keine Grundlage erfasst ist),
@@ -18,6 +21,10 @@ export default function LambWeighingList({
   word,
   date,
   onDate,
+  limits,
+  species,
+  onLimits,
+  highlight,
 }: {
   moduleKey: string
   lambs: (Lamb & { title: string; /** in der Zeile, ohne die Mutter (steht daneben als Link) */ shown?: string })[]
@@ -25,12 +32,20 @@ export default function LambWeighingList({
   word: { one: string; many: string }
   date: string
   onDate: (d: string) => void
+  /** Grenzen der Ampel (g/Tag) und ihre Art */
+  limits: GainLimits
+  species: GainSpecies
+  onLimits: (l: GainLimits) => void
+  /** eben gespeicherte Tiere (Schlüssel): Zeile kurz hervorgehoben */
+  highlight?: ReadonlySet<string>
 }) {
   const today = localTodayIso()
   const canHerd = useHasPermission('tiere:herden:write') && !!animalProvider(moduleKey)
-  const [sort, setSort] = useState<WeighingSort>('kg')
+  const [sort, setSort] = useState<WeighingSort>('recent')
   const [desc, setDesc] = useState(true)
   const [minKg, setMinKg] = useState('')
+  // Zeilen mit aufgeklappter grosser Verlaufsgrafik
+  const [openCurve, setOpenCurve] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [action, setAction] = useState<Extract<ListAction, 'merkliste' | 'gruppe'> | 'muetter' | ''>('')
 
@@ -55,6 +70,14 @@ export default function LambWeighingList({
       return n
     })
   }
+  function toggleCurve(key: string) {
+    setOpenCurve((s) => {
+      const n = new Set(s)
+      if (n.has(key)) n.delete(key)
+      else n.add(key)
+      return n
+    })
+  }
   function setSortBy(by: WeighingSort) {
     if (by === sort) setDesc((d) => !d)
     else {
@@ -69,6 +92,7 @@ export default function LambWeighingList({
   return (
     <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm" aria-label="Wägungen">
       <h2 className="text-base font-bold text-gray-900">Wägungen</h2>
+      <GainLimitsEditor species={species} limits={limits} onSave={onLimits} />
       <div className="flex items-center gap-2">
         <button type="button" disabled={!prev} onClick={() => prev && onDate(prev)} className={nav} aria-label="Vorheriger Wägetag">
           ‹
@@ -100,6 +124,9 @@ export default function LambWeighingList({
             )}
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => setSortBy('recent')} aria-pressed={sort === 'recent'} className={chip(sort === 'recent')}>
+              Zuletzt {sort === 'recent' ? arrow : ''}
+            </button>
             <button type="button" onClick={() => setSortBy('kg')} aria-pressed={sort === 'kg'} className={chip(sort === 'kg')}>
               Gewicht {sort === 'kg' ? arrow : ''}
             </button>
@@ -125,8 +152,10 @@ export default function LambWeighingList({
                 const l = r.lamb
                 const tagged = !!l.animalId
                 const g = r.gain
+                const lvl = g ? gainLevel(g.gain, limits) : null
+                const fresh = highlight?.has(l.key)
                 return (
-                  <li key={l.key} className={selected.has(l.key) ? 'bg-brand-50' : ''}>
+                  <li key={l.key} className={`${selected.has(l.key) ? 'bg-brand-50' : ''} ${fresh ? 'animate-pulse bg-green-50 ring-2 ring-inset ring-green-400' : ''}`}>
                     <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
                       <input type="checkbox" checked={selected.has(l.key)} onChange={() => toggle(l.key)} className="mt-1 h-5 w-5 shrink-0" aria-label={`${l.title} markieren`} />
                       <span className="min-w-0 flex-1">
@@ -137,7 +166,7 @@ export default function LambWeighingList({
                           <span className="text-gray-700">{l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : ''}</span>
                           <span className="text-sm text-gray-700">{r.ageDays} T.</span>
                           <b className="ml-auto text-gray-900">{String(r.kg).replace('.', ',')} kg</b>
-                          <span className={`text-sm ${g?.basis === 'geschaetzt' ? 'text-amber-800' : 'text-gray-800'}`}>{g ? `${g.basis === 'geschaetzt' ? '≈ ' : ''}${g.gain} g/Tag` : '– g/Tag'}</span>
+                          <span className={`rounded px-1.5 text-sm ${lvl ? LEVEL_CLASS[lvl] : 'text-gray-700'} ${g?.basis === 'geschaetzt' ? 'opacity-70' : 'font-semibold'}`}>{g ? `${g.basis === 'geschaetzt' ? '≈ ' : ''}${g.gain} g/Tag` : '– g/Tag'}</span>
                         </span>
                         <span className="block text-xs text-gray-600">
                           {!tagged && 'ohne Ohrmarke · '}
@@ -151,6 +180,21 @@ export default function LambWeighingList({
                           {' · '}
                           {g ? basisText(g, fmtDate) : l.birthWeight == null ? 'keine Grundlage für die Zunahme (kein Geburtsgewicht, keine frühere Wägung, keine Schätzung möglich)' : 'am Geburtstag gewogen'}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleCurve(l.key)}
+                          aria-expanded={openCurve.has(l.key)}
+                          aria-label={`Verlauf ${l.title} ${openCurve.has(l.key) ? 'einklappen' : 'aufklappen'}`}
+                          className="mt-1 flex min-h-11 w-full items-center rounded-lg text-left"
+                        >
+                          <LambCurve lamb={l} limits={limits} compact />
+                          <span className="ml-auto pl-2 text-xs text-gray-600">{openCurve.has(l.key) ? '▴' : '▾'}</span>
+                        </button>
+                        {openCurve.has(l.key) && (
+                          <span className="block" onClick={(e) => e.preventDefault()}>
+                            <LambCurve lamb={l} limits={limits} className="mt-1" />
+                          </span>
+                        )}
                       </span>
                       {l.animalId && (
                         <Link to={`../tiere/${l.animalId}`} relative="path" className="flex min-h-11 min-w-11 items-center justify-center text-xl text-brand-700" aria-label="Zum Tier">

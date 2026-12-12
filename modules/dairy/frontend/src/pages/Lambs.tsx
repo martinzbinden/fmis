@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { animalProvider, herdLocator, refreshHerdData } from '@fmis/core/animals'
 import { getCurrentUserEmail } from '@fmis/core/auth'
@@ -14,6 +14,9 @@ import { upsertRow } from '../db/write'
 import { inTransaction } from '../db/transaction'
 import LambWeighingList from '../components/LambWeighingList'
 import { DamTag, LambTag, type DamRef } from '../components/LambTag'
+import LambCurve from '../components/LambCurve'
+import { buildCurve, lastSegment } from '../lib/lambCurve'
+import { gainLevel, LEVEL_CLASS, loadGainLimits, saveGainLimits, type GainLimits } from '../lib/lambGainLimits'
 import HoldButton from '../components/HoldButton'
 import JournalForm from '../components/JournalForm'
 import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
@@ -154,9 +157,41 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   }
   function chooseAction(a: Action) {
     setAction(a)
+    setTilesOpen(false)
     if (a === 'absetzen') setStatus('saugend')
   }
   const done = () => setSelected(new Set())
+  const weighing = action === 'waegen'
+  // Wägen: Tätigkeit nur als eine Zeile, Filter aufklappbar, Eingabe direkt unter der Auswahl
+  const [tilesOpen, setTilesOpen] = useState(false)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const [focusSignal, setFocusSignal] = useState(0)
+  const [limits, setLimits] = useState<GainLimits>(() => loadGainLimits(sheep ? 'sheep' : 'cattle'))
+  const [justSaved, setJustSaved] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    if (justSaved.size === 0) return
+    const t = window.setTimeout(() => setJustSaved(new Set()), 4000)
+    return () => window.clearTimeout(t)
+  }, [justSaved])
+  // Einzelwägung ist der Normalfall: Tippen wählt genau dieses Tier und setzt den Fokus ins Gewichtsfeld
+  function pick(key: string) {
+    setSelected(new Set([key]))
+    setFocusSignal((n) => n + 1)
+  }
+  // Bleibt nach der Suche genau ein Tier übrig, ist es gewählt
+  const visibleKeys = visible.map((l) => l.key).join(',')
+  useEffect(() => {
+    if (weighing && search.trim() && visible.length === 1) setSelected(new Set([visible[0].key]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weighing, search, visibleKeys])
+  const activeFilters: { key: string; label: string; clear: () => void }[] = [
+    ...(status !== 'alle' ? [{ key: 'status', label: status === 'saugend' ? '🍼 saugend' : 'abgesetzt', clear: () => setStatus('alle') }] : []),
+    ...(dueOnly ? [{ key: 'due', label: `ab ${WEAN_FROM_DAYS} Tagen`, clear: () => setDueOnly(false) }] : []),
+    ...(sex ? [{ key: 'sex', label: sex === 'w' ? '♀' : '♂', clear: () => setSex('') }] : []),
+    ...(group ? [{ key: 'group', label: group === '-' ? 'ohne Gruppe' : group, clear: () => setGroup('') }] : []),
+    ...(sort !== 'jung' ? [{ key: 'sort', label: SORTS.find((o) => o.key === sort)?.label ?? '', clear: () => setSort('jung') }] : []),
+  ]
   // Tag der Wägungsliste (Aktion Wägen): heute, nach dem Speichern der Tag der Wägung
   const [weighDay, setWeighDay] = useState(today)
 
@@ -165,7 +200,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   const due = lambs.filter((l) => l.nursing && l.ageDays >= WEAN_FROM_DAYS).length
 
   return (
-    <div className="mx-auto max-w-3xl space-y-3 p-3 pb-40">
+    <div className={`mx-auto max-w-3xl space-y-3 p-3 ${action && !weighing ? 'pb-40' : 'pb-6'}`}>
       <div className="flex items-baseline justify-between gap-2">
         <PageTitle icon="jungtiere">{word.many}</PageTitle>
         <span className="text-sm text-gray-600">
@@ -173,66 +208,133 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
         </span>
       </div>
 
-      <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm" aria-label="Tätigkeit">
-        <div className="text-sm font-medium text-gray-800">Was machst du? Tätigkeit wählen</div>
-        <div className="grid grid-cols-3 gap-2">
-          {ACTIONS.slice(0, 3).map((a) => (
-            <button key={a.key} type="button" aria-pressed={action === a.key} onClick={() => chooseAction(action === a.key ? '' : a.key)} className={`${big(action === a.key)} flex-col text-center`}>
-              <span className="text-2xl leading-none">{a.icon}</span>
-              <span className="text-sm leading-tight">{a.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {ACTIONS.slice(3).map((a) => (
-            <button key={a.key} type="button" aria-pressed={action === a.key} onClick={() => chooseAction(action === a.key ? '' : a.key)} className={chip(action === a.key)}>
-              {a.icon} {a.label}
-            </button>
-          ))}
-        </div>
-        {action === 'behandlung' && <p className="text-xs text-gray-600">Drenchen und Boli sind Zwangsmassnahmen und kommen ins Behandlungsjournal. Häufige Mittel als Vorlage speichern (Behandlungsjournal).</p>}
-      </section>
-
-      <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm">
-        <div className="flex flex-wrap gap-1.5">
-          {(['alle', 'saugend', 'abgesetzt'] as Status[]).map((s) => (
-            <button key={s} type="button" disabled={action === 'absetzen' && s !== 'saugend'} onClick={() => setStatus(s)} className={`${chip(status === s)} disabled:opacity-40`}>
-              {s === 'alle' ? 'Alle' : s === 'saugend' ? '🍼 saugend' : 'abgesetzt'}
-            </button>
-          ))}
-          <button type="button" onClick={() => setDueOnly((v) => !v)} className={chip(dueOnly)}>
-            ab {WEAN_FROM_DAYS} Tagen
+      {weighing && !tilesOpen ? (
+        <section className="rounded-lg bg-white shadow-sm" aria-label="Tätigkeit">
+          <button type="button" onClick={() => setTilesOpen(true)} aria-expanded="false" className="flex min-h-11 w-full items-center gap-2 px-3 text-left">
+            <span className="text-xl leading-none">⚖️</span>
+            <b className="text-gray-900">Wägen</b>
+            <span className="ml-auto text-sm text-brand-700">wechseln ▾</span>
           </button>
-          {(['', 'w', 'm'] as const).map((s) => (
-            <button key={s || 'x'} type="button" onClick={() => setSex(s)} aria-pressed={sex === s} aria-label={s === '' ? 'beide Geschlechter' : s === 'w' ? 'nur weibliche' : 'nur männliche'} className={chip(sex === s)}>
-              {s === '' ? '♀♂' : s === 'w' ? '♀' : '♂'}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <input type="search" onFocus={filterFocus} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suche: Nummer, Ohrmarke, Mutter" aria-label="Lämmer suchen: Nummer, Ohrmarke, Mutter" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base" />
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Reihenfolge" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm">
-            {SORTS.map((o) => (
-              <option key={o.key} value={o.key}>
-                {o.label}
-              </option>
+        </section>
+      ) : (
+      <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm" aria-label="Tätigkeit">
+          <div className="text-sm font-medium text-gray-800">Was machst du? Tätigkeit wählen</div>
+          <div className="grid grid-cols-3 gap-2">
+            {ACTIONS.slice(0, 3).map((a) => (
+              <button key={a.key} type="button" aria-pressed={action === a.key} onClick={() => chooseAction(action === a.key ? '' : a.key)} className={`${big(action === a.key)} flex-col text-center`}>
+                <span className="text-2xl leading-none">{a.icon}</span>
+                <span className="text-sm leading-tight">{a.label}</span>
+              </button>
             ))}
-          </select>
-          {groupNames.length > 0 && (
-            <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Tiergruppe" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm">
-              <option value="">alle Tiergruppen</option>
-              {groupNames.map((g) => (
-                <option key={g} value={g}>
-                  {g}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {ACTIONS.slice(3).map((a) => (
+              <button key={a.key} type="button" aria-pressed={action === a.key} onClick={() => chooseAction(action === a.key ? '' : a.key)} className={chip(action === a.key)}>
+                {a.icon} {a.label}
+              </button>
+            ))}
+          </div>
+          {action === 'behandlung' && <p className="text-xs text-gray-600">Drenchen und Boli sind Zwangsmassnahmen und kommen ins Behandlungsjournal. Häufige Mittel als Vorlage speichern (Behandlungsjournal).</p>}
+        </section>
+      )}
+
+      {weighing ? (
+        <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm" aria-label="Tierfilter">
+          <div className="flex gap-2">
+            <input type="search" ref={searchRef} onFocus={filterFocus} onKeyDown={(e) => { if (e.key === 'Enter' && weighing && visible.length === 1) { e.preventDefault(); pick(visible[0].key) } }} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suche: Nummer, Ohrmarke, Mutter" aria-label="Lämmer suchen: Nummer, Ohrmarke, Mutter" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base" />
+            <button type="button" onClick={() => setFilterOpen((v) => !v)} aria-expanded={filterOpen} className="min-h-11 shrink-0 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-800">
+              Filter{activeFilters.length > 0 ? ` (${activeFilters.length})` : ''} {filterOpen ? '▴' : '▾'}
+            </button>
+          </div>
+          {activeFilters.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {activeFilters.map((f) => (
+                <button key={f.key} type="button" onClick={f.clear} aria-label={`Filter ${f.label} aufheben`} className="min-h-11 rounded-full bg-brand-50 px-3 text-xs font-medium text-brand-800">
+                  {f.label} ✕
+                </button>
+              ))}
+            </div>
+          )}
+          {filterOpen && (
+            <>
+              <div className="flex flex-wrap gap-1.5">
+                {(['alle', 'saugend', 'abgesetzt'] as Status[]).map((s) => (
+                  <button key={s} type="button" disabled={(action as Action) === 'absetzen' && s !== 'saugend'} onClick={() => setStatus(s)} className={`${chip(status === s)} disabled:opacity-40`}>
+                    {s === 'alle' ? 'Alle' : s === 'saugend' ? '🍼 saugend' : 'abgesetzt'}
+                  </button>
+                ))}
+                <button type="button" onClick={() => setDueOnly((v) => !v)} className={chip(dueOnly)}>
+                  ab {WEAN_FROM_DAYS} Tagen
+                </button>
+                {(['', 'w', 'm'] as const).map((s) => (
+                  <button key={s || 'x'} type="button" onClick={() => setSex(s)} aria-pressed={sex === s} aria-label={s === '' ? 'beide Geschlechter' : s === 'w' ? 'nur weibliche' : 'nur männliche'} className={chip(sex === s)}>
+                    {s === '' ? '♀♂' : s === 'w' ? '♀' : '♂'}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Reihenfolge" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm">
+                  {SORTS.map((o) => (
+                    <option key={o.key} value={o.key}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                {groupNames.length > 0 && (
+                  <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Tiergruppe" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm">
+                    <option value="">alle Tiergruppen</option>
+                    {groupNames.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                    <option value="-">ohne Gruppe</option>
+                  </select>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      ) : (
+        <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm">
+          <div className="flex flex-wrap gap-1.5">
+            {(['alle', 'saugend', 'abgesetzt'] as Status[]).map((s) => (
+              <button key={s} type="button" disabled={(action as Action) === 'absetzen' && s !== 'saugend'} onClick={() => setStatus(s)} className={`${chip(status === s)} disabled:opacity-40`}>
+                {s === 'alle' ? 'Alle' : s === 'saugend' ? '🍼 saugend' : 'abgesetzt'}
+              </button>
+            ))}
+            <button type="button" onClick={() => setDueOnly((v) => !v)} className={chip(dueOnly)}>
+              ab {WEAN_FROM_DAYS} Tagen
+            </button>
+            {(['', 'w', 'm'] as const).map((s) => (
+              <button key={s || 'x'} type="button" onClick={() => setSex(s)} aria-pressed={sex === s} aria-label={s === '' ? 'beide Geschlechter' : s === 'w' ? 'nur weibliche' : 'nur männliche'} className={chip(sex === s)}>
+                {s === '' ? '♀♂' : s === 'w' ? '♀' : '♂'}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input type="search" ref={searchRef} onFocus={filterFocus} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suche: Nummer, Ohrmarke, Mutter" aria-label="Lämmer suchen: Nummer, Ohrmarke, Mutter" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base" />
+            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Reihenfolge" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm">
+              {SORTS.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
                 </option>
               ))}
-              <option value="-">ohne Gruppe</option>
             </select>
-          )}
-        </div>
-      </section>
-
-      {action === 'waegen' && data && <LambWeighingList moduleKey={moduleKey} lambs={lambs} damRefs={data.dams} word={word} date={weighDay} onDate={setWeighDay} />}
+            {groupNames.length > 0 && (
+              <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Tiergruppe" className="min-h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm">
+                <option value="">alle Tiergruppen</option>
+                {groupNames.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+                <option value="-">ohne Gruppe</option>
+              </select>
+            )}
+          </div>
+        </section>
+      )}
 
       {loading && !data && <p className="text-center text-gray-500">Lädt…</p>}
       {data && (
@@ -243,8 +345,39 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
             {chosen.length > 0 && <b className="ml-auto text-brand-800">{chosen.length} gewählt</b>}
           </label>
           {visible.length === 0 && <p className="p-3 text-sm text-gray-600">Keine {word.many} für diese Auswahl.</p>}
-          <ul className="divide-y">
+          <ul className={`divide-y ${weighing ? 'max-h-[min(40vh,15rem)] overflow-y-auto overscroll-contain' : ''}`}>
             {visible.map((l) => {
+              if (weighing) {
+                const lastW = l.weights[l.weights.length - 1]
+                const damNr = l.damId ? data.damLabel.get(l.damId) : null
+                return (
+                  <li key={l.key} className={selected.has(l.key) ? 'bg-brand-50' : ''}>
+                    <div className="flex items-center">
+                      <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center" aria-label={`${l.title} zusätzlich wählen`}>
+                        <input type="checkbox" checked={selected.has(l.key)} onChange={() => toggle(l.key)} className="h-5 w-5" />
+                      </label>
+                      <button type="button" onClick={() => pick(l.key)} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center py-1 text-left">
+                        <span className="flex flex-wrap items-baseline gap-x-2">
+                          <b className={`min-w-0 ${l.earTag ? 'text-gray-900' : 'font-semibold text-gray-700'}`}>
+                            <LambTag lamb={l} title={l.shown} moduleKey={moduleKey} link={false} />
+                          </b>
+                          <span className="text-gray-700">{l.sex === 'w' ? '♀' : l.sex === 'm' ? '♂' : ''}</span>
+                          <span className="text-sm text-gray-700">{l.ageDays} T.</span>
+                        </span>
+                        <span className="block truncate text-xs text-gray-600">
+                          {damNr ? `Mutter ${damNr}` : 'Mutter unbekannt'}
+                          {lastW ? ` · zuletzt ${String(lastW.kg).replace('.', ',')} kg am ${fmtDate(lastW.date)}` : l.birthWeight != null ? ` · Geburt ${String(l.birthWeight).replace('.', ',')} kg` : ''}
+                        </span>
+                      </button>
+                      {l.animalId && (
+                        <Link to={`../tiere/${l.animalId}`} relative="path" className="flex min-h-11 min-w-11 items-center justify-center text-xl text-brand-700" aria-label="Zum Tier">
+                          ›
+                        </Link>
+                      )}
+                    </div>
+                  </li>
+                )
+              }
               const g = l.animalId ? groupOf.get(l.animalId) : undefined
               const last = l.weights[l.weights.length - 1]
               return (
@@ -300,7 +433,42 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
         </section>
       )}
 
-      {action && (
+      {weighing && data && (
+        <section className="space-y-2 rounded-lg border border-brand-200 bg-white p-3 shadow-sm" aria-label="Gewicht eingeben">
+          <WeighPanel
+            moduleKey={moduleKey}
+            lambs={chosen}
+            limits={limits}
+            focusSignal={focusSignal}
+            onDone={(d, keys) => {
+              done()
+              setSearch('')
+              setWeighDay(d)
+              setJustSaved(new Set(keys))
+              searchRef.current?.focus()
+            }}
+          />
+        </section>
+      )}
+      {weighing && data && (
+        <LambWeighingList
+          moduleKey={moduleKey}
+          lambs={lambs}
+          damRefs={data.dams}
+          word={word}
+          date={weighDay}
+          onDate={setWeighDay}
+          limits={limits}
+          species={sheep ? 'sheep' : 'cattle'}
+          onLimits={(l) => {
+            saveGainLimits(sheep ? 'sheep' : 'cattle', l)
+            setLimits(l)
+          }}
+          highlight={justSaved}
+        />
+      )}
+
+      {action && !weighing && (
         <section className="sticky bottom-16 space-y-2 rounded-lg border border-brand-200 bg-white p-3 shadow-lg">
           {chosen.length === 0 ? (
             <p className="text-sm text-gray-700">{word.many} oben antippen, dann hier {ACTIONS.find((a) => a.key === action)?.label}.</p>
@@ -319,8 +487,6 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
                 <ToWatchlist ids={damsOf(chosen)} defaultName={damListName(today, word.many)} onDone={done} />
               </>
             )
-          ) : action === 'waegen' ? (
-            <WeighPanel lambs={chosen} onDone={(d) => { done(); setWeighDay(d) }} />
           ) : (
             <>
               <div className="text-sm font-medium text-gray-800">
@@ -507,18 +673,33 @@ function BucketPanel({ lambs: chosenLambs, word, onDone }: { lambs: Row[]; word:
   )
 }
 
-function WeighPanel({ lambs: chosenLambs, onDone }: { lambs: Row[]; onDone: (date: string) => void }) {
+/** Gewicht eingeben: ein Tier (Normalfall) mit Verlaufsgrafik und grossem Feld, oder mehrere mit einer Liste.
+ * Enter speichert. `focusSignal` zählt hoch, wenn ein Tier angetippt wurde: dann springt der Fokus ins Gewichtsfeld. */
+function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone }: { moduleKey: string; lambs: Row[]; limits: GainLimits; focusSignal: number; onDone: (date: string, keys: string[]) => void }) {
   const db = useDb()
   const today = localTodayIso()
   const [date, setDate] = useState(today)
   const [kg, setKg] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const box = useRef<HTMLFormElement>(null)
   const filled = chosenLambs.filter((l) => Number(kg[l.key]) > 0)
+  const one = chosenLambs.length === 1 ? chosenLambs[0] : null
 
-  async function save() {
+  useEffect(() => {
+    if (focusSignal > 0) box.current?.querySelector<HTMLInputElement>('input[data-kg]')?.focus()
+  }, [focusSignal])
+
+  const previewKg = one ? Number(kg[one.key]) : 0
+  const preview = one && previewKg > 0 ? { date, kg: previewKg } : null
+  const previewGain = one && preview ? lastSegment(buildCurve(one, preview)) : null
+  const previewLevel = previewGain?.preview ? gainLevel(previewGain.gain, limits) : null
+
+  async function save(e?: FormEvent) {
+    e?.preventDefault()
+    if (busy || filled.length === 0) return
     setBusy(true)
     try {
-      await undoAction(`${filled.length} Gewichte`, () =>
+      await undoAction(`${filled.length} ${filled.length === 1 ? 'Gewicht' : 'Gewichte'}`, () =>
         inTransaction(db, async (tx) => {
           for (const l of filled) {
             await upsertRow(tx, 'animal_weights', {
@@ -533,32 +714,92 @@ function WeighPanel({ lambs: chosenLambs, onDone }: { lambs: Row[]; onDone: (dat
           }
         }),
       )
-      notifySuccess(`${filled.length} Gewichte gespeichert`)
-      onDone(date)
-    } catch (e) {
-      notifyError(errorText(e))
+      notifySuccess(filled.length === 1 ? `${label(filled[0])}: ${String(Math.round(Number(kg[filled[0].key]) * 10) / 10).replace('.', ',')} kg gespeichert` : `${filled.length} Gewichte gespeichert`)
+      const keys = filled.map((l) => l.key)
+      setKg({})
+      onDone(date, keys)
+    } catch (err) {
+      notifyError(errorText(err))
     } finally {
       setBusy(false)
     }
   }
 
+  const dateField = (
+    <input type="date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} className="min-h-11 shrink-0 rounded-lg border border-gray-300 px-2 text-sm" aria-label="Datum der Wägung" />
+  )
+
+  if (chosenLambs.length === 0) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-gray-700">
+        <span className="min-w-0 flex-1">Tier antippen oder Nummer suchen, dann das Gewicht eingeben.</span>
+        {dateField}
+      </div>
+    )
+  }
+
   return (
-    <div className="space-y-2 text-sm">
-      <label className="flex items-center gap-2">
-        <span className="text-gray-700">Wägung am</span>
-        <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="min-h-11 rounded-lg border border-gray-300 px-2" />
-      </label>
-      <ul className="max-h-64 space-y-1 overflow-y-auto">
-        {chosenLambs.map((l) => (
-          <li key={l.key} className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate">{label(l)}</span>
-            <NumberInput min={0} step={0.1} value={kg[l.key] ?? ''} placeholder="kg" onChange={(e) => setKg((k) => ({ ...k, [l.key]: e.target.value }))} className="min-h-11 w-20 shrink-0 rounded-lg border border-gray-300 px-2 text-right" aria-label={`Gewicht ${label(l)}`} />
-          </li>
-        ))}
-      </ul>
-      <button type="button" disabled={busy || filled.length === 0} onClick={() => void save()} className="min-h-12 w-full rounded-lg bg-brand-700 px-3 font-semibold text-white disabled:opacity-50">
-        {busy ? 'speichert …' : `${filled.length} Gewichte speichern`}
-      </button>
-    </div>
+    <form ref={box} onSubmit={(e) => void save(e)} className="space-y-2 text-sm">
+      {one ? (
+        <>
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <b className="text-base text-gray-900">
+                <LambTag lamb={one} title={one.shown} moduleKey={moduleKey} link={false} />
+              </b>
+              <span className="ml-2 text-gray-700">
+                {one.sex === 'w' ? '♀' : one.sex === 'm' ? '♂' : ''} {one.ageDays} T.
+              </span>
+            </div>
+            {dateField}
+          </div>
+          <LambCurve lamb={one} limits={limits} preview={preview} />
+          <div className="flex items-center gap-2">
+            <NumberInput
+              data-kg=""
+              min={0}
+              step={0.1}
+              value={kg[one.key] ?? ''}
+              placeholder="kg"
+              enterKeyHint="done"
+              onChange={(e) => setKg((k) => ({ ...k, [one.key]: e.target.value }))}
+              className="min-h-14 min-w-0 flex-1 rounded-lg border-2 border-brand-700 px-3 text-right text-2xl font-semibold"
+              aria-label={`Gewicht ${label(one)} in kg`}
+            />
+            <span className="text-base text-gray-700">kg</span>
+            <button type="submit" disabled={busy || filled.length === 0} className="min-h-14 shrink-0 rounded-lg bg-brand-700 px-5 text-base font-semibold text-white disabled:opacity-50">
+              {busy ? '…' : 'Speichern'}
+            </button>
+          </div>
+          {previewGain && previewLevel && (
+            <p className="text-xs text-gray-700">
+              Zunahme seit {previewGain.from.kind === 'geburt' ? (previewGain.estimated ? 'geschätzter Geburt' : 'Geburt') : 'letzter Wägung'}:{' '}
+              <b className={`rounded px-1.5 py-0.5 ${LEVEL_CLASS[previewLevel]}`}>
+                {previewGain.estimated ? '≈ ' : ''}
+                {previewGain.gain} g/Tag
+              </b>
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 font-medium text-gray-800">{chosenLambs.length} Tiere gewählt</span>
+            {dateField}
+          </div>
+          <ul className="max-h-64 space-y-1 overflow-y-auto">
+            {chosenLambs.map((l, i) => (
+              <li key={l.key} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">{label(l)}</span>
+                <NumberInput data-kg={i === 0 ? '' : undefined} min={0} step={0.1} value={kg[l.key] ?? ''} placeholder="kg" onChange={(e) => setKg((k) => ({ ...k, [l.key]: e.target.value }))} className="min-h-11 w-24 shrink-0 rounded-lg border border-gray-300 px-2 text-right" aria-label={`Gewicht ${label(l)}`} />
+              </li>
+            ))}
+          </ul>
+          <button type="submit" disabled={busy || filled.length === 0} className="min-h-12 w-full rounded-lg bg-brand-700 px-3 font-semibold text-white disabled:opacity-50">
+            {busy ? 'speichert …' : `${filled.length} Gewichte speichern`}
+          </button>
+        </>
+      )}
+    </form>
   )
 }

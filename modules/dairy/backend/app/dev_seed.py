@@ -142,6 +142,14 @@ async def seed_weighings_if_empty(pool: AsyncConnectionPool) -> int:
                     "insert into animal_weights (id, animal_id, offspring_id, weigh_date, weight_kg, notes) values (%s, %s, %s, %s, 8.0, 'Testdaten (lokal)')",
                     (_id(), lamb, off, today - timedelta(days=14)),
                 )
+            # frühere Wägungen (Alter 14 und 28 Tage) für Verlaufsgrafik und Ampel: gute, mittlere, tiefe Zunahmen
+            earlier = {0: (9.0, 13.5), 1: (7.0, 11.0), 2: (6.0, 9.5), 3: (6.0, 10.0), 6: (7.5, 10.5)}.get(i)
+            if earlier:
+                for days_ago, ekg in zip((21, 7), earlier):
+                    await conn.execute(
+                        "insert into animal_weights (id, animal_id, offspring_id, weigh_date, weight_kg, notes) values (%s, %s, %s, %s, %s, 'Testdaten (lokal)')",
+                        (_id(), lamb, off, today - timedelta(days=days_ago), ekg),
+                    )
             created += 2
         return created
 

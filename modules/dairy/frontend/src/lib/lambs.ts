@@ -31,7 +31,8 @@ export interface LambInput {
   }[]
   animals: { id: string; ear_tag: string; lauf_nr: string | null; name: string | null; birth_date: string | null; sex: 'w' | 'm' | null; status: string }[]
   weanings: { offspring_id: string | null; animal_id: string | null; wean_date: string }[]
-  weights: { offspring_id: string | null; animal_id: string | null; weigh_date: string; weight_kg: number }[]
+  /** updated_at: Erfassungszeit der Wägung (ISO), für «zuletzt erfasst» */
+  weights: { offspring_id: string | null; animal_id: string | null; weigh_date: string; weight_kg: number; updated_at?: string | null }[]
   /** Stall-Entscheide Schritt «eimer» (Eimer oder wieder bei der Mutter), der neueste gilt */
   bucket?: { offspring_id: string | null; animal_id: string | null; decision: string; decided_on: string }[]
 }
@@ -116,7 +117,7 @@ export interface Lamb {
   reportedAt: string | null
   birthWeight: number | null
   /** älteste zuerst */
-  weights: { date: string; kg: number }[]
+  weights: { date: string; kg: number; /** Erfassungszeit (updated_at), ISO */ at?: string }[]
   /** Tageszunahme in g vom Geburts- (oder ersten) bis zum letzten Gewicht (echte Grundlage, nie geschätzt) */
   gainPerDay: number | null
   /** ohne erfasstes Geburtsgewicht: Schätzung dafür (Median, siehe `estimateBirthWeight`), sonst null */
@@ -145,8 +146,8 @@ export function buildLambs(input: LambInput, today: string, fallbackBirthKg?: nu
   const weighings = (offspringId: string | null, animalId: string | null) =>
     input.weights
       .filter((w) => (offspringId && w.offspring_id === offspringId) || (animalId && w.animal_id === animalId))
-      .map((w) => ({ date: w.weigh_date, kg: w.weight_kg }))
-      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((w) => ({ date: w.weigh_date, kg: w.weight_kg, at: w.updated_at ?? undefined }))
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.at ?? '').localeCompare(b.at ?? ''))
 
   // neuester Eimer-Entscheid je Lamm: «eimer» → seit dann am Eimer, «mutter» → wieder bei der Mutter
   const bucketDecisions = [...(input.bucket ?? [])].sort((a, b) => a.decided_on.localeCompare(b.decided_on))
@@ -290,7 +291,7 @@ export async function loadLambs(pg: PGlite, today: string, fallbackBirthKg?: num
     ),
     pg.query<Record<string, unknown>>('select id, ear_tag, lauf_nr, name, birth_date, sex, status from animals where deleted_at is null'),
     pg.query<Record<string, unknown>>('select offspring_id, animal_id, wean_date from weanings where deleted_at is null'),
-    pg.query<Record<string, unknown>>('select offspring_id, animal_id, weigh_date, weight_kg from animal_weights where deleted_at is null'),
+    pg.query<Record<string, unknown>>('select offspring_id, animal_id, weigh_date, weight_kg, updated_at from animal_weights where deleted_at is null'),
     pg.query<Record<string, unknown>>("select offspring_id, animal_id, decision, decided_on from stall_decisions where deleted_at is null and step = 'eimer' order by decided_on, updated_at"),
   ])
   const s = (v: unknown) => (v == null ? null : String(v))
@@ -323,7 +324,7 @@ export async function loadLambs(pg: PGlite, today: string, fallbackBirthKg?: num
         status: String(a.status),
       })),
       weanings: weanings.rows.map((w) => ({ offspring_id: s(w.offspring_id), animal_id: s(w.animal_id), wean_date: isoDate(w.wean_date)! })),
-      weights: weights.rows.map((w) => ({ offspring_id: s(w.offspring_id), animal_id: s(w.animal_id), weigh_date: isoDate(w.weigh_date)!, weight_kg: num(w.weight_kg)! })),
+      weights: weights.rows.map((w) => ({ offspring_id: s(w.offspring_id), animal_id: s(w.animal_id), weigh_date: isoDate(w.weigh_date)!, weight_kg: num(w.weight_kg)!, updated_at: w.updated_at instanceof Date ? w.updated_at.toISOString() : s(w.updated_at) })),
       bucket: bucket.rows.map((d) => ({ offspring_id: s(d.offspring_id), animal_id: s(d.animal_id), decision: String(d.decision), decided_on: isoDate(d.decided_on)! })),
     },
     today,

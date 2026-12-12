@@ -8,6 +8,8 @@ export interface WeighingRow<L extends Lamb = Lamb> {
   lamb: L
   date: string
   kg: number
+  /** Erfassungszeit der Wägung (updated_at), sonst null */
+  at: string | null
   /** Alter am Tag der Wägung */
   ageDays: number
   gain: GainResult | null
@@ -27,16 +29,21 @@ export function weighingsOfDay<L extends Lamb>(lambs: L[], date: string): Weighi
     if (!w) continue
     const ageDays = daysBetween(l.birthDate, date)
     if (ageDays < 0) continue
-    rows.push({ lamb: l, date, kg: w.kg, ageDays, gain: gainAt(l, date, w.kg) })
+    rows.push({ lamb: l, date, kg: w.kg, at: w.at ?? null, ageDays, gain: gainAt(l, date, w.kg) })
   }
   return rows
 }
 
-export type WeighingSort = 'kg' | 'gain'
+export type WeighingSort = 'kg' | 'gain' | 'recent'
 
-/** Absteigend (schwerste / stärkste Zunahme zuerst) oder aufsteigend; ohne Zunahme zuletzt. */
+/** Absteigend (schwerste / stärkste Zunahme / zuletzt erfasste zuerst) oder aufsteigend; ohne Zunahme zuletzt. */
 export function sortWeighings<L extends Lamb>(rows: WeighingRow<L>[], by: WeighingSort, desc = true): WeighingRow<L>[] {
   const dir = desc ? -1 : 1
+  if (by === 'recent') {
+    // zuletzt erfasst: nach Erfassungszeit, ohne Zeit nach Reihenfolge der Liste (später = neuer)
+    const idx = new Map(rows.map((r, i) => [r, i]))
+    return [...rows].sort((a, b) => dir * ((a.at ?? '').localeCompare(b.at ?? '') || idx.get(a)! - idx.get(b)!))
+  }
   const val = (r: WeighingRow<L>) => (by === 'kg' ? r.kg : (r.gain?.gain ?? null))
   return [...rows].sort((a, b) => {
     const x = val(a)
