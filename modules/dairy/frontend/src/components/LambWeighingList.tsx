@@ -44,6 +44,7 @@ export default function LambWeighingList({
   const [sort, setSort] = useState<WeighingSort>('recent')
   const [desc, setDesc] = useState(true)
   const [minKg, setMinKg] = useState('')
+  const [sortOpen, setSortOpen] = useState(false)
   // Zeilen mit aufgeklappter grosser Verlaufsgrafik
   const [openCurve, setOpenCurve] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -91,18 +92,18 @@ export default function LambWeighingList({
 
   return (
     <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm" aria-label="Wägungen">
-      <h2 className="text-base font-bold text-gray-900">Wägungen</h2>
-      <GainLimitsEditor species={species} limits={limits} onSave={onLimits} />
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
+        <h2 className="shrink-0 text-base font-bold text-gray-900">Wägungen</h2>
         <button type="button" disabled={!prev} onClick={() => prev && onDate(prev)} className={nav} aria-label="Vorheriger Wägetag">
           ‹
         </button>
-        <input type="date" value={date} max={today} onChange={(e) => e.target.value && onDate(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-2" aria-label="Tag der Wägungen" />
+        <input type="date" value={date} max={today} onChange={(e) => e.target.value && onDate(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-1.5 text-sm" aria-label="Tag der Wägungen" />
         <button type="button" disabled={!next} onClick={() => next && onDate(next)} className={nav} aria-label="Nächster Wägetag">
           ›
         </button>
       </div>
 
+      {all.length === 0 && <GainLimitsEditor species={species} limits={limits} onSave={onLimits} />}
       {all.length === 0 ? (
         <p className="text-sm text-gray-600">
           Keine Wägungen am {fmtDate(date)}.{prev ? ` Letzte davor: ${fmtDate(prev)}.` : ''}
@@ -114,34 +115,43 @@ export default function LambWeighingList({
             {sum.avgKg != null && <> · Ø {String(sum.avgKg).replace('.', ',')} kg</>}
             {' · '}
             {sum.avgGain != null ? (
-              <>
+              <span title={`${sum.nGain} ${sum.nGain === 1 ? 'Tier' : 'Tiere'} mit Zunahme${sum.nEstimated > 0 ? `, davon ${sum.nEstimated} geschätzt` : ''}`}>
                 Ø{' '}
                 <b className={`rounded px-1.5 ${LEVEL_CLASS[gainLevel(sum.avgGain, limits)]}`}>
                   {sum.nEstimated > 0 ? '≈ ' : ''}
                   {sum.avgGain} g/Tag
                 </b>
-                <span className="text-gray-600"> ({sum.nGain} {sum.nGain === 1 ? 'Tier' : 'Tiere'}{sum.nEstimated > 0 ? `, davon ${sum.nEstimated} geschätzt` : ''})</span>
-              </>
+                {sum.nEstimated > 0 && <span className="text-xs text-gray-600"> ({sum.nEstimated} geschätzt)</span>}
+              </span>
             ) : (
-              'keine Tageszunahme berechenbar'
+              'keine Zunahme berechenbar'
             )}
           </p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => setSortBy('recent')} aria-pressed={sort === 'recent'} className={chip(sort === 'recent')}>
-              Zuletzt {sort === 'recent' ? arrow : ''}
+          <div className="flex flex-wrap items-center gap-x-2">
+            <GainLimitsEditor species={species} limits={limits} onSave={onLimits} />
+            <button type="button" onClick={() => setSortOpen((v) => !v)} aria-expanded={sortOpen} className="ml-auto min-h-11 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800">
+              Sortieren: {({ recent: 'Zuletzt', kg: 'Gewicht', gain: 'Zunahme' } as const)[sort]}
+              {minKg.trim() !== '' ? ` · ab ${minKg} kg` : ''} {sortOpen ? '▴' : '▾'}
             </button>
-            <button type="button" onClick={() => setSortBy('kg')} aria-pressed={sort === 'kg'} className={chip(sort === 'kg')}>
-              Gewicht {sort === 'kg' ? arrow : ''}
-            </button>
-            <button type="button" onClick={() => setSortBy('gain')} aria-pressed={sort === 'gain'} className={chip(sort === 'gain')}>
-              Zunahme {sort === 'gain' ? arrow : ''}
-            </button>
-            <label className="ml-auto flex items-center gap-1.5 text-sm text-gray-700">
-              ab
-              <NumberInput min={0} step={0.1} value={minKg} placeholder="kg" onChange={(e) => setMinKg(e.target.value)} className="min-h-11 w-20 rounded-lg border border-gray-300 px-2 text-right" aria-label="nur ab Gewicht in kg" />
-              kg
-            </label>
           </div>
+          {sortOpen && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button type="button" onClick={() => setSortBy('recent')} aria-pressed={sort === 'recent'} className={chip(sort === 'recent')}>
+                Zuletzt {sort === 'recent' ? arrow : ''}
+              </button>
+              <button type="button" onClick={() => setSortBy('kg')} aria-pressed={sort === 'kg'} className={chip(sort === 'kg')}>
+                Gewicht {sort === 'kg' ? arrow : ''}
+              </button>
+              <button type="button" onClick={() => setSortBy('gain')} aria-pressed={sort === 'gain'} className={chip(sort === 'gain')}>
+                Zunahme {sort === 'gain' ? arrow : ''}
+              </button>
+              <label className="ml-auto flex items-center gap-1.5 text-sm text-gray-700">
+                ab
+                <NumberInput min={0} step={0.1} value={minKg} placeholder="kg" onChange={(e) => setMinKg(e.target.value)} className="min-h-11 w-20 rounded-lg border border-gray-300 px-2 text-right" aria-label="nur ab Gewicht in kg" />
+                kg
+              </label>
+            </div>
+          )}
 
           <div className="rounded-lg border">
             <label className="flex min-h-12 items-center gap-3 border-b px-3 text-sm text-gray-700">
@@ -160,7 +170,7 @@ export default function LambWeighingList({
                 const fresh = highlight?.has(l.key)
                 return (
                   <li key={l.key} className={`${selected.has(l.key) ? 'bg-brand-50' : ''} ${fresh ? 'animate-pulse bg-green-50 ring-2 ring-inset ring-green-400' : ''}`}>
-                    <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
+                    <label className="flex cursor-pointer items-start gap-2 px-3 py-2">
                       <input type="checkbox" checked={selected.has(l.key)} onChange={() => toggle(l.key)} className="mt-1 h-5 w-5 shrink-0" aria-label={`${l.title} markieren`} />
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-baseline gap-x-2">
@@ -182,31 +192,32 @@ export default function LambWeighingList({
                             'Mutter unbekannt'
                           )}
                           {' · '}
-                          {g ? segBasisText(g, fmtDate) : l.birthWeight == null ? 'keine Grundlage für die Zunahme (kein Geburtsgewicht, keine frühere Wägung, keine Schätzung möglich)' : 'am Geburtstag gewogen'}
+                          <span title={g ? segBasisText(g, fmtDate) : undefined}>
+                            {g ? (g.from.kind === 'geburt' ? (g.estimated ? 'seit Geburt (geschätzt)' : 'seit Geburt') : `seit ${Number(g.from.date.slice(8, 10))}.${Number(g.from.date.slice(5, 7))}.`) : l.birthWeight == null ? 'keine Grundlage (kein Geburtsgewicht, keine frühere Wägung)' : 'am Geburtstag gewogen'}
+                          </span>
                           {sinceBirth && ` · ${sinceBirth.basis === 'waegung' ? 'seit erster Wägung' : 'seit Geburt'} ${sinceBirth.basis === 'geschaetzt' ? '≈ ' : ''}${sinceBirth.gain} g/Tag`}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleCurve(l.key)}
-                          aria-expanded={openCurve.has(l.key)}
-                          aria-label={`Verlauf ${l.title} ${openCurve.has(l.key) ? 'einklappen' : 'aufklappen'}`}
-                          className="mt-1 flex min-h-11 w-full items-center rounded-lg text-left"
-                        >
-                          <LambCurve lamb={l} limits={limits} compact />
-                          <span className="ml-auto pl-2 text-xs text-gray-600">{openCurve.has(l.key) ? '▴' : '▾'}</span>
-                        </button>
-                        {openCurve.has(l.key) && (
-                          <span className="block" onClick={(e) => e.preventDefault()}>
-                            <LambCurve lamb={l} limits={limits} className="mt-1" />
-                          </span>
-                        )}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleCurve(l.key)}
+                        aria-expanded={openCurve.has(l.key)}
+                        aria-label={`Verlauf ${l.title} ${openCurve.has(l.key) ? 'einklappen' : 'aufklappen'}`}
+                        className="flex min-h-11 w-20 shrink-0 items-center rounded-lg"
+                      >
+                        <LambCurve lamb={l} limits={limits} compact showGain={false} className="w-full" />
+                      </button>
                       {l.animalId && (
-                        <Link to={`../tiere/${l.animalId}`} relative="path" className="flex min-h-11 min-w-11 items-center justify-center text-xl text-brand-700" aria-label="Zum Tier">
+                        <Link to={`../tiere/${l.animalId}`} relative="path" className="flex min-h-11 min-w-9 items-center justify-center text-xl text-brand-700" aria-label="Zum Tier">
                           ›
                         </Link>
                       )}
                     </label>
+                    {openCurve.has(l.key) && (
+                      <div className="px-3 pb-2">
+                        <LambCurve lamb={l} limits={limits} height={118} />
+                      </div>
+                    )}
                   </li>
                 )
               })}

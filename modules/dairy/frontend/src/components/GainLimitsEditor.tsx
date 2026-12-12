@@ -12,12 +12,11 @@ export default function GainLimitsEditor({ species, limits, onSave }: { species:
 
   if (!edit) {
     return (
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-700">
-        <span>Zunahme g/Tag:</span>
+      <div className="flex items-center gap-1 text-xs text-gray-700" title={isDefaultLimits(limits, species) ? 'Vorgabe, unbestätigt' : 'eigene Grenzen'}>
+        <span className="sr-only">Zunahme g/Tag:</span>
         <span className={`rounded px-1.5 py-0.5 font-semibold ${LEVEL_CLASS.gut}`}>≥ {limits.good}</span>
         <span className={`rounded px-1.5 py-0.5 font-semibold ${LEVEL_CLASS.mittel}`}>{limits.low}–{limits.good - 1}</span>
         <span className={`rounded px-1.5 py-0.5 font-semibold ${LEVEL_CLASS.tief}`}>&lt; {limits.low}</span>
-        {isDefaultLimits(limits, species) && <span className="text-gray-600">(Vorgabe, unbestätigt)</span>}
         <button
           type="button"
           onClick={() => {
@@ -34,7 +33,7 @@ export default function GainLimitsEditor({ species, limits, onSave }: { species:
     )
   }
   return (
-    <div className="space-y-1 rounded-lg bg-gray-50 p-2 text-sm">
+    <div className="w-full space-y-1 rounded-lg bg-gray-50 p-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5">
           <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${LEVEL_CLASS.gut}`}>grün ab</span>

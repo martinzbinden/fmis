@@ -753,7 +753,6 @@ function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone
             </div>
             {dateField}
           </div>
-          <LambCurve lamb={one} limits={limits} preview={preview} />
           <div className="flex items-center gap-2">
             <NumberInput
               data-kg=""
@@ -780,6 +779,7 @@ function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone
               </b>
             </p>
           )}
+          <LambCurve lamb={one} limits={limits} preview={preview} height={118} />
         </>
       ) : (
         <>
