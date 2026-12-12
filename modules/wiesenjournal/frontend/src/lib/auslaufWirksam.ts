@@ -68,7 +68,10 @@ export function gruppenAuslauf(c: CategoryDay | undefined): GruppenAuslauf | nul
     ...mit.map((g) => `${g.name} (${g.animals}): ${g.kind ? ACCESS_LABEL[g.kind] : 'kein Auslauf'}`),
     ...ohne.map((g) => `${g.name} (${g.animals}): ohne Aufenthalt, nicht gezählt`),
   ]
-  return { wert, teilmenge, titel: `${wert} ${AUSLAUF_TEXT[wert]} aus den Tiergruppen${teilmenge ? ' (Mehrheit)' : ''}:\n${zeilen.join('\n')}` }
+  // erste Zeile = Kurztext (das AGFF-Journal zeigt sie neben dem Wert): ohne Zeichen, mit den Gruppennamen (höchstens zwei)
+  const namen = mit.map((g) => g.name)
+  const wer = namen.length > 2 ? `${namen.slice(0, 2).join(', ')} …` : namen.join(', ')
+  return { wert, teilmenge, titel: `${AUSLAUF_TEXT[wert]} laut ${wer}${teilmenge ? ' (Mehrheit)' : ''}\n${zeilen.join('\n')}` }
 }
 
 /** Wirksamer Wert eines Tages: Gruppen (ab Stichtag allein massgeblich) oder Tagesjournal. */
