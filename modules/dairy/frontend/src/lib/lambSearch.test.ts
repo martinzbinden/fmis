@@ -22,6 +22,28 @@ describe('ownNumberMatch', () => {
   })
 })
 
+describe('Schaf-Ohrmarke in der Langform mit Prüfziffer (CH113 … + Prüfziffer)', () => {
+  // wie in der Herde gespeichert; angezeigt als 9999.0951, die Mutter 9999.9510 enthält «0951» nur mitten in der Nummer
+  const schafe = [l(null, 'CH113999909514'), l(null, 'CH113999909714'), l(null, 'CH113999995104')]
+  it('Ende der angezeigten Nummer trifft das Lamm', () => {
+    expect(ownNumberMatch(schafe, '0951')).toBe(schafe[0])
+    expect(ownNumberMatch(schafe, '9999.0951')).toBe(schafe[0])
+    expect(ownNumberMatch(schafe, '0971')).toBe(schafe[1])
+  })
+  it('Mutter mit «0951» mitten in der Nummer ist keine eigene Nummer des Lamms', () => {
+    expect(matchesOwnNumber(schafe[0], '0951')).toBe(true)
+    expect(matchesOwnNumber(schafe[1], '0951')).toBe(false)
+  })
+})
+
+describe('Rinder-Ohrmarke ohne Prüfziffer getippt', () => {
+  const rinder = [l(null, 'CH120999900205'), l(null, 'CH120999900307')]
+  it('die 4 grossen Ziffern treffen', () => {
+    expect(ownNumberMatch(rinder, '0020')).toBe(rinder[0])
+    expect(ownNumberMatch(rinder, '00205')).toBe(rinder[0])
+  })
+})
+
 describe('Hilfen', () => {
   it('eigene Nummer erkennen und nach vorn stellen', () => {
     expect(matchesOwnNumber(list[1], '971')).toBe(true)
