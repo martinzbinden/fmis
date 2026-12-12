@@ -1,3 +1,5 @@
 # Fingerabdrücke aus der Meldung von pruefung.py, die keine Funde sind: <Fingerabdruck> <Grund>
 # Eine Ausnahme entscheidet der Betriebsleiter.
 0b861d86b64fdc5b .claude/launch.json: Wegwerf-Datenbank der lokalen Vorschau, kein echtes Passwort (Entscheid Betriebsleiter 2026-11-06)
+035f4d31f1f636ac modules/wiesenjournal/frontend/src/agff/daten/heuluefter-fat-607.csv: Lüfterliste FAT der AGFF-Heubelüftung, öffentlich (Entscheid Betriebsleiter 2026-12-12)
+490e69b04a386b86 modules/wiesenjournal/frontend/src/agff/lib/heuluefter.ts: Quellenname der Lüfterliste FAT der AGFF-Heubelüftung, öffentlich (Entscheid Betriebsleiter 2026-12-12)

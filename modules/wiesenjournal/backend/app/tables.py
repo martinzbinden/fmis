@@ -72,6 +72,16 @@ SYNC_TABLES: dict[str, list[str]] = {
     "journal_einstellungen": [
         "id", "schluessel", "wert", "updated_at", "deleted_at",
     ],
+    # Lager-Seite des AGFF-Journals (schema/0031_agff_lager.sql); stock_entnahmen nach lagerorte
+    "lagerorte": [
+        "id", "name", "art", "geometry", "accuracy_m", "photo", "leer_seit", "aktiv",
+        "sort_order", "notes", "plan", "updated_at", "deleted_at",
+    ],
+    "stock_entnahmen": [
+        "id", "bis", "tage", "futtermittel_id", "kg", "bezug", "ts_pct", "kuehe",
+        "lagerort_id", "art", "quelle_element", "chargen", "ziel_lagerort_id", "ballen",
+        "notes", "updated_at", "deleted_at",
+    ],
     "data_history": [
         "id", "table_name", "row_id", "action", "changed_by", "changed_at",
         "snapshot", "updated_at",
@@ -97,6 +107,9 @@ TABLE_AREA: dict[str, str] = {
     "sowing_details": "wiesenjournal:nutzung",
     "auslauf_ausnahmen": "wiesenjournal:tagesmeldung",
     "journal_einstellungen": "wiesenjournal:parcels",
+    # Lager gehört zur Ernte (Schnitte werden eingelagert): gleicher Bereich wie die Nutzungen
+    "lagerorte": "wiesenjournal:nutzung",
+    "stock_entnahmen": "wiesenjournal:nutzung",
     "data_history": "wiesenjournal:history",
 }
 

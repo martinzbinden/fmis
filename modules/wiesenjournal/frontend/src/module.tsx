@@ -21,6 +21,7 @@ const SteckbriefPage = lazy(() => import('./agff/pages/SteckbriefPage'))
 const DruckPage = lazy(() => import('./agff/pages/DruckPage'))
 const FragenPage = lazy(() => import('./agff/pages/FragenPage'))
 const MorePage = lazy(() => import('./agff/pages/MorePage'))
+const LagerPage = lazy(() => import('./agff/pages/LagerPage'))
 
 function Agff({ children, jahrWahl }: { children: ReactNode; jahrWahl?: boolean }) {
   return (
@@ -72,6 +73,7 @@ const wiesenjournalModule: ModuleDescriptor = {
     druck: 'Drucken',
     fragen: 'Suchen und Fragen',
     mehr: 'Mehr',
+    lager: 'Lager',
     liste: 'Journal',
     parzellen: 'Parzellen',
     auswertung: 'Auswertung',
@@ -91,6 +93,7 @@ const wiesenjournalModule: ModuleDescriptor = {
     { path: 'druck', element: <Agff jahrWahl><DruckPage /></Agff> },
     { path: 'fragen', element: <Agff jahrWahl><FragenPage /></Agff> },
     { path: 'mehr', element: <Agff><MorePage /></Agff> },
+    { path: 'lager', element: <Agff><LagerPage /></Agff> },
     // Kein Nav-Eintrag (Bottom-Bar ist voll) — verlinkt von Parzellen/Auswertung.
     { path: 'duengerarten', element: <FertilizerTypes /> },
     { path: 'tracking', element: <Moved to="/betrieb/tracking" /> },

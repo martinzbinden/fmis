@@ -99,6 +99,7 @@ def huelle(rev: str, m: dict) -> tuple[set[str], list[str]]:
     def importe(pfad: str, text: str) -> list[str]:
         out = []
         for imp in IMPORT_RE.findall(text):
+            imp = imp.split('?', 1)[0]  # Vite-Zusatz wie «?raw» (Datei als Text): die Datei selbst kommt mit
             if os.path.normpath(os.path.join(os.path.dirname(pfad), imp)).startswith(FMIS_DIR + '/'):
                 continue  # FMIS-eigene Brücke (agff/fmis/)
             r = aufloesen(pfad, imp, vorhanden)

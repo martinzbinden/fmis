@@ -21,6 +21,8 @@ const UMLEITUNG: [RegExp, string][] = [
   [/^\/sicherung(?=$|\?)/, '__/'],
   [/^\/admin(?=$|\?)/, '__/'],
   [/^\/unkraut(?=$|\?)/, '/karte'],
+  // Lager-Seite (Lagerorte, Bestand; «Lagerorte anlegen» im Schnitt-Dialog). Belüftung/DryWatch ist aus (__OFFLINE__).
+  [/^\/lager(?=$|\?)/, '/lager'],
   // Verweis des Erweiterungspunkts «Auslauf von aussen» (auslaufAussen.ts): Seite des Moduls Tiere
   [/^\/tiere\/auslauf(?=$|\?)/, '__/tiere/auslauf'],
 ]

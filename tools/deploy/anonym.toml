@@ -1837,6 +1837,23 @@ deleted_at = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
 
+[tabelle."wiesenjournal.lagerorte".spalten]
+id = "behalten"
+name = "bereinigen"               # Heustock, Silo … (Bezeichnung)
+art = "behalten"
+geometry = "behalten"             # Standort am Hof, wie Parzellen echt
+accuracy_m = "behalten"
+photo = "leeren"                  # Foto als Daten-URL: kann Personen zeigen, gross; die Seite läuft ohne
+leer_seit = "behalten"
+aktiv = "behalten"
+sort_order = "behalten"
+notes = "bereinigen"
+plan = "bereinigen"               # Grundriss als JSON (Masse, Element-Namen, Planbild als Daten-URL)
+updated_at = "behalten"
+deleted_at = "behalten"
+synced_at = "behalten"
+first_synced_at = "behalten"
+
 [tabelle."wiesenjournal.n_dose_summary".spalten]
 id = "behalten"
 parcel_id = "behalten"
@@ -1905,6 +1922,27 @@ seeds_m2 = "behalten"
 emergence_pct = "behalten"
 row_spacing_cm = "behalten"
 wide_row_every = "behalten"
+notes = "bereinigen"
+updated_at = "behalten"
+deleted_at = "behalten"
+synced_at = "behalten"
+first_synced_at = "behalten"
+
+[tabelle."wiesenjournal.stock_entnahmen".spalten]
+id = "behalten"
+bis = "behalten"
+tage = "behalten"
+futtermittel_id = "behalten"
+kg = "behalten"
+bezug = "behalten"
+ts_pct = "behalten"
+kuehe = "behalten"
+lagerort_id = "behalten"
+art = "behalten"
+quelle_element = "behalten"       # Element-Kennung im Grundriss
+chargen = "behalten"              # JSON-Liste von usage_entries.id
+ziel_lagerort_id = "behalten"
+ballen = "behalten"               # JSON: Anzahl, Art, Masse, kg
 notes = "bereinigen"
 updated_at = "behalten"
 deleted_at = "behalten"

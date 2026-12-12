@@ -17,7 +17,7 @@ modules/wiesenjournal/frontend/src/agff/
   agff.css             Bausteine .btn/.chip/.card/.inp und Druckformat (aus index.css, eingebunden in frontend/src/index.css)
   pages/ components/ lib/ hooks/ db/ types.ts test/   Spiegel – nie von Hand ändern
   db/db.ts             lokal: öffnet den AGFF-Store mit pglite statt IndexedDB
-  pages/MorePage.tsx   lokal: «Mehr» ohne Konto/Cloud/Sicherung, ohne Weideleistung/Ernte/Lager
+  pages/MorePage.tsx   lokal: «Mehr» ohne Konto/Cloud/Sicherung, ohne Weideleistung/Ernte (mit Lager)
   components/ParzellenAnlegen.tsx   lokal: Parzellen kommen im FMIS aus GELAN (Seite Parzellen)
   components/Konto.tsx, components/LoginAngebot.tsx, lib/demoAnsicht.ts   lokal: Platzhalter (kein AGFF-Konto, kein
                        Login-Angebot, keine Demo-Ansicht im FMIS)
@@ -37,7 +37,7 @@ Der AGFF-Store hält alle Journal-Zeilen im Speicher, die Seiten lesen synchron.
 Öffnen die Tabellen des Wiesenjournals und die Herdengruppen. Jede Änderung geht sofort in den Speicher und dann über den
 gewohnten Schreibweg in pglite. Ändert sich etwas von aussen (Sync, eine andere FMIS-Seite, Rückgängig), lädt die Brücke
 neu und übernimmt nur, was neuer ist. Schreibt eine AGFF-Seite in eine Tabelle, die es im FMIS nicht gibt (Weideleistung,
-Lager, Tierverkauf …), meldet die Brücke einen Speicherfehler, statt die Änderung still zu verlieren.
+Tierverkauf …), meldet die Brücke einen Speicherfehler, statt die Änderung still zu verlieren.
 
 ### Auslauf aus den Tiergruppen (Erweiterungspunkt «Auslauf von aussen»)
 
@@ -78,6 +78,9 @@ ausgeschlossene Datei, bricht `holen` ab: dann die Seite als Einstieg weglassen 
 anlegen. Neue AGFF-Spalten oder -Tabellen brauchen eine FMIS-Migration (wie `schema/0029_agff_journal.sql`) und einen
 Eintrag in `abbildung.ts`, sonst gehen sie beim Speichern verloren.
 
+Importe mit Vite-Zusatz (`../daten/…csv?raw`) nimmt das Werkzeug als Datei mit (seit der Lager-Seite: Lüfterliste der
+Heubelüftung).
+
 Das Werkzeug ändert beim Kopieren nur zweierlei: den Import von `react-router-dom` (→ `fmis/router`) und Personennamen
 in Kommentaren («Wunsch Martin» → «Wunsch des Betriebs»; das FMIS-Repo ist öffentlich). Was dort umgelegt wird, steht
 in `UMLEITUNG` in `fmis/router.tsx`. Gibt es eine AGFF-Adresse, die das FMIS anders nennt, gehört sie dorthin.
@@ -92,7 +95,8 @@ in `UMLEITUNG` in `fmis/router.tsx`. Gibt es eine AGFF-Adresse, die das FMIS and
 | **Steckbrief** (`/wiesenjournal/parzelle/<id>`) | Kennzahlen, Jahresband, Verlauf mit Regen nach jeder Düngung, Masken |
 | **Drucken** | Formular im Format des AGFF-Wiesenjournals (A4 quer, nur für diese Seite) |
 | **Suchen und Fragen** | letzte Düngung, Güllegaben seit, nicht geschnitten, Weidetage, Regen seit …; CSV |
-| **Mehr** | Startansicht, Schnellerfassung, kleine Parzellen, Kurznamen, Links zu Journal, Parzellen, Auswertung, Düngerarten |
+| **Mehr** | Startansicht, Schnellerfassung, kleine Parzellen, Kurznamen, Links zu Journal, Parzellen, Auswertung, Düngerarten, Lager |
+| **Lager** (`/wiesenjournal/lager`, unter Mehr) | Lagerorte (Heustock, Silo, Ballenlager …) mit Standort, Foto und Grundriss; Bestand aus den eingelagerten Schnitten; Umlagern und Pressen; «leer seit». Seit 12.12.2026 |
 
 ### Mit 0.65.0 (11.12.2026) dazugekommen
 
@@ -105,10 +109,10 @@ in `UMLEITUNG` in `fmis/router.tsx`. Gibt es eine AGFF-Adresse, die das FMIS and
 - **Steckbrief, Jahr, Druck, Fragen:** Anpassungen der AGFF (Steckbrief als eigener Baustein, Weide zusammengefasst, Druck
   mit Tierverkäufen und Musterhinweis, die im FMIS leer bleiben).
 - **Nicht im FMIS** (Seiten der AGFF, nicht als Einstieg): Weideleistung mit Weidewoche, Jahresvergleich, Ernte-Seite,
-  Lager (Lagerorte, Grundriss, Umlagern, Heubelüftung/DryWatch), Tierverkauf erfassen, Profil-Menü, Hilfe, Demo-Ansicht,
+  Heubelüftung/DryWatch (Rückweg `/lager/belueftung`), Tierverkauf erfassen, Profil-Menü, Hilfe, Demo-Ansicht,
   Musterbetriebe, Login-Angebot, Cloud. Die Rechenteile dazu liegen teils im Spiegel (sie hängen an gespiegelten Seiten),
-  bleiben aber ohne Daten: die Karte «Weidewoche abschliessen» erscheint erst mit eingerichteter Weideleistung, «Eingelagert
-  in» ohne Lagerorte nur als Hinweis. Die Knöpfe «Qualität schätzen» (Pratum, Futterwert-App) und DryWatch sind aus
+  bleiben aber ohne Daten: die Karte «Weidewoche abschliessen» erscheint erst mit eingerichteter Weideleistung. Die
+  Lager-Seite ist seit 12.12.2026 dabei (siehe unten), «Eingelagert in» im Schnitt-Dialog führt mit «Lagerorte anlegen» dorthin. Die Knöpfe «Qualität schätzen» (Pratum, Futterwert-App) und DryWatch sind aus
   (`__OFFLINE__`), weil diese Apps nicht unter der Adresse des FMIS liegen.
 
 Datenbank (`schema/0029_agff_journal.sql`): Parzellen `favorit`, `immer_zeigen`, `name_import`; Gaben `container_size`,
@@ -116,6 +120,12 @@ Datenbank (`schema/0029_agff_journal.sql`): Parzellen `favorit`, `immer_zeigen`,
 `auslauf_ausnahmen` und `journal_einstellungen`. Dazu `schema/0030_agff_journal_065.sql` (nur neue Spalten): Nutzungen
 `messart`, `hoehe_bezug`, `klicks`, `ernte` (JSON-Text), Tagesmeldung `brix` (JSON-Text); die Brücke wandelt JSON beim Laden
 und Schreiben (`JSON_SPALTEN` in `abbildung.ts`).
+
+Lager (12.12.2026, gleicher AGFF-Stand d84867c): `pages/LagerPage.tsx` als Einstieg, `schema/0031_agff_lager.sql` (nur neue
+Tabellen) mit `lagerorte` (Grundriss `plan` als JSON-Text, Foto als Daten-URL, Standort als GeoJSON-Text) und
+`stock_entnahmen` (Umlagern/Pressen; `chargen` und `ballen` als JSON-Text). Beide im Sync mit dem Bereich
+`wiesenjournal:nutzung` (wie die Schnitte), in der Anonymisierung Foto geleert. Verfüttern aus dem Lager kommt von der
+Weideleistung der AGFF, die im FMIS fehlt; die Lager-Seite zeigt solche Entnahmen, wenn es sie gibt.
 
 Niederschlag: Die Seiten holen Tageswerte für den Standort des Betriebs von graswachstum.ch (MeteoSchweiz, eine Kachel
 von rund 40 × 40 km; es geht nur die Kachelnummer hin) und halten sie im Browser (`localStorage`

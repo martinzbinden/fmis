@@ -6,7 +6,8 @@
 // - fertilization_entries: duengung_code ↔ code, track_id ↔ trip_id; geplante Gaben (is_planned) bleiben draussen
 // - usage_entries: geplante Nutzungen (is_planned) bleiben draussen
 // - daily_farm_log: Laufhof als Zeichen X/L/0 (ältere Geräte: true/false)
-// - JSON-Felder (usage_entries.ernte, daily_farm_log.brix): im Store Objekte, im FMIS JSON-Text (schema/0030)
+// - JSON-Felder (usage_entries.ernte, daily_farm_log.brix, lagerorte.plan, stock_entnahmen.chargen/ballen): im Store
+//   Objekte, im FMIS JSON-Text (schema/0030, 0031)
 // - einstellungen: im FMIS «journal_einstellungen» mit uuid aus dem Schlüssel und Wert als JSON-Text
 // - herden / herden_aufenthalte: abgeleitet aus den Herdengruppen des Moduls Tiere (herd_groups, herd_stays). Dort
 //   laufen Stall und Weide nebeneinander; das AGFF-Journal kennt je Tag nur einen Ort. Darum gilt die Weide, der
@@ -21,7 +22,7 @@ export const UMBENENNEN: Record<string, Record<string, string>> = {
 }
 
 /** Tabellen des Wiesenjournals, die 1:1 (bis auf UMBENENNEN) in den Store gehen */
-export const WJ_TABELLEN = ['parcels', 'usage_entries', 'fertilizer_types', 'fertilization_entries', 'fertilization_shares', 'daily_farm_log', 'weed_observations', 'auslauf_ausnahmen'] as const
+export const WJ_TABELLEN = ['parcels', 'usage_entries', 'fertilizer_types', 'fertilization_entries', 'fertilization_shares', 'daily_farm_log', 'weed_observations', 'auslauf_ausnahmen', 'lagerorte', 'stock_entnahmen'] as const
 export type WjTabelle = (typeof WJ_TABELLEN)[number]
 
 type Zeile = Record<string, unknown> & { id: string }
@@ -32,10 +33,12 @@ export function laufhofZeichen(v: unknown): 'X' | 'L' | '0' | null {
   return null
 }
 
-/** Spalten, die im FMIS JSON-Text sind und im AGFF-Store Objekte (schema/0030_agff_journal_065.sql) */
+/** Spalten, die im FMIS JSON-Text sind und im AGFF-Store Objekte (schema/0030_agff_journal_065.sql, 0031_agff_lager.sql) */
 export const JSON_SPALTEN: Partial<Record<WjTabelle, readonly string[]>> = {
   usage_entries: ['ernte'],
   daily_farm_log: ['brix'],
+  lagerorte: ['plan'],
+  stock_entnahmen: ['chargen', 'ballen'],
 }
 
 function jsonLesen(v: unknown): unknown {
@@ -77,6 +80,8 @@ export const VORGABEN: Partial<Record<WjTabelle, Record<string, unknown>>> = {
   daily_farm_log: { wetter_quelle: 'manuell' },
   weed_observations: { source: 'manual' },
   auslauf_ausnahmen: { grund: 'andere' },
+  lagerorte: { art: 'heustock', aktiv: true, sort_order: 0 },
+  stock_entnahmen: { tage: 7, bezug: 'fs' },
 }
 
 /** AGFF-Zeile → Spalten der FMIS-Tabelle (nur die bekannten; der Schreibweg behält alle übrigen). */

@@ -190,7 +190,8 @@ async function schreiben(changes: Change[], store: () => Store | null): Promise<
         tiere.push({ table: 'herd_counts', row: { id: crypto.randomUUID(), group_id: r.id, category: k.category, count: r.anzahl, from_date: localTodayIso(), to_date: null, notes: null }, loeschen: false })
     } else if (c.table !== 'trips') {
       // trips: im FMIS sind Fahrten GPS-Spuren des Moduls Betrieb; nichts zu schreiben. Jede andere AGFF-Tabelle
-      // (Weideleistung, Lager, Tierverkauf …) hat im FMIS keine Migration: lieber ein Speicherfehler als stiller Verlust.
+      // (Weideleistung, Tierverkauf …) hat im FMIS keine Migration: lieber ein Speicherfehler als stiller Verlust.
+      // Lager (lagerorte, stock_entnahmen) geht seit schema/0031 über WJ_TABELLEN oben.
       throw new Error(`«${c.table}» gibt es im FMIS-Wiesenjournal nicht (AGFF-Funktion ohne FMIS-Tabelle, docs/wiesenjournal-agff.md)`)
     }
   }

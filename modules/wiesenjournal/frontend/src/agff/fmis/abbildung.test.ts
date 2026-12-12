@@ -39,6 +39,20 @@ describe('Abbildung FMIS ↔ AGFF', () => {
     expect(nachFmis('daily_farm_log', d, ['id', 'brix']).brix).toBe('{"morgen":[8.5],"abend":[]}')
   })
 
+  it('Lager: Grundriss, Chargen und Ballen als JSON-Text, Vorgaben für neue Zeilen (schema/0031)', () => {
+    const plan = { breite_m: 8, tiefe_m: 5, bild: null, elemente: [{ id: 'e1', typ: 'box' }] }
+    const o = vonFmis('lagerorte', { id: 'o', name: 'Heustock Test', plan: JSON.stringify(plan), aktiv: false })!
+    expect(o.plan).toEqual(plan)
+    const spalten = ['id', 'name', 'art', 'aktiv', 'sort_order', 'plan']
+    expect(nachFmis('lagerorte', o, spalten)).toEqual({ id: 'o', name: 'Heustock Test', aktiv: false, art: 'heustock', sort_order: 0, plan: JSON.stringify(plan) })
+    expect(nachFmis('lagerorte', { id: 'p', name: 'Silo Test', plan: null }, spalten)).toMatchObject({ plan: null, aktiv: true })
+    const ballen = { anzahl: 12, art: 'rund', durchmesser_m: 1.25 }
+    const e = vonFmis('stock_entnahmen', { id: 's', bis: '2026-08-01', art: 'umgelagert', chargen: '["u1","u2"]', ballen: JSON.stringify(ballen) })!
+    expect(e).toMatchObject({ chargen: ['u1', 'u2'], ballen })
+    const z = nachFmis('stock_entnahmen', e, ['id', 'bis', 'tage', 'bezug', 'art', 'chargen', 'ballen'])
+    expect(z).toEqual({ id: 's', bis: '2026-08-01', tage: 7, bezug: 'fs', art: 'umgelagert', chargen: '["u1","u2"]', ballen: JSON.stringify(ballen) })
+  })
+
   it('Einstellungen: gleiche id für denselben Schlüssel, Form einer uuid', async () => {
     const a = await einstellungsId('klein')
     expect(a).toBe(await einstellungsId('klein'))
