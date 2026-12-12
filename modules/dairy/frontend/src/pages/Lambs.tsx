@@ -15,6 +15,7 @@ import { inTransaction } from '../db/transaction'
 import LambWeighingList from '../components/LambWeighingList'
 import { DamTag, LambTag, type DamRef } from '../components/LambTag'
 import LambCurve from '../components/LambCurve'
+import { matchesOwnNumber, ownFirst, ownNumberMatch } from '../lib/lambSearch'
 import { buildCurve, lastSegment } from '../lib/lambCurve'
 import { gainLevel, LEVEL_CLASS, loadGainLimits, saveGainLimits, type GainLimits } from '../lib/lambGainLimits'
 import HoldButton from '../components/HoldButton'
@@ -143,6 +144,11 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
       ? byNr(a).localeCompare(byNr(b), 'de', { numeric: true }) || b.birthDate.localeCompare(a.birthDate)
       : (sort === 'jung' ? -1 : 1) * (a.birthDate.localeCompare(b.birthDate) || (a.reportedAt ?? '').localeCompare(b.reportedAt ?? '') || a.litterIndex - b.litterIndex),
   )
+  const weighing = action === 'waegen'
+  // Wägen: genau ein Tier mit eigener Nummer = Eingabe geht vor (Treffer nur über die Mutter folgen darunter)
+  const ownHit = weighing && search.trim() ? ownNumberMatch(visible.filter((l) => l.earTag), search) : null
+  if (ownHit) visible.splice(0, visible.length, ...ownFirst(visible, ownHit))
+  const searchTarget = weighing && search.trim() ? (ownHit ?? (visible.length === 1 ? visible[0] : null)) : null
   const chosen = visible.filter((l) => selected.has(l.key))
   const groupNames = [...new Set(groupOf.values())].sort()
   const allSelected = visible.length > 0 && visible.every((l) => selected.has(l.key))
@@ -161,7 +167,6 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
     if (a === 'absetzen') setStatus('saugend')
   }
   const done = () => setSelected(new Set())
-  const weighing = action === 'waegen'
   // Wägen: Tätigkeit nur als eine Zeile, Filter aufklappbar, Eingabe direkt unter der Auswahl
   const [tilesOpen, setTilesOpen] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
@@ -182,9 +187,9 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   // Bleibt nach der Suche genau ein Tier übrig, ist es gewählt
   const visibleKeys = visible.map((l) => l.key).join(',')
   useEffect(() => {
-    if (weighing && search.trim() && visible.length === 1) setSelected(new Set([visible[0].key]))
+    if (searchTarget) setSelected(new Set([searchTarget.key]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weighing, search, visibleKeys])
+  }, [weighing, search, visibleKeys, searchTarget?.key])
   const activeFilters: { key: string; label: string; clear: () => void }[] = [
     ...(status !== 'alle' ? [{ key: 'status', label: status === 'saugend' ? '🍼 saugend' : 'abgesetzt', clear: () => setStatus('alle') }] : []),
     ...(dueOnly ? [{ key: 'due', label: `ab ${WEAN_FROM_DAYS} Tagen`, clear: () => setDueOnly(false) }] : []),
@@ -241,7 +246,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
       {weighing ? (
         <section className="space-y-2 rounded-lg bg-white p-3 shadow-sm" aria-label="Tierfilter">
           <div className="flex gap-2">
-            <input type="search" ref={searchRef} onFocus={filterFocus} onKeyDown={(e) => { if (e.key === 'Enter' && weighing && visible.length === 1) { e.preventDefault(); pick(visible[0].key) } }} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suche: Nummer, Ohrmarke, Mutter" aria-label="Lämmer suchen: Nummer, Ohrmarke, Mutter" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base" />
+            <input type="search" ref={searchRef} onFocus={filterFocus} onKeyDown={(e) => { if (e.key === 'Enter' && searchTarget) { e.preventDefault(); pick(searchTarget.key) } }} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suche: Nummer, Ohrmarke, Mutter" aria-label="Lämmer suchen: Nummer, Ohrmarke, Mutter" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base" />
             <button type="button" onClick={() => setFilterOpen((v) => !v)} aria-expanded={filterOpen} className="min-h-11 shrink-0 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-800">
               Filter{activeFilters.length > 0 ? ` (${activeFilters.length})` : ''} {filterOpen ? '▴' : '▾'}
             </button>
@@ -365,6 +370,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
                           <span className="text-sm text-gray-700">{l.ageDays} T.</span>
                         </span>
                         <span className="block truncate text-xs text-gray-600">
+                          {ownHit && l !== ownHit && search.trim() && !matchesOwnNumber(l, search) ? <i>über die Mutter · </i> : null}
                           {damNr ? `Mutter ${damNr}` : 'Mutter unbekannt'}
                           {lastW ? ` · zuletzt ${String(lastW.kg).replace('.', ',')} kg am ${fmtDate(lastW.date)}` : l.birthWeight != null ? ` · Geburt ${String(l.birthWeight).replace('.', ',')} kg` : ''}
                         </span>
@@ -684,6 +690,11 @@ function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone
   const box = useRef<HTMLFormElement>(null)
   const filled = chosenLambs.filter((l) => Number(kg[l.key]) > 0)
   const one = chosenLambs.length === 1 ? chosenLambs[0] : null
+  // Am selben Tag schon gewogen: die Zeile wird ersetzt, keine zweite angelegt
+  const existingOn = (l: Row) => l.weights.filter((w) => w.date === date && w.id).pop()
+  const replacing = filled.filter((l) => existingOn(l))
+  const dm = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}.`
+  const kgText = (v: number) => String(v).replace('.', ',')
 
   useEffect(() => {
     if (focusSignal > 0) box.current?.querySelector<HTMLInputElement>('input[data-kg]')?.focus()
@@ -702,19 +713,20 @@ function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone
       await undoAction(`${filled.length} ${filled.length === 1 ? 'Gewicht' : 'Gewichte'}`, () =>
         inTransaction(db, async (tx) => {
           for (const l of filled) {
-            await upsertRow(tx, 'animal_weights', {
-              id: crypto.randomUUID(),
+            const old = existingOn(l)
+            const base = {
+              id: old?.id ?? crypto.randomUUID(),
               animal_id: l.animalId,
               offspring_id: l.offspringId,
               weigh_date: date,
               weight_kg: Math.round(Number(kg[l.key]) * 10) / 10,
-              notes: null,
-              created_by: getCurrentUserEmail(),
-            })
+            }
+            // ersetzen: Notiz und Erfasser der bestehenden Zeile bleiben (upsertRow ergänzt aus dem Stand davor)
+            await upsertRow(tx, 'animal_weights', old ? { ...base, ...({} as { notes: null; created_by: string }) } : { ...base, notes: null, created_by: getCurrentUserEmail() })
           }
         }),
       )
-      notifySuccess(filled.length === 1 ? `${label(filled[0])}: ${String(Math.round(Number(kg[filled[0].key]) * 10) / 10).replace('.', ',')} kg gespeichert` : `${filled.length} Gewichte gespeichert`)
+      notifySuccess(filled.length === 1 ? `${label(filled[0])}: ${String(Math.round(Number(kg[filled[0].key]) * 10) / 10).replace('.', ',')} kg ${replacing.length > 0 ? 'ersetzt' : 'gespeichert'}` : `${filled.length} Gewichte ${replacing.length > 0 ? `gespeichert (${replacing.length} ersetzt)` : 'gespeichert'}`)
       const keys = filled.map((l) => l.key)
       setKg({})
       onDone(date, keys)
@@ -767,9 +779,14 @@ function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone
             />
             <span className="text-base text-gray-700">kg</span>
             <button type="submit" disabled={busy || filled.length === 0} className="min-h-14 shrink-0 rounded-lg bg-brand-700 px-5 text-base font-semibold text-white disabled:opacity-50">
-              {busy ? '…' : 'Speichern'}
+              {busy ? '…' : replacing.length > 0 ? 'Ersetzen' : 'Speichern'}
             </button>
           </div>
+          {existingOn(one) && (
+            <p className="rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-900">
+              am {dm(date)} schon {kgText(existingOn(one)!.kg)} kg gewogen – wird ersetzt
+            </p>
+          )}
           {previewGain && previewLevel && (
             <p className="text-xs text-gray-700">
               Zunahme seit {previewGain.from.kind === 'geburt' ? (previewGain.estimated ? 'geschätzter Geburt' : 'Geburt') : 'letzter Wägung'}:{' '}
@@ -790,13 +807,16 @@ function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone
           <ul className="max-h-64 space-y-1 overflow-y-auto">
             {chosenLambs.map((l, i) => (
               <li key={l.key} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate">{label(l)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{label(l)}</span>
+                  {existingOn(l) && <span className="block text-xs text-amber-900">am {dm(date)} schon {kgText(existingOn(l)!.kg)} kg – wird ersetzt</span>}
+                </span>
                 <NumberInput data-kg={i === 0 ? '' : undefined} min={0} step={0.1} value={kg[l.key] ?? ''} placeholder="kg" onChange={(e) => setKg((k) => ({ ...k, [l.key]: e.target.value }))} className="min-h-11 w-24 shrink-0 rounded-lg border border-gray-300 px-2 text-right" aria-label={`Gewicht ${label(l)}`} />
               </li>
             ))}
           </ul>
           <button type="submit" disabled={busy || filled.length === 0} className="min-h-12 w-full rounded-lg bg-brand-700 px-3 font-semibold text-white disabled:opacity-50">
-            {busy ? 'speichert …' : `${filled.length} Gewichte speichern`}
+            {busy ? 'speichert …' : replacing.length > 0 ? `${filled.length} Gewichte speichern (${replacing.length} ersetzen)` : `${filled.length} Gewichte speichern`}
           </button>
         </>
       )}

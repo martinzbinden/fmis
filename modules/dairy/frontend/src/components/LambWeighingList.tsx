@@ -127,11 +127,11 @@ export default function LambWeighingList({
               'keine Zunahme berechenbar'
             )}
           </p>
-          <div className="flex flex-wrap items-center gap-x-2">
+          <div className="flex items-center gap-x-2">
             <GainLimitsEditor species={species} limits={limits} onSave={onLimits} />
-            <button type="button" onClick={() => setSortOpen((v) => !v)} aria-expanded={sortOpen} className="ml-auto min-h-11 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800">
-              Sortieren: {({ recent: 'Zuletzt', kg: 'Gewicht', gain: 'Zunahme' } as const)[sort]}
-              {minKg.trim() !== '' ? ` · ab ${minKg} kg` : ''} {sortOpen ? '▴' : '▾'}
+            <button type="button" onClick={() => setSortOpen((v) => !v)} aria-expanded={sortOpen} aria-label="Sortieren" className="ml-auto min-h-11 shrink-0 rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-gray-800">
+              {({ recent: 'Zuletzt', kg: 'Gewicht', gain: 'Zunahme' } as const)[sort]}
+              {minKg.trim() !== '' ? ` · ab ${minKg}` : ''} {sortOpen ? '▴' : '▾'}
             </button>
           </div>
           {sortOpen && (
