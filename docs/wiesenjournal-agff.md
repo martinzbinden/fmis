@@ -52,13 +52,18 @@ Tagen ohne Gruppen mit Aufenthalt liefert die Funktion nichts: dort gilt die Tag
 Tagesmeldungen bleiben unangetastet. (Bis 0.65 führte das FMIS dafür eigene Fassungen von JournalGrid, DailyLogEditor und
 LaufhofAuswahl und legte die Gruppenwerte beim Laden über die Tagesmeldungen; das ist weg.)
 
-### Herdenfarben (AGFF 0.66)
+### Herdenfarben (nur FMIS)
+
+Gehört nicht zur AGFF (Entscheid des Betriebs 13.12.2026): Die betroffenen Spiegeldateien führt das FMIS als eigene
+Fassung («lokal» in HERKUNFT.json: `components/JournalGrid.tsx`, `pages/JournalGridPage.tsx`, `types.ts`, `db/seed.ts`,
+dazu die nur im FMIS vorhandenen `lib/herdenFarben.ts`, `lib/herdenLaufhof.ts` mit Tests). Neuerungen der AGFF an diesen
+Dateien zeigt `tools/agff_journal.py holen` als Unterschied zum Nachführen.
 
 Die Farbe einer Herde im Raster steht an der Tiergruppe (`tiere.herd_groups.color`, schema/0006; Schlüssel der Palette in
 `agff/lib/herdenFarben.ts`, null = automatisch). Gewählt wird sie im Modul Tiere (Seite Herden, Zeile «Farbe im Raster»,
 Stift ✎, «automatisch» oder eine der 8 Farben, ✕/✓); dort steht auch das Kürzel im Farbfeld vor dem Gruppennamen
 (`tiere/lib/groupColors.ts` rechnet mit derselben Zuteilung wie das Journal). `abbildung.ts` gibt die Farbe als
-`herden.farbe` ins Journal, `persist.ts` schreibt eine im Journal gewählte zurück. `auslaufAussen.ts` liefert seit 0.66
+`herden.farbe` ins Journal, `persist.ts` schreibt eine im Journal gewählte zurück. `auslaufAussen.ts` liefert
 zusätzlich `gruppen` (je massgebliche Gruppe id, Name, Farbe, eigener Wert X/L/0, Anzahl; aus `gruppenAuslauf`), damit
 das Raster unter dem Laufhof-Wert Punkte und Unterzeilen je Gruppe zeigt.
 

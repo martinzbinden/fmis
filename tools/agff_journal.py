@@ -99,7 +99,8 @@ def passt(pfad: str, muster: list[str]) -> bool:
 
 def huelle(rev: str, m: dict) -> tuple[set[str], list[str]]:
     """Alle zu spiegelnden Dateien ab den Einstiegen (ohne lokal/ausgeschlossen) + Tests. Fehler als Liste."""
-    vorhanden = dateien_am(rev)
+    # FMIS-eigene Dateien («lokal») zählen mit, auch wenn es sie bei der AGFF nicht gibt (z. B. lib/herdenFarben.ts)
+    vorhanden = dateien_am(rev) | {p for p in m['lokal'] if (ZIEL / p).exists()}
     fehler: list[str] = []
     gesehen: set[str] = set()
     lokal_besucht: set[str] = set()

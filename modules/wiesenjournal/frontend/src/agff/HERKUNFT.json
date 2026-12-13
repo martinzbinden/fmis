@@ -1,8 +1,8 @@
 {
   "quelle": "https://github.com/AGFF-ADCF-APF/agff-app-journal",
   "lizenz": "EUPL-1.2, © AGFF",
-  "commit": "d84f6a579425",
-  "datum": "2026-12-13",
+  "commit": "d84867c08bd5",
+  "datum": "2026-12-11",
   "einstiege": [
     "pages/TagPage.tsx",
     "pages/SteckbriefPage.tsx",
@@ -21,7 +21,15 @@
     "components/LoginAngebot.tsx",
     "lib/demoAnsicht.ts",
     "components/RausPruefung.tsx",
-    "components/LaufhofErinnerung.tsx"
+    "components/LaufhofErinnerung.tsx",
+    "components/JournalGrid.tsx",
+    "pages/JournalGridPage.tsx",
+    "types.ts",
+    "db/seed.ts",
+    "lib/herdenFarben.ts",
+    "lib/herdenLaufhof.ts",
+    "lib/herdenFarben.test.ts",
+    "lib/herdenLaufhof.test.ts"
   ],
   "ausgeschlossen": [
     "App.tsx",
@@ -68,7 +76,6 @@
     "components/Finder.tsx",
     "components/HerdenKarte.tsx",
     "components/Jahresband.tsx",
-    "components/JournalGrid.tsx",
     "components/KleinHinweis.tsx",
     "components/KuerzelLeiste.tsx",
     "components/Kurznamen.tsx",
@@ -94,7 +101,6 @@
     "components/weide/RationEditor.tsx",
     "components/weide/WeideWoche.tsx",
     "daten/heuluefter-fat-607.csv",
-    "db/seed.ts",
     "db/store.test.ts",
     "db/store.ts",
     "db/write.ts",
@@ -126,10 +132,6 @@
     "lib/geoAdmin.ts",
     "lib/herden.test.ts",
     "lib/herden.ts",
-    "lib/herdenFarben.test.ts",
-    "lib/herdenFarben.ts",
-    "lib/herdenLaufhof.test.ts",
-    "lib/herdenLaufhof.ts",
     "lib/heuluefter.test.ts",
     "lib/heuluefter.ts",
     "lib/jahresband.test.ts",
@@ -199,7 +201,6 @@
     "pages/DruckPage.tsx",
     "pages/FragenPage.tsx",
     "pages/JahrPage.tsx",
-    "pages/JournalGridPage.tsx",
     "pages/LagerPage.tsx",
     "pages/SteckbriefPage.tsx",
     "pages/TagPage.tsx",
@@ -210,7 +211,6 @@
     "test/fixtures/graswachstum/temperatur_2026/3_2.json",
     "test/fixtures/graswachstum/temperatur_2026/4_2.json",
     "test/fixtures/graswachstum/temperatur_2026/index.json",
-    "test/helpers.ts",
-    "types.ts"
+    "test/helpers.ts"
   ]
 }
