@@ -8,6 +8,10 @@ der Jahresvergleich durchspielen lassen. Dazu ein Laufhof-Schema je Gruppe
 auf der Startseite; Milchschafe Di/Sa, bei Bedarf Do: Warnung im Auslaufjournal)
 — auch nachträglich, wenn die Testgruppen schon stehen und noch keines haben.
 
+Dazu eine Geflügelherde «Test Legehennen» (eingestallt vor gut einem Jahr, mit
+Todesfällen, einer Teilausstallung, Salmonellenuntersuchung und Bemerkungen) und ein
+Test-Schlachtbetrieb — auch nachträglich, wenn es sie noch nicht gibt.
+
 Läuft nur, wenn es noch keine Gruppe «Test …» gibt, und schreibt nur eigene
 Zeilen. Wegräumen: die Testgruppen in der App löschen.
 """
@@ -38,11 +42,50 @@ async def _laufhof_schema(conn) -> None:
         )
 
 
+async def _gefluegel(conn) -> None:
+    """Geflügelherde mit Ereignissen und ein Schlachtbetrieb (Testwerte), falls noch keine da ist."""
+    cur = await conn.execute("select count(*) from herd_groups where name = %s", (PREFIX + "Legehennen",))
+    if (await cur.fetchone())[0] > 0:
+        return
+    today = date.today()
+    gid, dest = _id(), _id()
+    await conn.execute(
+        "insert into destinations (id, name, place, tvd_number, kind, sort_order) values (%s, %s, %s, %s, 'schlachtbetrieb', 1)",
+        (dest, PREFIX + "Schlachterei", "9999 Testdorf", "1000001"),
+    )
+    await conn.execute(
+        "insert into herd_groups (id, name, species, milking, sort_order) values (%s, %s, 'gefluegel', false, 95)",
+        (gid, PREFIX + "Legehennen"),
+    )
+    start = today - timedelta(days=420)
+    stall = await (await conn.execute("select id from locations where name = %s", (PREFIX + "Stall",))).fetchone()
+    if stall:
+        await conn.execute(
+            "insert into herd_stays (id, group_id, slot, location_id, from_date) values (%s, %s, 'stall', %s, %s)",
+            (_id(), gid, stall[0], start),
+        )
+    events = [
+        (start, "einstallung", 30, "legehennen", None, None, 126, None, "Testlieferant"),
+        (start + timedelta(days=60), "tod", 1, None, "verendet", None, None, None, None),
+        (start + timedelta(days=150), "untersuchung", None, None, "salmonellen", None, None, "negativ", "Sammelkotprobe"),
+        (start + timedelta(days=200), "ausstallung", 5, None, "verkauf", None, None, None, "an Nachbarn"),
+        (start + timedelta(days=300), "bemerkung", None, None, "krankheit", None, None, None, "Milbenbefall, behandelt"),
+        (start + timedelta(days=380), "tod", 2, None, "getoetet", None, None, None, None),
+    ]
+    for d, kind, count, cat, reason, dest_id, age, result, notes in events:
+        await conn.execute(
+            "insert into flock_events (id, group_id, event_date, kind, count, category, reason, destination_id, age_days, result, notes)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (_id(), gid, d, kind, count, cat, reason, dest_id, age, result, notes),
+        )
+
+
 async def seed_if_empty(pool: AsyncConnectionPool) -> int:
     async with pool.connection() as conn:
         cur = await conn.execute("select count(*) from herd_groups where name like %s", (PREFIX + "%",))
         if (await cur.fetchone())[0] > 0:
             await _laufhof_schema(conn)
+            await _gefluegel(conn)
             return 0
         today = date.today()
         stall, weide = _id(), _id()
@@ -92,4 +135,5 @@ async def seed_if_empty(pool: AsyncConnectionPool) -> int:
                     )
                 d += timedelta(days=step)
         await _laufhof_schema(conn)
+        await _gefluegel(conn)
         return len(groups)

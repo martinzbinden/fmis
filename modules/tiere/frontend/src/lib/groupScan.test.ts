@@ -53,7 +53,7 @@ const member = (id: string, group_id: string, animal_id: string, from_date = '20
   updated_at: '',
   deleted_at: null,
 })
-const data = (members: HerdMember[]): HerdData => ({ locations: [], groups: [group('g1', 'Weide'), group('g2', 'Stall')], stays: [], members, counts: [], laufhof: [], parcels: [] })
+const data = (members: HerdMember[]): HerdData => ({ locations: [], groups: [group('g1', 'Weide'), group('g2', 'Stall')], stays: [], members, counts: [], flockEvents: [], laufhof: [], parcels: [] })
 
 describe('planSave', () => {
   const date = '2026-11-12'

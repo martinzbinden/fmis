@@ -29,6 +29,13 @@ SYNC_TABLES: dict[str, list[str]] = {
         "fetched_at", "scanned_at", "status", "handled_by", "handled_at", "imported_group_id", "updated_at",
         "deleted_at",
     ],
+    "flock_events": [
+        "id", "group_id", "event_date", "kind", "count", "category", "reason", "destination_id", "age_days",
+        "result", "notes", "report", "updated_at", "deleted_at",
+    ],
+    "destinations": [
+        "id", "name", "place", "tvd_number", "kind", "notes", "active", "sort_order", "updated_at", "deleted_at",
+    ],
     "data_history": [
         "id", "table_name", "row_id", "action", "changed_by", "changed_at", "snapshot",
         "updated_at",
@@ -44,6 +51,8 @@ TABLE_AREA: dict[str, str] = {
     "herd_counts": "tiere:herden",
     "herd_laufhof": "tiere:herden",
     "reader_pools": "tiere:herden",
+    "flock_events": "tiere:herden",
+    "destinations": "tiere:herden",
     "data_history": "tiere:history",
 }
 

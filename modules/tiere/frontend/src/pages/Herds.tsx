@@ -17,20 +17,22 @@ import { accessIndex, ACCESS_LABEL, monthCounter, type AccessIndex } from '../li
 import { checkedUntil, daysText, formatDays, hasSchedule, parseDays, WEEKDAY_LABEL, WEEKDAY_NUMBERS } from '../lib/laufhofPlan'
 import { andYoung, planCompanions, youngText } from '../lib/companions'
 import { useCompanions } from '../lib/useCompanions'
+import { isFlock } from '../lib/flock'
 import CounterBadge from '../components/CounterBadge'
 import GroupHistoryDialog from '../components/GroupHistoryDialog'
 import GroupScanDialog from '../components/GroupScanDialog'
 import ReaderListsDialog from '../components/ReaderListsDialog'
 import ReaderProposals from '../components/ReaderProposals'
 import ReaderGroupImport from '../components/ReaderGroupImport'
+import type { HerdSpecies as AnimalSpecies } from '@fmis/core/animals'
 import type { HerdGroup, HerdLocation, HerdSpecies, HerdStay, LaufhofMode, LocationKind, StaySlot } from '../types'
 import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
 import SelectAllBox from '@fmis/core/SelectAllBox'
 import { filterFocus } from '@fmis/core/searchFocus'
 import PageTitle from '@fmis/core/PageTitle'
 
-const SPECIES_ICON: Record<HerdSpecies, string> = { schafe: '🐑', rinder: '🐄' }
-const SPECIES_LABEL: Record<HerdSpecies, string> = { schafe: 'Schafe', rinder: 'Rinder' }
+const SPECIES_ICON: Record<HerdSpecies, string> = { schafe: '🐑', rinder: '🐄', gefluegel: '🐔' }
+const SPECIES_LABEL: Record<HerdSpecies, string> = { schafe: 'Schafe', rinder: 'Rinder', gefluegel: 'Geflügel' }
 const field = 'min-h-11 w-full rounded border border-gray-300 px-2 py-1.5 text-sm sm:min-h-0'
 const btn = 'min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 active:bg-gray-50'
 
@@ -420,7 +422,7 @@ function GroupDialog({ data, group, date, onClose }: { data: HerdData; group: He
           <input className={field} value={name} onChange={(e) => setName(e.target.value)} placeholder="z.B. Melkherde Schafe, Schafe Wyden" />
         </label>
         <div className="flex gap-2">
-          {(['schafe', 'rinder'] as HerdSpecies[]).map((s) => (
+          {(group?.species === 'gefluegel' ? (['gefluegel'] as HerdSpecies[]) : (['schafe', 'rinder'] as HerdSpecies[])).map((s) => (
             <button
               key={s}
               type="button"
@@ -432,11 +434,13 @@ function GroupDialog({ data, group, date, onClose }: { data: HerdData; group: He
             </button>
           ))}
         </div>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={milking} onChange={(e) => setMilking(e.target.checked)} />
-          gemolkene Gruppe (wer sie verlässt, wird trockengestellt)
-        </label>
-        {!group && <p className="text-xs text-gray-500">Stall, Weide und Tiere danach in der Gruppe setzen (ab {fmtDate(date)} oder einem anderen Datum).</p>}
+        {species !== 'gefluegel' && (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={milking} onChange={(e) => setMilking(e.target.checked)} />
+            gemolkene Gruppe (wer sie verlässt, wird trockengestellt)
+          </label>
+        )}
+        {!group && <p className="text-xs text-gray-500">Stall, Weide und Tiere danach in der Gruppe setzen (ab {fmtDate(date)} oder einem anderen Datum). Geflügel: unter <Link to="/tiere/gefluegel" className="underline">Geflügel</Link> einstallen.</p>}
         <button type="button" disabled={busy || !name.trim()} onClick={() => void save()} className="min-h-12 w-full rounded-lg bg-brand-600 py-2 font-semibold text-white disabled:opacity-50">
           Speichern
         </button>
@@ -524,7 +528,8 @@ function MoveDialog({
   date: string
   onClose: () => void
 }) {
-  const [speciesSel, setSpeciesSel] = useState<HerdSpecies>(from?.species ?? 'schafe')
+  // Tiere zügeln gibt es nur für Schafe und Rinder (Geflügel: Seite Geflügel)
+  const [speciesSel, setSpeciesSel] = useState<AnimalSpecies>(from?.species === 'rinder' ? 'rinder' : 'schafe')
   const targets = data.groups.filter((g) => g.active && g.species === speciesSel && g.id !== from?.id)
   const [toId, setToId] = useState(targets[0]?.id ?? '')
   const [date, setDate] = useState(initialDate)
@@ -651,7 +656,7 @@ function MoveDialog({
       <div className="space-y-3 text-sm">
         {!from && (
           <div className="flex gap-2">
-            {(['schafe', 'rinder'] as HerdSpecies[]).map((s) => (
+            {(['schafe', 'rinder'] as AnimalSpecies[]).map((s) => (
               <button
                 key={s}
                 type="button"
@@ -828,7 +833,7 @@ function IdentifyDialog({
   const active = data.groups.filter((g) => g.active)
   const [groupId, setGroupId] = useState(initialGroup?.id ?? active[0]?.id ?? '')
   const group = data.groups.find((g) => g.id === groupId) ?? null
-  const species = group?.species ?? 'schafe'
+  const species: AnimalSpecies = group?.species === 'rinder' ? 'rinder' : 'schafe'
   const [date, setDate] = useState(initialDate)
   const [animals, setAnimals] = useState<AnimalRef[] | null>(null)
   const [numbers, setNumbers] = useState('')
@@ -1461,13 +1466,13 @@ export default function Herds() {
         </p>
       )}
 
-      {groups.length > 0 && data && (gone.length || groups.some((g) => compositionAt(g.id, data.members, data.counts, date).counts.length)) ? (
+      {groups.length > 0 && data && (gone.length || groups.some((g) => !isFlock(g) && compositionAt(g.id, data.members, data.counts, date).counts.length)) ? (
         <details className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
           <summary className="flex min-h-11 cursor-pointer items-center font-medium text-amber-900">
             Bestand klären ·{' '}
             {[
               (() => {
-                const n = groups.reduce((s, g) => s + compositionAt(g.id, data.members, data.counts, date).counts.reduce((t, c) => t + c.count, 0), 0)
+                const n = groups.filter((g) => !isFlock(g)).reduce((s, g) => s + compositionAt(g.id, data.members, data.counts, date).counts.reduce((t, c) => t + c.count, 0), 0)
                 return n ? `${n} ohne Nummer` : null
               })(),
               gone.length ? `${gone.length} nicht mehr im Bestand` : null,
@@ -1476,13 +1481,13 @@ export default function Herds() {
               .join(' · ')}
           </summary>
           <div className="mt-2 space-y-4">
-            {groups.some((g) => compositionAt(g.id, data.members, data.counts, date).counts.length > 0) && (
+            {groups.some((g) => !isFlock(g) && compositionAt(g.id, data.members, data.counts, date).counts.length > 0) && (
               <div>
                 <h3 className="text-xs font-semibold uppercase text-amber-900">Tiere ohne Nummer</h3>
                 <ul className="mt-1 space-y-1">
                   {groups.map((g) => {
                     const c = compositionAt(g.id, data.members, data.counts, date).counts
-                    if (!c.length) return null
+                    if (!c.length || isFlock(g)) return null
                     return (
                       <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-white p-2">
                         <span>
@@ -1600,7 +1605,12 @@ export default function Herds() {
                 <GroupColorLine group={g} mark={marks.get(g.id)!} others={data.groups.filter((x) => x.id !== g.id && x.active && !x.deleted_at).map((x) => marks.get(x.id)!).filter(Boolean)} canWrite={canWrite} />
               )}
               <div className="flex flex-wrap gap-2">
-                {canWrite && (
+                {canWrite && isFlock(g) && (
+                  <Link to={`/tiere/gefluegel#herde-${g.id}`} className={`${btn} inline-flex items-center`}>
+                    🐔 Ein-/Ausstallen →
+                  </Link>
+                )}
+                {canWrite && !isFlock(g) && (
                   <>
                     <button type="button" onClick={() => setDialog({ kind: 'move', from: g })} className={btn}>
                       Tiere zügeln…
@@ -1631,12 +1641,12 @@ export default function Herds() {
                   }}
                   className={btn}
                 >
-                  {isOpen ? 'Weniger' : `Tiere & Verlauf (${comp.members.length} mit Nr.)`}
+                  {isOpen ? 'Weniger' : isFlock(g) ? 'Verlauf Stall/Weide' : `Tiere & Verlauf (${comp.members.length} mit Nr.)`}
                 </button>
               </div>
               {isOpen && (
                 <div className="space-y-2 border-t pt-2 text-sm">
-                  {comp.members.length > 0 ? (
+                  {isFlock(g) ? null : comp.members.length > 0 ? (
                     <ul className="divide-y">
                       {comp.members.map((m) => (
                         <li key={m.id} className="flex items-center justify-between gap-3 py-1">

@@ -62,6 +62,14 @@ const ICONS: Record<string, { theme: IconTheme; parts: Part[] }> = {
   merkliste: { theme: 'tiere', parts: [['m', 'M7 4h10v16l-5-3.5L7 20z'], ['l', 'M10 9h4']] },
   tvd: { theme: 'tiere', parts: [['m', 'M4 6h16v12H4z'], ['l', 'M4 7l8 6 8-6']] },
   auslauf: { theme: 'tiere', parts: [['a', c(17.5, 6.5, 2.5)], ['m', 'M4 20v-8M9 20v-8M14 20v-8M2.5 14h13M2.5 18h13']] },
+  huhn: {
+    theme: 'tiere',
+    parts: [
+      ['m', 'M14 9.5c2 1 3.5 2.6 3.5 5 0 3.2-2.7 5.5-6 5.5S5 17.6 5 13.5c0-1.2.3-2.3 1-3.3 1.5 1.8 4 2.3 6.3 1.3M10 20v1.5M13 20v1.5'],
+      ['a', c(15.5, 7.5, 2.5)],
+      ['l', 'M18 7.2l2.2.8-2.1.8M14.3 4.6l.9-1.1.9 1.1'],
+    ],
+  },
   mast: { theme: 'tiere', parts: [['m', 'M4 4v16h16'], ['l', 'M7 15l4-4 3 3 5-6M15.5 8H19v3.5']] },
   // Fortpflanzung und Jungtiere
   geburt: { theme: 'zucht', parts: [['m', 'M12 3c4 0 7 7 7 11a7 7 0 0 1-14 0c0-4 3-11 7-11z'], ['l', 'm6 12.5 3 2 3-3 3 3 3-2']] },

@@ -9,6 +9,8 @@ import OutdoorJournal from './pages/OutdoorJournal'
 import GrazingYear from './pages/GrazingYear'
 import History from './pages/History'
 import Documents from './pages/Documents'
+import Flocks from './pages/Flocks'
+import HealthReport from './pages/HealthReport'
 import { herdLocator } from './lib/herds'
 import LaufhofReminder from './components/LaufhofReminder'
 import { tiereYearSummary } from './lib/yearSummary'
@@ -31,19 +33,25 @@ const tiereModule: ModuleDescriptor = {
     { to: '', label: 'Gruppen', icon: 'gruppen' },
     { to: 'auslauf', label: 'Auslauf', icon: 'auslauf' },
     { to: 'weide', label: 'Weide', icon: 'weide' },
+    { to: 'gefluegel', label: 'Geflügel', icon: 'huhn' },
     { to: 'merkblaetter', label: 'Merkblätter', icon: 'beleg' },
   ],
-  pageTitles: { auslauf: 'Auslaufjournal', weide: 'Weidenutzung', merkblaetter: 'Merkblätter' },
+  pageTitles: { auslauf: 'Auslaufjournal', weide: 'Weidenutzung', gefluegel: 'Geflügel', merkblaetter: 'Merkblätter' },
   historyPermission: 'tiere:history:read',
   search: searchHerds,
   // Suche über alles: Auslauf ist eine Erfassung (Gruppe «Erfassen»), der Rest kommt aus der Fussleiste
-  functions: [{ to: 'auslauf', label: 'Auslaufjournal', icon: 'auslauf', kind: 'erfassen', keywords: 'auslauf laufhof raus' }],
+  functions: [
+    { to: 'auslauf', label: 'Auslaufjournal', icon: 'auslauf', kind: 'erfassen', keywords: 'auslauf laufhof raus' },
+    { to: 'gefluegel', label: 'Geflügel ein-/ausstallen', icon: 'huhn', kind: 'erfassen', keywords: 'geflügel hühner legehennen masthühner truten einstallen ausstallen schlachtung gesundheitsmeldung' },
+  ],
   importActions: [{ to: '/tiere?lesegeraet=gruppen', label: '📡 Gruppen vom Lesegerät', hint: 'Gruppen im APR600 ansehen, wählen und als Tiergruppen anlegen', permission: 'tiere:herden:write' }],
   routes: [
     { path: '', element: <Herds /> },
     { path: 'auslauf', element: <OutdoorJournal /> },
     { path: 'weide', element: <GrazingYear /> },
     { path: 'verlauf', element: <History /> },
+    { path: 'gefluegel', element: <Flocks /> },
+    { path: 'gefluegel/meldung/:eventId', element: <HealthReport /> },
     { path: 'merkblaetter', element: <Documents /> },
     { path: '*', element: <Navigate to="." replace /> },
   ],

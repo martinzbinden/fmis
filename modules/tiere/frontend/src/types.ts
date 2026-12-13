@@ -1,6 +1,7 @@
 // Domain-Typen des Moduls Tiere — spiegeln schema/0001_init.sql.
 
-export type HerdSpecies = 'schafe' | 'rinder'
+/** 'gefluegel' (schema/0007): Bestand nur aus flock_events, keine Einzeltiere */
+export type HerdSpecies = 'schafe' | 'rinder' | 'gefluegel'
 export type LocationKind = 'stall' | 'weide' | 'alp' | 'andere'
 /** Laufhof beim Ort (schema/0018): ständig zugänglich, zeitweise (Gänge
  * täglich erfassen) oder keiner. */
@@ -86,6 +87,49 @@ export interface HerdCount {
   from_date: string
   to_date: string | null
   notes: string | null
+  updated_at: string
+  deleted_at: string | null
+  /** aus den Geflügel-Ereignissen gerechnet (lib/flock.ts), nicht gespeichert — nie zurückschreiben */
+  derived?: boolean
+}
+
+export type FlockEventKind = 'einstallung' | 'ausstallung' | 'tod' | 'untersuchung' | 'bemerkung'
+
+/** Ereignis einer Geflügelherde (schema/0007) */
+export interface FlockEvent {
+  id: string
+  group_id: string
+  event_date: string
+  kind: FlockEventKind
+  count: number | null
+  /** Tierart bei der Einstallung (legehennen | masthuehner | truten | andere_gefluegel) */
+  category: string | null
+  /** ausstallung: schlachtung|verkauf|abgang · tod: verendet|getoetet · untersuchung: salmonellen · bemerkung: krankheit|verletzung|auffaellig */
+  reason: string | null
+  destination_id: string | null
+  /** Alter beim Einstallen in Tagen */
+  age_days: number | null
+  /** untersuchung: negativ | positiv */
+  result: string | null
+  notes: string | null
+  /** Gesundheitsmeldung (JSON) zur Ausstallung «schlachtung» */
+  report: string | null
+  updated_at: string
+  deleted_at: string | null
+}
+
+export type DestinationKind = 'schlachtbetrieb' | 'handel' | 'andere'
+
+/** Bestimmungsort (schema/0007): Schlachtbetrieb mit TVD-Nr., Händler … */
+export interface Destination {
+  id: string
+  name: string
+  place: string | null
+  tvd_number: string | null
+  kind: DestinationKind
+  notes: string | null
+  active: boolean
+  sort_order: number
   updated_at: string
   deleted_at: string | null
 }

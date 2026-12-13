@@ -32,7 +32,7 @@ const member = (id: string, group_id: string, animal_id: string, from_date = '20
   deleted_at: null,
 })
 const group = (id: string): HerdGroup => ({ id, name: id, species: 'schafe', milking: false, active: true, sort_order: 0, notes: null, updated_at: '', deleted_at: null })
-const data = (members: HerdMember[]): HerdData => ({ locations: [], groups: [group('stall'), group('weide'), group('sep')], stays: [], members, counts: [], laufhof: [], parcels: [] })
+const data = (members: HerdMember[]): HerdData => ({ locations: [], groups: [group('stall'), group('weide'), group('sep')], stays: [], members, counts: [], flockEvents: [], laufhof: [], parcels: [] })
 
 const lambs = new Map([['aue', [ref('l1'), ref('l2')]]])
 const ids = (list: { animal: { id: string } }[]) => list.map((c) => c.animal.id)

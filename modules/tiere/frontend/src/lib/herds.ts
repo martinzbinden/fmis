@@ -20,7 +20,8 @@ import { addDaysIso, isoDate } from './format'
 import { activeAt, defaultCategory, doubleMemberships, locateAnimal } from './herdModel'
 import { planCompanions, type CompanionPlan } from './companions'
 import { planSave } from './groupScan'
-import type { HerdCount, HerdGroup, HerdLaufhof, HerdLocation, HerdMember, HerdStay, StaySlot } from '../types'
+import type { FlockEvent, HerdCount, HerdGroup, HerdLaufhof, HerdLocation, HerdMember, HerdStay, StaySlot } from '../types'
+import { derivedCounts } from './flock'
 
 const dates = <T extends { from_date: unknown; to_date: unknown }>(r: T) => ({
   ...r,
@@ -33,7 +34,10 @@ export interface HerdData {
   groups: HerdGroup[]
   stays: HerdStay[]
   members: HerdMember[]
+  /** Tiere ohne Nummer; bei Geflügelgruppen aus flock_events gerechnet (derived, nie zurückschreiben) */
   counts: HerdCount[]
+  /** Ereignisse der Geflügelherden (schema/0007) */
+  flockEvents: FlockEvent[]
   /** Laufhofgänge (schema/0018) */
   laufhof: HerdLaufhof[]
   parcels: { id: string; name: string; season_year: number }[]
@@ -46,13 +50,14 @@ export interface HerdData {
  * (öffnet dann die Ablage des Wiesenjournals nicht, z.B. für die Erinnerung auf der Startseite). */
 export async function loadHerdData(seasonYear?: number, withParcels = true): Promise<HerdData> {
   const pg = await getSyncedDb()
-  const [locations, groups, stays, members, counts, laufhof, parcels] = await Promise.all([
+  const [locations, groups, stays, members, counts, laufhof, flock, parcels] = await Promise.all([
     pg.query<HerdLocation>('select * from locations where deleted_at is null order by sort_order, name'),
     pg.query<HerdGroup>('select * from herd_groups where deleted_at is null order by sort_order, name'),
     pg.query<HerdStay>('select * from herd_stays where deleted_at is null order by from_date'),
     pg.query<HerdMember>('select * from herd_members where deleted_at is null order by from_date'),
     pg.query<HerdCount>('select * from herd_counts where deleted_at is null order by from_date'),
     pg.query<HerdLaufhof>('select * from herd_laufhof where deleted_at is null order by entry_date'),
+    pg.query<FlockEvent>('select * from flock_events where deleted_at is null order by event_date'),
     // Parzellen gehören dem Wiesenjournal (eigenes Schema/Sync).
     withParcels
       ? getWiesenjournalDb().then((wj) => wj.query<{ id: string; name: string; season_year: number }>(
@@ -61,16 +66,37 @@ export async function loadHerdData(seasonYear?: number, withParcels = true): Pro
         ))
       : Promise.resolve({ rows: [] as { id: string; name: string; season_year: number }[] }),
   ])
+  const groupRows = groups.rows.map((g) => ({ ...g, laufhof_checked_until: g.laufhof_checked_until == null ? null : isoDate(g.laufhof_checked_until) }))
+  const flockEvents = flock.rows.map(flockRow)
   return {
     locations: locations.rows,
-    groups: groups.rows.map((g) => ({ ...g, laufhof_checked_until: g.laufhof_checked_until == null ? null : isoDate(g.laufhof_checked_until) })),
+    groups: groupRows,
     stays: stays.rows.map(dates),
     members: members.rows.map(dates),
-    counts: counts.rows.map((c) => ({ ...dates(c), count: Number(c.count) })),
+    // Geflügel: Bestand nur aus den Ereignissen (gespeicherte Anzahlen dieser Gruppen gelten nicht)
+    counts: [
+      ...counts.rows.map((c) => ({ ...dates(c), count: Number(c.count) })).filter((c) => !groupRows.some((g) => g.id === c.group_id && g.species === 'gefluegel')),
+      ...derivedCounts(groupRows, flockEvents),
+    ],
+    flockEvents,
     laufhof: laufhof.rows.map((l) => ({ ...l, entry_date: isoDate(l.entry_date) })),
     parcels: parcels.rows,
   }
 }
+
+/** Zeile aus flock_events mit Datum als YYYY-MM-DD und Zahlen als number. */
+export function flockRow(e: FlockEvent): FlockEvent {
+  return {
+    ...e,
+    event_date: isoDate(e.event_date),
+    count: e.count == null ? null : Number(e.count),
+    age_days: e.age_days == null ? null : Number(e.age_days),
+    updated_at: String(e.updated_at),
+  }
+}
+
+/** Gespeicherte Anzahlen (ohne die aus Geflügel-Ereignissen gerechneten). */
+const stored = (c: HerdCount) => !c.derived
 
 /** Bisherige Zeile ab `date` beenden: am selben Tag begonnen → entfernen,
  * sonst Ende auf den Vortag setzen. */
@@ -143,7 +169,7 @@ export async function setCount(data: HerdData, groupId: string, category: string
 }
 
 async function setCountIn(w: W, data: HerdData, groupId: string, category: string, count: number, date: string): Promise<void> {
-  for (const c of data.counts.filter((x) => x.group_id === groupId && x.category === category && (x.to_date == null || x.to_date >= date))) {
+  for (const c of data.counts.filter((x) => stored(x) && x.group_id === groupId && x.category === category && (x.to_date == null || x.to_date >= date))) {
     await closeFrom(w, 'herd_counts', c, date)
   }
   if (count > 0) {
@@ -276,7 +302,7 @@ async function moveIn(w: W, data: HerdData, input: MoveInput, companions: readon
     if (group.id === toGroup.id) continue
     const open = <T extends { group_id: string; to_date: string | null }>(r: T) => r.group_id === group.id && (r.to_date == null || r.to_date >= date)
     if (dissolve) for (const m of data.members.filter((x) => open(x) && !moved.has(x.animal_id))) await closeFrom(w, 'herd_members', m, date)
-    for (const c of data.counts.filter((x) => open(x) && x.from_date <= date)) {
+    for (const c of data.counts.filter((x) => stored(x) && open(x) && x.from_date <= date)) {
       await closeFrom(w, 'herd_counts', c, date)
       add.set(c.category, (add.get(c.category) ?? 0) + c.count)
     }
@@ -338,7 +364,7 @@ export async function dissolveGroup(data: HerdData, group: HerdGroup, date: stri
   const members = data.members.filter(open)
   await writeBatch(async (w) => {
     for (const m of members) await closeFrom(w, 'herd_members', m, date)
-    for (const c of data.counts.filter(open)) await closeFrom(w, 'herd_counts', c, date)
+    for (const c of data.counts.filter((x) => stored(x) && open(x))) await closeFrom(w, 'herd_counts', c, date)
     for (const st of data.stays.filter(open)) await closeFrom(w, 'herd_stays', st, date)
     await w.upsert('herd_groups', { ...group, active: false } as never)
   })

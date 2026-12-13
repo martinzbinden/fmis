@@ -16,6 +16,8 @@ const TABLE_LABEL: Record<string, string> = {
   herd_members: 'Tier in Gruppe',
   herd_counts: 'Bestand',
   herd_laufhof: 'Laufhof',
+  flock_events: 'Geflügel',
+  destinations: 'Bestimmungsort',
 }
 
 const ACTION_LABEL: Record<HistoryAction, string> = {
@@ -50,6 +52,10 @@ function describeEntry(entry: DataHistory): string {
       return s(snap.from_date) ?? entry.row_id
     case 'herd_laufhof':
       return s(snap.entry_date) ?? entry.row_id
+    case 'flock_events':
+      return [s(snap.event_date), s(snap.kind), s(snap.count)].filter(Boolean).join(' ') || entry.row_id
+    case 'destinations':
+      return s(snap.name) ?? entry.row_id
     default:
       return entry.row_id
   }

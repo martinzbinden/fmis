@@ -5,7 +5,8 @@
 export interface GroupLite {
   id: string
   name: string
-  species: 'schafe' | 'rinder'
+  /** auch 'gefluegel' (Tiergruppen schema/0007) — hier nie gewählt */
+  species: 'schafe' | 'rinder' | 'gefluegel'
   milking: boolean
   active: boolean
   sort_order: number

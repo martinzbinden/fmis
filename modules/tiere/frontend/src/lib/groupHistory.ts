@@ -21,7 +21,7 @@ function snap(e: HistoryEntry): Record<string, unknown> {
 /** Zu welcher Gruppe gehört der Eintrag? (Gruppe selbst, Mitglied, Stall/Weide, Anzahl, Laufhof) */
 export function entryGroupId(e: HistoryEntry): string | null {
   if (e.table_name === 'herd_groups') return e.row_id
-  if (['herd_members', 'herd_stays', 'herd_counts', 'herd_laufhof'].includes(e.table_name)) {
+  if (['herd_members', 'herd_stays', 'herd_counts', 'herd_laufhof', 'flock_events'].includes(e.table_name)) {
     const g = snap(e).group_id
     return typeof g === 'string' ? g : null
   }
@@ -76,6 +76,7 @@ export function describeStep(step: Step, groupId: string, nameOf: (id: string) =
   if (stays.length) parts.push([...new Set(stays.map((e) => (snap(e).slot === 'weide' ? 'Weide' : 'Stall')))].join(' und ') + ' geändert')
   if (mine.some((e) => e.table_name === 'herd_counts')) parts.push('Anzahl ohne Nummer geändert')
   if (mine.some((e) => e.table_name === 'herd_laufhof')) parts.push('Laufhof')
+  if (mine.some((e) => e.table_name === 'flock_events')) parts.push('Ein-/Ausstallung, Tod oder Bemerkung')
   const others = [...new Set(step.entries.map(entryGroupId).filter((id): id is string => !!id && id !== groupId))].map(nameOf)
   return { title: parts.join(', ') || 'Änderung', others, rows: new Set(step.entries.map((e) => `${e.table_name}:${e.row_id}`)).size }
 }

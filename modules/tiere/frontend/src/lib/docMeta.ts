@@ -2,6 +2,8 @@
 // es ein ausfüllbares Formular ist — bei bekannten Formularen auch welches (FMIS füllt es dann selbst aus).
 // suggestMeta ist rein (Tests: docMeta.test.ts), extractMeta liest das PDF (Text mit pdf.js, Formularfelder mit pdf-lib).
 
+import { GESUNDHEITSMELDUNG_FORM, isHealthReportForm } from './healthReportPdf'
+
 export type DocKind = 'merkblatt' | 'formular'
 
 /** Formulare, die FMIS selbst ausfüllt, erkannt an ihren Feldnamen (PDF-Formularfelder). */
@@ -15,6 +17,11 @@ export const FORM_TYPES: { key: string; label: string; detect: (fields: Set<stri
     key: 'tierliste_klauentiere',
     label: 'Tierliste – Beilage zum Begleitdokument (BLV)',
     detect: (f) => f.has('Tierliste_Erstellungsdatum'),
+  },
+  {
+    key: GESUNDHEITSMELDUNG_FORM,
+    label: 'Gesundheitsmeldung Hausgeflügel zur Schlachtung (AVET 820x37)',
+    detect: isHealthReportForm,
   },
 ]
 
@@ -51,6 +58,7 @@ const PUBLISHERS: [RegExp, string][] = [
   [/Rindergesundheitsdienst|\bRGD\b/, 'RGD'],
   [/Bio Suisse/i, 'Bio Suisse'],
   [/\bAGFF\b/, 'AGFF'],
+  [/Amt für Veterinärwesen|\bAVET\b/, 'AVET'],
   [/Schweizerische Eidgenossenschaft|Confédération suisse|Confederazione Svizzera/, 'Bund'],
 ]
 

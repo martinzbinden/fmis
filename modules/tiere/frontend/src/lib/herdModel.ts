@@ -27,9 +27,16 @@ export const HERD_CATEGORIES: Record<HerdSpecies, HerdCategory[]> = {
     { key: 'rinder', label: 'Rinder', journal: 'rinder' },
     { key: 'kaelber', label: 'Kälber', journal: 'kaelber' },
   ],
+  // Geflügel (schema/0007): im Weide-/Auslaufjournal gibt es nur «Legehennen» (V) — alle Arten zählen dort
+  gefluegel: [
+    { key: 'legehennen', label: 'Legehennen', journal: 'legehennen' },
+    { key: 'masthuehner', label: 'Masthühner', journal: 'legehennen' },
+    { key: 'truten', label: 'Truten', journal: 'legehennen' },
+    { key: 'andere_gefluegel', label: 'anderes Geflügel', journal: 'legehennen' },
+  ],
 }
 
-const ALL_CATEGORIES = [...HERD_CATEGORIES.schafe, ...HERD_CATEGORIES.rinder]
+const ALL_CATEGORIES = [...HERD_CATEGORIES.schafe, ...HERD_CATEGORIES.rinder, ...HERD_CATEGORIES.gefluegel]
 export const categoryLabel = (key: string) => ALL_CATEGORIES.find((c) => c.key === key)?.label ?? key
 export const journalCategory = (key: string): AnimalCategory => ALL_CATEGORIES.find((c) => c.key === key)?.journal ?? 'schafe'
 
