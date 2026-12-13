@@ -37,7 +37,7 @@ export const DEFAULTS: Record<Table, Record<string, unknown>> = {
   },
   auslauf_ausnahmen: { ...base, kategorie: 'kuehe', grund: 'andere', freitext: null, anzahl: null, tier: null, von: '', bis: '' },
   herden: { ...base, name: '', kategorie: 'kuehe', anzahl: null, sort_order: 0, aktiv: true, notes: null, lg_kg: null, bedarf_mj: null, stallanteil_pct: 0,
-    laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null },
+    laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null, farbe: null },
   herden_aufenthalte: { ...base, herde_id: '', ort: 'weide', parcel_id: null, auslauf: null, tagweide: false, von: '', bis: null },
   einstellungen: { ...base, wert: null },
   futtermittel: {

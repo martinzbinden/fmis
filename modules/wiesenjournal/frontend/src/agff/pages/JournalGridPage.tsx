@@ -15,6 +15,7 @@ import RausPruefung from '../components/RausPruefung'
 import KuerzelLeiste, { RueckgaengigToast } from '../components/KuerzelLeiste'
 import { tageVonBis } from '../lib/schnell'
 import { stallAuslauf } from '../lib/herden'
+import { laufhofHerden } from '../lib/herdenLaufhof'
 import { aussenKategorien, laufhofKategorien as laufhofKategorienFuer, weideKategorien } from '../lib/laufhof'
 import type { AnimalCategory, LaufhofWert } from '../types'
 import { FinderLeiste, useGefunden, useGemeinsamerFinder } from '../components/Finder'
@@ -52,7 +53,21 @@ function loadGrid(st: Store, year: number, from: string, to: string) {
   const { usage, fertilizations } = loadEntriesInRange(st, from, to)
   const logs = st.rows('daily_farm_log').filter((l) => l.entry_date >= from && l.entry_date <= to)
   const ausnahmen = st.rows('auslauf_ausnahmen').filter((a) => a.bis >= from && a.von <= to)
-  return { parcels, usage, fertilizations, logs, ausnahmen, aussenKat: aussenKategorien(st, from, to), stall: stallAuslauf(st, from, to), stays: new Map(st.rows('herden_aufenthalte').map((a) => [a.id, a])), shares: loadSharesInRange(st, from, to) }
+  // Herden unterscheidbar (seit 0.66): Farbe und Kürzel je Herde, Laufhof je Herde für Punkte und Unterzeilen
+  const herden = laufhofHerden(st, from, to)
+  return {
+    parcels,
+    usage,
+    fertilizations,
+    logs,
+    ausnahmen,
+    aussenKat: aussenKategorien(st, from, to),
+    stall: stallAuslauf(st, from, to),
+    stays: new Map(st.rows('herden_aufenthalte').map((a) => [a.id, a])),
+    shares: loadSharesInRange(st, from, to),
+    herdenTage: herden.tage,
+    herdenMarken: herden.marken,
+  }
 }
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
@@ -167,6 +182,10 @@ export default function JournalGridPage() {
         }
     return [...m.values()]
   }
+  const herdeVon = useCallback((aufenthaltId: string) => {
+    const a = data?.stays.get(aufenthaltId)
+    return a ? data.herdenMarken.get(a.herde_id) : undefined
+  }, [data])
   const [laufhof, setLaufhof] = useState<{ kategorie: AnimalCategory; datum: string; ort: { x: number; y: number } } | null>(null)
   const logByDate = useMemo(() => Object.fromEntries((data?.logs ?? []).map((l) => [isoDate(l.entry_date), l])), [data])
   // Niederschlag automatisch von graswachstum.ch (nur auf diesem Gerät); von Hand eingetragen geht vor
@@ -436,6 +455,10 @@ export default function JournalGridPage() {
             </span>
           ))}
           <span>X Kühe · Y Rinder · Z Kälber · W Schafe · kleiner Buchstabe = Tagweide · Marke mit Rand = Düngung · Laufhof grau = auto</span>
+          <span className="w-full">
+            Herden: Weide einer Herde als Feld in ihrer Farbe mit Kürzel (gefüllt = Weide, nur Rand = Tagweide; Farbe wählen unter «Herden»). Laufhof: Punkte = mehrere Herden in der
+            Kategorie; weicht eine Herde ab, steht sie in einer eigenen Zeile darunter. Die Herden im Ausschnitt stehen unter dem Raster.
+          </span>
           <span className="w-full" data-testid="regen-legende">
             Niederschlag <i className="text-gray-500">kursiv grau</i> = automatisch, {REGEN_QUELLE}
             {regenBis ? `, bis ${fmtDate(regenBis)}` : ' (noch keine Werte für den Standort der Parzellen)'} · <b>von Hand</b> eingetragen geht vor (Tagesmeldung)
@@ -518,6 +541,9 @@ export default function JournalGridPage() {
           aussen={db().auslaufVonAussen}
           onLaufhofClick={(kategorie, datum, ort) => setLaufhof({ kategorie, datum, ort })}
           regenAuto={regenBis ? regenAuto : undefined}
+          herdeVon={herdeVon}
+          herdenTage={data.herdenTage}
+          herdenMarken={data.herdenMarken}
         />
       )}
       {gefunden.hinweis}

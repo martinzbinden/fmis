@@ -8,13 +8,15 @@
 // - Bereich über mehrere Tage und Parzellen: Shift+Pfeile, Shift+Klick, Ziehen mit der Maus (am Handy lange drücken);
 // - Hof-Zeilen (Laufhof, Wetter, Niederschlag) auf Wunsch fixiert direkt unter dem Tageskopf;
 // - Summenspalte rechts (Nutzungen, zuletzt, N/ha), fixiert.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from 'react'
 import type { AnimalCategory, AuslaufAusnahme, AuslaufVonAussen, DailyFarmLog, FertilizationEntry, LaufhofWert, Parcel, UsageEntry } from '../types'
 import { ANIMAL_CATEGORY_LABEL, PARCEL_CATEGORY_COLOR, todayIso, usageDescription, usageLegend, USAGE_COLOR, USAGE_COLOR_FAMILY } from '../lib/format'
 import { ausnahmenAm, ausnahmeText, laufhofZelle } from '../lib/laufhof'
 import { Stern } from './Finder'
 import { fmtRegen, REGEN_QUELLE } from '../lib/regen'
 import { tageZwischen, zeilenZwischen } from '../lib/raster'
+import type { HerdeMarke } from '../lib/herdenFarben'
+import { laufhofUnterzeilen, type HerdenTage, type HerdeWert } from '../lib/herdenLaufhof'
 
 export const ROW_HEIGHT = 46
 /** Handy (unter 640 px): Zeilen so hoch wie die Tippfläche, Betriebszeilen mindestens 40 px */
@@ -22,6 +24,25 @@ const ROW_HEIGHT_HANDY = 44
 const FARM_ROW_HEIGHT_HANDY = 40
 const PUFFER = 12 // Tage links und rechts ausserhalb des Sichtbereichs
 const FARM_ROW_HEIGHT = 26
+/** Unterzeile einer Herde unter der Laufhof-Zeile (nur Anzeige, nicht antippbar) */
+const HERDE_ROW_HEIGHT = 22
+const HERDE_ROW_HEIGHT_HANDY = 32
+
+const LAUFHOF_TEXT: Record<string, string> = { X: 'X Weide', L: 'L Laufhof', '0': '0 kein Auslauf', '': 'nichts eingetragen' }
+
+/** Feld einer Herde in der Parzellenzelle: gefüllt = Weide, nur Rand = Tagweide; `punkt` = ohne Kürzel (schmale Zellen) */
+function HerdeFeld({ m, tagweide, punkt, schmal }: { m: HerdeMarke; tagweide: boolean; punkt?: boolean; schmal?: boolean }) {
+  const stil = tagweide ? { borderColor: m.farbe, color: m.farbe, background: '#fff' } : { borderColor: m.farbe, background: m.farbe, color: '#fff' }
+  if (punkt) return <span aria-hidden data-herde-feld={m.kuerzel} className="inline-block h-2 w-2 shrink-0 rounded-sm border-2" style={stil} />
+  return (
+    <span aria-hidden data-herde-feld={m.kuerzel} className={`block shrink-0 whitespace-nowrap rounded border font-bold leading-[1.15] ${schmal ? 'px-px text-[9px]' : 'px-0.5 text-[10px]'}`} style={stil}>
+      {m.kuerzel}
+    </span>
+  )
+}
+
+/** Kleiner Punkt in der Farbe einer Herde (Laufhof-Zeile, Unterzeile, Legende) */
+const HerdePunkt = ({ farbe, gross = false }: { farbe: string; gross?: boolean }) => <span aria-hidden className={`inline-block shrink-0 rounded-full ${gross ? 'h-2.5 w-2.5' : 'h-1.5 w-1.5'}`} style={{ background: farbe }} />
 
 export interface DayIndex<T> {
   [parcelId: string]: { [date: string]: T[] }
@@ -95,6 +116,9 @@ export default function JournalGrid({
   summe,
   summeTitel,
   summeBreite = 0,
+  herdeVon,
+  herdenTage,
+  herdenMarken,
 }: {
   parcels: Parcel[]
   days: string[]
@@ -136,20 +160,30 @@ export default function JournalGrid({
   summe?: (p: Parcel) => ReactNode
   summeTitel?: string
   summeBreite?: number
+  /** Herde einer aus Herden abgeleiteten Weide (`herde_aufenthalt_id`): Farbe und Kürzel (seit 0.66) */
+  herdeVon?: (aufenthaltId: string) => HerdeMarke | undefined
+  /** Laufhof je Herde, Tag und Kategorie (lib/herdenLaufhof.ts): Punkte und Unterzeilen unter den Laufhof-Zeilen */
+  herdenTage?: HerdenTage
+  /** Marken der Herden (und Gruppen von aussen) in fester Reihenfolge */
+  herdenMarken?: ReadonlyMap<string, HerdeMarke>
 }) {
   const eigenRef = useRef<HTMLDivElement | null>(null)
   const rowH = handy ? ROW_HEIGHT_HANDY : ROW_HEIGHT
   const farmH = handy ? FARM_ROW_HEIGHT_HANDY : FARM_ROW_HEIGHT
-  const [bereich, setBereich] = useState<[number, number]>([0, 45])
+  const herdeH = handy ? HERDE_ROW_HEIGHT_HANDY : HERDE_ROW_HEIGHT
+  // gezeichnete Tage [von, bis) mit Puffer, dazu die wirklich sichtbaren [sv, sb) (Unterzeilen und Legende der Herden)
+  const [bereich, setBereich] = useState<[number, number, number, number]>([0, 45, 0, 45])
   useLayoutEffect(() => {
     const el = eigenRef.current
     if (!el) return
     let raf = 0
     const rechnen = () => {
       raf = 0
-      const von = Math.max(0, Math.floor(el.scrollLeft / cellWidth) - PUFFER)
+      const sv = Math.max(0, Math.floor(el.scrollLeft / cellWidth))
+      const sb = Math.min(days.length, Math.ceil((el.scrollLeft + el.clientWidth - labelWidth - summeBreite) / cellWidth))
+      const von = Math.max(0, sv - PUFFER)
       const bis = Math.min(days.length, Math.ceil((el.scrollLeft + el.clientWidth - labelWidth) / cellWidth) + PUFFER)
-      setBereich((b) => (b[0] === von && b[1] === bis ? b : [von, bis]))
+      setBereich((b) => (b[0] === von && b[1] === bis && b[2] === sv && b[3] === sb ? b : [von, bis, sv, sb]))
     }
     const anstossen = () => {
       if (!raf) raf = requestAnimationFrame(rechnen)
@@ -162,7 +196,7 @@ export default function JournalGrid({
       window.removeEventListener('resize', anstossen)
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [cellWidth, labelWidth, days.length])
+  }, [cellWidth, labelWidth, summeBreite, days.length])
 
   // Reihenfolge der Zeilen (für Bereiche über mehrere Parzellen und die Pfeiltasten)
   const alleParzellen = useMemo(() => (gruppen ? gruppen.flatMap((g) => g.parcels) : parcels), [gruppen, parcels])
@@ -365,7 +399,7 @@ export default function JournalGrid({
   }
 
   // Tab-Halt: die Zelle mit dem Fokus, sonst die erste sichtbare Zelle der ersten Parzelle
-  const [von, bis] = bereich
+  const [von, bis, sv, sb] = bereich
   const tabZelle: Zelle | null = fokus && (fokus.d === 'name' || ((tagIndex.get(fokus.d) ?? -1) >= von && (tagIndex.get(fokus.d) ?? -1) < bis)) ? fokus : pidReihe[0] ? { reihe: pidReihe[0], d: days[Math.max(von, Math.min(bis - 1, tagIndex.get(heute) ?? von))] } : null
   const tab = (reihe: string, d: string) => (tabZelle && tabZelle.reihe === reihe && tabZelle.d === d ? 0 : -1)
   // Shift+Klick: Die Zelle bekommt beim Drücken schon den Fokus; der Anker (Fokus) soll dabei bleiben
@@ -384,6 +418,12 @@ export default function JournalGrid({
   const alleMeta = useMemo(() => days.map((d) => ({ d, ...shortDay(d) })), [days])
   const meta = alleMeta.slice(von, bis)
   const sichtbareTage = days.slice(von, bis)
+  /** wirklich sichtbare Tage (ohne Puffer): wann eine Herde eine Unterzeile bekommt, was in die Legende kommt */
+  const imBild = useMemo(() => days.slice(sv, sb), [days, sv, sb])
+  const markenRang = useMemo(() => new Map([...(herdenMarken?.keys() ?? [])].map((k, i) => [k, i])), [herdenMarken])
+  const herdenAm = (d: string, k: AnimalCategory): readonly HerdeWert[] | undefined => herdenTage?.get(d)?.get(k)
+  // Herden in den sichtbaren Zellen (Parzellen und Laufhof), für die Legende unter dem Raster
+  const legende = new Set<string>()
   const luecke = (w: number) => (w > 0 ? <div className="shrink-0" style={{ width: w }} aria-hidden /> : null)
   const summenZelle = (inhalt: ReactNode, kopf = false) =>
     summe ? (
@@ -437,10 +477,24 @@ export default function JournalGrid({
       {meta.map(({ d, first, weekend }) => {
         const usage = usageByDay[p.id]?.[d] ?? []
         const fert = fertByDay[p.id]?.[d] ?? []
-        const badge = usage.map(usageLegend).join('')
-        const color = usage[0] ? USAGE_COLOR[USAGE_COLOR_FAMILY[usage[0].usage_type] ?? 'sonstig'] : undefined
+        // Weide aus Herden: Feld in der Herdenfarbe mit Kürzel (seit 0.66); alles andere wie bisher als Buchstabe
+        const herdenFelder: { m: HerdeMarke; tagweide: boolean }[] = []
+        const uebrige: UsageEntry[] = []
+        for (const u of usage) {
+          const m = u.herde_aufenthalt_id ? herdeVon?.(u.herde_aufenthalt_id) : undefined
+          if (!m) uebrige.push(u)
+          else if (!herdenFelder.some((f) => f.m.key === m.key)) herdenFelder.push({ m, tagweide: u.day_only })
+        }
+        const imBildHier = d >= days[sv] && d <= days[sb - 1]
+        if (imBildHier) herdenFelder.forEach((f) => legende.add(f.m.key))
+        const badge = uebrige.map(usageLegend).join('')
+        const color = uebrige[0] ? USAGE_COLOR[USAGE_COLOR_FAMILY[uebrige[0].usage_type] ?? 'sonstig'] : undefined
+        const kompakt = herdenFelder.length > 2 || cellWidth < 20 || (herdenFelder.length === 2 && (badge !== '' || fert.length > 0))
         const title = [
-          ...usage.map(usageDescription),
+          ...usage.map((u) => {
+            const m = u.herde_aufenthalt_id ? herdeVon?.(u.herde_aufenthalt_id) : undefined
+            return m ? `${usageDescription(u)} · Herde ${m.name} (${m.kuerzel})` : usageDescription(u)
+          }),
           ...fert.map((f) => `${f.code}${f.amount != null ? ` ${Number(f.amount)} ${f.unit === 'm3' ? 'm³' : f.unit}` : ''}${f.incomplete ? ' (unvollständig)' : ''}`),
         ].join('\n')
         const markiertHier = hellPids.has(p.id) && d >= hv && d <= hb
@@ -479,8 +533,15 @@ export default function JournalGrid({
             }`}
             style={{ width: cellWidth, height: rowH }}
           >
+            {herdenFelder.length > 0 && (
+              <span className={`flex max-w-full items-center justify-center ${kompakt ? 'flex-wrap gap-px' : 'flex-col gap-px'}`} data-herden={herdenFelder.map((f) => f.m.kuerzel).join(' ')}>
+                {herdenFelder.map((f) => (
+                  <HerdeFeld key={f.m.key} m={f.m} tagweide={f.tagweide} punkt={kompakt} schmal={cellWidth < 30} />
+                ))}
+              </span>
+            )}
             {badge && (
-              <span className={`font-bold leading-tight ${badge.length > 2 ? 'text-[11px]' : 'text-[13px]'}`} style={{ color }} aria-hidden>
+              <span className={`font-bold leading-tight ${badge.length > 2 || herdenFelder.length ? 'text-[11px]' : 'text-[13px]'}`} style={{ color }} aria-hidden>
                 {badge}
               </span>
             )}
@@ -505,15 +566,34 @@ export default function JournalGrid({
 
   const hofZeilen = (
     <>
-      {laufhofKategorien.map((kat) => (
-        <div key={kat} role="row" className="flex border-b bg-gray-50">
+      {laufhofKategorien.map((kat) => {
+        const zelleAm = (d: string) => laufhofZelle(dailyLogByDate[d]?.[`laufhof_${kat}` as keyof DailyFarmLog] as LaufhofWert, !!weideAm.get(d)?.has(kat), ausnahmenAm(ausnahmen, d, kat), stallAm?.get(d)?.get(kat), aussen?.(d, kat))
+        // Aufschlüsselung nach Herden (seit 0.66): Punkte bei mehreren Herden, Unterzeile bei Abweichung an einem sichtbaren Tag
+        const { unterzeilen } = herdenTage ? laufhofUnterzeilen(imBild, (d) => zelleAm(d).zeichen, (d) => herdenAm(d, kat), (k) => markenRang.get(k) ?? 99999) : { unterzeilen: [] }
+        for (const d of imBild) {
+          const l = herdenAm(d, kat)
+          if (l && l.length > 1) l.forEach((w) => legende.add(w.key))
+        }
+        unterzeilen.forEach((z) => legende.add(z.key))
+        return (
+        <Fragment key={kat}>
+        <div role="row" className="flex border-b bg-gray-50">
           <div role="rowheader" className={`sticky left-0 z-10 flex shrink-0 items-center bg-gray-50 px-2 font-medium text-gray-700 ${handy ? 'text-sm leading-tight' : 'text-xs'}`} style={{ width: labelWidth, height: farmH }}>
             Laufhof {ANIMAL_CATEGORY_LABEL[kat]}
           </div>
           {luecke(links)}
           {sichtbareTage.map((d) => {
-            const z = laufhofZelle(dailyLogByDate[d]?.[`laufhof_${kat}` as keyof DailyFarmLog] as LaufhofWert, !!weideAm.get(d)?.has(kat), ausnahmenAm(ausnahmen, d, kat), stallAm?.get(d)?.get(kat), aussen?.(d, kat))
-            const titel = [z.aussen ? z.aussen.titel : z.auto && z.zeichen ? (z.zeichen === 'X' ? 'X auto (Weide laut Journal)' : `${z.zeichen} auto (Herde im Stall)`) : z.zeichen ? { X: 'X Weide', L: 'L Laufhof', '0': '0 kein Auslauf' }[z.zeichen] : 'auto', ...z.ausnahmen.map(ausnahmeText)].join('\n')
+            const z = zelleAm(d)
+            const herden = herdenAm(d, kat) ?? []
+            const mehrere = herden.length > 1
+            const punkte = mehrere ? herden.map((w) => herdenMarken?.get(w.key)).filter((m): m is HerdeMarke => !!m) : []
+            const maxPunkte = Math.max(1, Math.floor((cellWidth - 2) / 5))
+            const titel = [
+              z.aussen ? z.aussen.titel : z.auto && z.zeichen ? (z.zeichen === 'X' ? 'X auto (Weide laut Journal)' : `${z.zeichen} auto (Herde im Stall)`) : z.zeichen ? LAUFHOF_TEXT[z.zeichen] : 'auto',
+              ...z.ausnahmen.map(ausnahmeText),
+              // Herden einzeln nur, wenn es nicht schon der Titel von aussen sagt
+              ...(mehrere && !z.aussen ? herden.map((w) => `${herdenMarken?.get(w.key)?.name ?? 'Herde'}: ${LAUFHOF_TEXT[w.wert]}${w.ort ? ` (${w.ort})` : ''}`) : []),
+            ].join('\n')
             return (
               <button
                 key={d}
@@ -543,13 +623,62 @@ export default function JournalGrid({
                     !
                   </span>
                 )}
+                {punkte.length > 0 && (
+                  <span aria-hidden data-herden-punkte={punkte.length} className={`pointer-events-none absolute inset-x-0 flex justify-center gap-px ${handy ? 'bottom-1' : 'bottom-0.5'}`}>
+                    {punkte.slice(0, maxPunkte).map((m) => (
+                      <HerdePunkt key={m.key} farbe={m.farbe} />
+                    ))}
+                  </span>
+                )}
               </button>
             )
           })}
           {luecke(rechts)}
           {summenZelle(null)}
         </div>
-      ))}
+        {unterzeilen.map((u) => {
+          const m = herdenMarken?.get(u.key)
+          if (!m) return null
+          const wo = u.ort ?? (u.anzahl ? `${u.anzahl} Tiere` : null)
+          return (
+            <div key={u.key} role="row" className="flex border-b bg-white" data-herde-zeile={`${kat}|${m.name}`}>
+              <div
+                role="rowheader"
+                className={`sticky left-0 z-10 flex shrink-0 bg-white pl-3 pr-1 text-gray-700 ${handy ? 'flex-col justify-center text-[11px] leading-tight' : 'items-center gap-1 text-[11px]'}`}
+                style={{ width: labelWidth, height: herdeH }}
+                title={`${m.name} (${m.kuerzel})${wo ? ` · ${wo}` : ''}: weicht vom Laufhof ${ANIMAL_CATEGORY_LABEL[kat]} ab`}
+              >
+                <span className="flex min-w-0 items-center gap-1">
+                  <HerdePunkt farbe={m.farbe} gross />
+                  <span className="truncate font-medium">{m.name}</span>
+                </span>
+                {wo && <span className={`truncate text-gray-500 ${handy ? 'pl-3.5' : 'min-w-0 shrink'}`}>{handy ? wo : `· ${wo}`}</span>}
+              </div>
+              {luecke(links)}
+              {sichtbareTage.map((d) => {
+                const w = herdenAm(d, kat)?.find((x) => x.key === u.key)
+                const abweichend = !!w && w.wert !== zelleAm(d).zeichen
+                return (
+                  <div
+                    key={d}
+                    role="gridcell"
+                    data-herde-wert={`${m.kuerzel}|${d}`}
+                    title={w ? `${m.name}: ${LAUFHOF_TEXT[w.wert]}${w.ort ? ` (${w.ort})` : ''}` : undefined}
+                    className={`flex shrink-0 items-center justify-center border-l border-gray-100 ${handy ? 'text-xs' : 'text-[11px]'} ${abweichend ? 'font-bold' : 'text-gray-500'} ${d === heute ? 'bg-yellow-200/60' : ''}`}
+                    style={{ width: cellWidth, height: herdeH, color: abweichend ? m.farbe : undefined }}
+                  >
+                    {w ? w.wert || '–' : ''}
+                  </div>
+                )
+              })}
+              {luecke(rechts)}
+              {summenZelle(null)}
+            </div>
+          )
+        })}
+        </Fragment>
+        )
+      })}
 
       {FARM_ROWS.map((row) => (
         <div key={row.key} role="row" className="flex border-b bg-gray-50">
@@ -603,7 +732,7 @@ export default function JournalGrid({
     </>
   )
 
-  return (
+  const raster = (
     <div
       ref={(el) => {
         eigenRef.current = el
@@ -676,5 +805,27 @@ export default function JournalGrid({
         {!hofOben && <div role="rowgroup">{hofZeilen}</div>}
       </div>
     </div>
+  )
+
+  // Legende der Herden im Ausschnitt (seit 0.66): Farbe, Kürzel, Name; in der Reihenfolge der Marken
+  const imAusschnitt = [...legende].map((k) => herdenMarken?.get(k)).filter((m): m is HerdeMarke => !!m).sort((a, b) => (markenRang.get(a.key) ?? 0) - (markenRang.get(b.key) ?? 0))
+  return (
+    <>
+      {raster}
+      {imAusschnitt.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-gray-700" data-testid="herden-legende" aria-label="Herden im Ausschnitt">
+          {imAusschnitt.map((m) => (
+            <span key={m.key} className="inline-flex items-center gap-1" data-herde-legende={m.kuerzel}>
+              <HerdeFeld m={m} tagweide={false} />
+              <span>{m.name}</span>
+            </span>
+          ))}
+          <span className="text-gray-500">
+            <span className="whitespace-nowrap">gefüllt = Weide,</span> <span className="whitespace-nowrap">nur Rand = Tagweide,</span>{' '}
+            <span className="whitespace-nowrap">Punkte im Laufhof = mehrere Herden</span>
+          </span>
+        </div>
+      )}
+    </>
   )
 }

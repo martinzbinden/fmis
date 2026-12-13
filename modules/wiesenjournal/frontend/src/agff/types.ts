@@ -232,6 +232,20 @@ export interface AuslaufVonAussen {
   teilmenge: boolean
   /** Verweis dorthin, wo man den Wert ändert; `href` mit «/» am Anfang = Route der App, sonst normaler Link */
   link?: { text: string; href: string }
+  /**
+   * Aufschlüsselung nach Gruppen (seit 0.66, optional): Das Raster zeigt bei mehreren Gruppen Punkte in deren Farben und
+   * für jede Gruppe, deren `wert` vom Kategoriewert abweicht, eine Unterzeile. Ohne `gruppen` wie 0.65 (keine Aufschlüsselung).
+   */
+  gruppen?: AuslaufGruppe[]
+}
+/** Gruppe in `AuslaufVonAussen.gruppen`: `id` einer Journal-Herde übernimmt deren Farbe und Kürzel; `farbe` = Schlüssel
+ * der Palette (lib/herdenFarben.ts) oder «#rrggbb», sonst automatisch. */
+export interface AuslaufGruppe {
+  id?: string
+  name: string
+  farbe?: string | null
+  wert: 'X' | 'L' | '0'
+  anzahl?: number
 }
 export type AuslaufVonAussenFn = (datum: string, kategorie: AnimalCategory) => AuslaufVonAussen | null
 
@@ -514,6 +528,8 @@ export interface Herde {
   laufhof_extra?: string | null
   /** Laufhoftage sind bis zu diesem Tag (inklusive) erfasst bzw. bestätigt; null = unbekannt */
   laufhof_erfasst_bis?: string | null
+  /** Farbe im Raster: Schlüssel der Palette (lib/herdenFarben.ts, z. B. «blau»); null = automatisch (seit 0.66) */
+  farbe?: string | null
   updated_at: string
   deleted_at: string | null
 }

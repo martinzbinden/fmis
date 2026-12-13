@@ -20,6 +20,11 @@ html/body-Grundstil, Druckformat nur für die Druckseite).
     tools/agff_journal.py holen [REV]      # Spiegel auf REV (Vorgabe origin/main) bringen
     tools/agff_journal.py pruefen          # Spiegel unverändert? (sonst wurde von Hand darin gearbeitet)
 
+Noch nicht veröffentlichte AGFF-Commits (z. B. ein Zweig im eigenen Klon): AGFF_JOURNAL_LOKAL=<Pfad zum Klon> setzen; dann
+holt das Werkzeug zusätzlich dessen Zweige (nur lesend) als «lokal/<zweig>» in den Zwischenspeicher, und `holen <commit>`
+bzw. `holen lokal/<zweig>` geht auch ohne Push. `pruefen` braucht den Commit danach im Zwischenspeicher, also auf anderen
+Rechnern erst nach dem Push zur AGFF (oder mit derselben Variable).
+
 Danach: Tests (frontend: npm test), Build, im Browser ansehen; bei «lokal geändert» die AGFF-Änderung von Hand in die
 FMIS-Fassung übernehmen.
 """
@@ -38,6 +43,7 @@ REPO = Path(__file__).resolve().parent.parent
 ZIEL = REPO / 'modules/wiesenjournal/frontend/src/agff'
 HERKUNFT = ZIEL / 'HERKUNFT.json'
 QUELLE = 'https://github.com/AGFF-ADCF-APF/agff-app-journal.git'
+LOKAL = os.environ.get('AGFF_JOURNAL_LOKAL')  # optional: eigener Klon mit noch nicht gepushten Commits (nur gelesen)
 CACHE = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'fmis' / 'agff-app-journal'
 FMIS_DIR = 'fmis'  # agff/fmis/: nur FMIS, vom Werkzeug nie angefasst
 IMPORT_RE = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)['"](\.{1,2}/[^'"]+)['"]""", re.M)
@@ -60,6 +66,8 @@ def cache_holen() -> None:
         subprocess.run(['git', 'clone', '-q', QUELLE, str(CACHE)], check=True)
     else:
         git('fetch', '-q', 'origin')
+    if LOKAL:
+        git('fetch', '-q', str(Path(LOKAL).expanduser()), '+refs/heads/*:refs/remotes/lokal/*')
 
 
 def manifest() -> dict:

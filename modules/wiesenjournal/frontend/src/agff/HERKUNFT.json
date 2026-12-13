@@ -1,8 +1,8 @@
 {
   "quelle": "https://github.com/AGFF-ADCF-APF/agff-app-journal",
   "lizenz": "EUPL-1.2, © AGFF",
-  "commit": "d84867c08bd5",
-  "datum": "2026-12-11",
+  "commit": "d84f6a579425",
+  "datum": "2026-12-13",
   "einstiege": [
     "pages/TagPage.tsx",
     "pages/SteckbriefPage.tsx",
@@ -126,6 +126,10 @@
     "lib/geoAdmin.ts",
     "lib/herden.test.ts",
     "lib/herden.ts",
+    "lib/herdenFarben.test.ts",
+    "lib/herdenFarben.ts",
+    "lib/herdenLaufhof.test.ts",
+    "lib/herdenLaufhof.ts",
     "lib/heuluefter.test.ts",
     "lib/heuluefter.ts",
     "lib/jahresband.test.ts",
