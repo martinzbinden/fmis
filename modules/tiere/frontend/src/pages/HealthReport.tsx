@@ -29,7 +29,8 @@ function Text({ label, value, onChange, wide, placeholder }: { label: string; va
   )
 }
 
-function YesNo({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+/** Ja/Nein; mit `optional` lässt sich die Wahl durch nochmaliges Antippen aufheben (nichts angekreuzt). */
+function YesNo({ label, value, onChange, optional }: { label: string; value: boolean | null; onChange: (v: boolean | null) => void; optional?: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm sm:col-span-2">
       <span className="min-w-40 text-gray-700">{label}</span>
@@ -37,7 +38,7 @@ function YesNo({ label, value, onChange }: { label: string; value: boolean; onCh
         <button
           key={String(v)}
           type="button"
-          onClick={() => onChange(v)}
+          onClick={() => onChange(optional && value === v ? null : v)}
           className={`min-h-11 min-w-16 rounded-lg px-3 ${value === v ? 'bg-brand-700 text-white' : 'border border-gray-300 text-gray-700'}`}
         >
           {v ? 'Ja' : 'Nein'}
@@ -153,7 +154,7 @@ export default function HealthReport() {
           <Text label="TVD/BUR-Nr." value={r.holder.tvd} onChange={(v) => setH({ tvd: v })} />
           <Text label="Interne Nr." value={r.holder.internal} onChange={(v) => setH({ internal: v })} />
         </div>
-        <p className="text-xs text-gray-500">Aus den Betriebsdaten (Betrieb → Nummern: «TVD», «Tierhalter», «Adresse», «PLZ Ort», «Telefon»), sonst die zuletzt verwendeten.</p>
+        <p className="text-xs text-gray-500">Aus den Stammdaten des Betriebs (Betrieb → <Link to="/betrieb/betriebsdaten" className="underline">Betriebsdaten</Link>: «TVD-Betriebsnummer», «Tierhalter», «Adresse», «PLZ, Wohnort», «Telefon»), sonst die zuletzt verwendeten.</p>
       </Section>
 
       <Section title="2. Tierart">
@@ -185,11 +186,18 @@ export default function HealthReport() {
         <div className="grid gap-2 sm:grid-cols-2">
           <Text label="Anzahl Tiere eingestallt" value={r.placedCount} onChange={(v) => set({ placedCount: v })} />
           <Text label="Datum" value={r.placedDate} onChange={(v) => set({ placedDate: v })} />
-          <YesNo label="Teilausstallung (früher schon ein Teil der Herde)" value={r.partial} onChange={(v) => set({ partial: v })} />
-          {r.partial && <Text label="Datum der Teilausstallung" value={r.partialDates} onChange={(v) => set({ partialDates: v })} wide />}
+          <YesNo label="Teilausstallung" value={r.partial} optional onChange={(v) => set({ partial: v })} />
+          {r.partial === true ? (
+            <Text label="Datum der Teilausstallung" value={r.partialDates} onChange={(v) => set({ partialDates: v })} wide />
+          ) : (
+            <p className="text-xs text-gray-500 sm:col-span-2">
+              {r.partial == null ? 'Nichts angekreuzt (Vorgabe). ' : ''}
+              {r.partialDates ? `Frühere Ausstallung dieser Herde: ${r.partialDates}.` : ''}
+            </p>
+          )}
           <Text label="Sterblichkeit während der Mast/Legezeit in %" value={r.mortality} onChange={(v) => set({ mortality: v })} />
           <span />
-          <YesNo label="Salmonellenuntersuchung" value={r.salmonella} onChange={(v) => set({ salmonella: v })} />
+          <YesNo label="Salmonellenuntersuchung" value={r.salmonella} onChange={(v) => set({ salmonella: !!v })} />
           {r.salmonella && (
             <>
               <Text label="Datum" value={r.salmonellaDate} onChange={(v) => set({ salmonellaDate: v })} />
@@ -199,7 +207,7 @@ export default function HealthReport() {
           <Text label="Krankheiten während der Mast/Legezeit" value={r.diseases} onChange={(v) => set({ diseases: v })} wide />
           {r.injuries != null && (
             <>
-              <YesNo label="Legehühner: Verletzungen" value={r.injuries} onChange={(v) => set({ injuries: v })} />
+              <YesNo label="Legehühner: Verletzungen" value={r.injuries} onChange={(v) => set({ injuries: !!v })} />
               {r.injuries && <Text label="welche" value={r.injuriesText} onChange={(v) => set({ injuriesText: v })} wide />}
             </>
           )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ageText, derivedCounts, eventText, flockSummary, reportDefaults, reportProblems, stockAt, type ReportHolder } from './flock'
+import { ageText, capacityWarning, derivedCounts, eventText, flockSummary, reportDefaults, reportProblems, stockAt, type ReportHolder } from './flock'
 import type { Destination, FlockEvent, HerdGroup } from '../types'
 
 const G = 'g-huehner'
@@ -97,6 +97,16 @@ describe('Bestand und Kennzahlen', () => {
   })
 })
 
+describe('capacityWarning', () => {
+  it('warnt nur über der Höchstzahl', () => {
+    const loc = { name: 'Teststall', capacity: 25 }
+    expect(capacityWarning(25, loc)).toBeNull()
+    expect(capacityWarning(26, loc)).toBe('26 Tiere, «Teststall» fasst höchstens 25.')
+    expect(capacityWarning(100, { name: 'x', capacity: null })).toBeNull()
+    expect(capacityWarning(100, null)).toBeNull()
+  })
+})
+
 describe('derivedCounts', () => {
   it('bildet Zeiträume mit gleichem Bestand, ohne leere', () => {
     const rows = derivedCounts([group()], events)
@@ -128,7 +138,8 @@ describe('Gesundheitsmeldung', () => {
       age: '81 Wochen (1.6 Jahre)',
       placedCount: '40',
       placedDate: '01.03.2025',
-      partial: true,
+      // Vorgabe des Betriebs: nichts ankreuzen; die frühere Ausstallung steht als Hilfe bereit
+      partial: null,
       partialDates: '05.10.2025',
       mortality: '7.5',
       salmonella: true,
@@ -145,10 +156,11 @@ describe('Gesundheitsmeldung', () => {
     })
   })
 
-  it('ohne frühere Ausstallung keine Teilausstallung; Verletzungen nur bei Legehennen', () => {
+  it('ohne frühere Ausstallung kein Datum; Verletzungen nur bei Legehennen', () => {
     const mast = [ev('einstallung', '2026-01-01', { count: 100, category: 'masthuehner', age_days: 1 }), ev('ausstallung', '2026-02-05', { count: 100, reason: 'schlachtung' })]
     const r = reportDefaults(mast, mast[1], [], holder)
-    expect(r.partial).toBe(false)
+    expect(r.partial).toBeNull()
+    expect(r.partialDates).toBe('')
     expect(r.injuries).toBeNull()
     expect(r.age).toBe('36 Tage')
     expect(r.mortality).toBe('0.0')

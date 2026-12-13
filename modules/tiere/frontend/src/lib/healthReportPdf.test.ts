@@ -70,10 +70,15 @@ describe('Formular 820x37', () => {
     expect(texts.Text18).toBeUndefined()
     expect(texts.Text6).toBeUndefined()
     expect(texts.Text19).toBe('Behandlung 10.05.')
+    // Teilausstallung nicht angegeben: weder Ja noch Nein
+    const none = avetValues({ ...report, partial: null })
+    expect(none.checks).not.toContain('Ja')
+    expect(none.checks).not.toContain('Nein')
+    expect(none.texts.Text13).toBeUndefined()
     expect(checks).toEqual([
       'Legehennen',
-      'Nein',
       'Ja_2',
+      'Nein',
       'Nein_3',
       CHECKS[10],
       CHECKS[11],

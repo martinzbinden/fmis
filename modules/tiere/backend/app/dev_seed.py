@@ -58,12 +58,16 @@ async def _gefluegel(conn) -> None:
         (gid, PREFIX + "Legehennen"),
     )
     start = today - timedelta(days=420)
-    stall = await (await conn.execute("select id from locations where name = %s", (PREFIX + "Stall",))).fetchone()
-    if stall:
-        await conn.execute(
-            "insert into herd_stays (id, group_id, slot, location_id, from_date) values (%s, %s, 'stall', %s, %s)",
-            (_id(), gid, stall[0], start),
-        )
+    # eigener Hühnerstall mit Höchstzahl (Warnung auf der Seite Geflügel, wenn mehr Tiere drin sind)
+    stall = _id()
+    await conn.execute(
+        "insert into locations (id, name, site, kind, laufhof, sort_order, capacity) values (%s, %s, 'Testhof', 'stall', 'staendig', 92, 25)",
+        (stall, PREFIX + "Hühnerstall"),
+    )
+    await conn.execute(
+        "insert into herd_stays (id, group_id, slot, location_id, from_date) values (%s, %s, 'stall', %s, %s)",
+        (_id(), gid, stall, start),
+    )
     events = [
         (start, "einstallung", 30, "legehennen", None, None, 126, None, "Testlieferant"),
         (start + timedelta(days=60), "tod", 1, None, "verendet", None, None, None, None),

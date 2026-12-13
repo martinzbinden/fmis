@@ -5,7 +5,7 @@
 // Tierzahlen je Zeitraum in der Form von herd_counts (derived = true, nie gespeichert).
 // Sterblichkeit = Todesfälle / eingestallte Tiere × 100; Alter = Alter beim Einstallen + Tage seither.
 
-import type { Destination, FlockEvent, HerdCount, HerdGroup } from '../types'
+import type { Destination, FlockEvent, HerdCount, HerdGroup, HerdLocation } from '../types'
 import { addDaysIso } from './format'
 
 export const FLOCK_CATEGORIES = [
@@ -144,6 +144,12 @@ export function ageText(category: string, days: number | null): string {
   return years >= 1 ? `${weeks} Wochen (${years.toFixed(1).replace(/\.0$/, '')} Jahre)` : `${weeks} Wochen`
 }
 
+/** Warnung, wenn mehr Tiere im Stall sind, als er fasst (locations.capacity); sonst null. */
+export function capacityWarning(stock: number, loc: Pick<HerdLocation, 'name' | 'capacity'> | null | undefined): string | null {
+  if (!loc?.capacity || stock <= loc.capacity) return null
+  return `${stock} Tiere, «${loc.name}» fasst höchstens ${loc.capacity}.`
+}
+
 /** Sterblichkeit mit einer Nachkommastelle, z.B. «3.5». */
 export const pctText = (p: number | null) => (p == null ? '' : p.toFixed(1))
 
@@ -189,7 +195,9 @@ export interface HealthReport {
   age: string
   placedCount: string
   placedDate: string
-  partial: boolean
+  /** null = nichts ankreuzen (Vorgabe des Betriebs) */
+  partial: boolean | null
+  /** frühere Ausstallungen derselben Herde, als Hilfe und fürs Datum bei «Ja» */
   partialDates: string
   mortality: string
   salmonella: boolean
@@ -237,7 +245,7 @@ export function reportDefaults(
   const evs = groupEvents(events, out.group_id)
   const before = evs.filter((e) => e.event_date <= date)
   const s = flockSummary(events, out.group_id, date)
-  // Teilausstallung: früher schon ein Teil der Herde ausgestallt (nicht diese Ausstallung selbst)
+  // Teilausstallung: Vorgabe «nichts ankreuzen»; frühere Ausstallungen dieser Herde stehen als Hilfe bereit
   const earlier = evs.filter((e) => e.kind === 'ausstallung' && e.id !== out.id && e.event_date < date)
   const test = before.filter((e) => e.kind === 'untersuchung').pop()
   const notes = (reason: string) => before.filter((e) => e.kind === 'bemerkung' && e.reason === reason)
@@ -251,7 +259,7 @@ export function reportDefaults(
     age: ageText(s.category, s.ageDays),
     placedCount: s.placed ? String(s.placed) : '',
     placedDate: fmtDay(s.firstPlaced?.event_date),
-    partial: earlier.length > 0,
+    partial: null,
     partialDates: earlier.map((e) => fmtDay(e.event_date)).join(', '),
     mortality: pctText(s.mortalityPct),
     salmonella: !!test,

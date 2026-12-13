@@ -1027,6 +1027,7 @@ function LocationsDialog({ data, onClose }: { data: HerdData; onClose: () => voi
     updated_at: '',
     deleted_at: null,
     laufhof: 'keiner',
+    capacity: null,
   })
   return (
     <Modal title="Orte" onClose={onClose}>
@@ -1048,6 +1049,15 @@ function LocationsDialog({ data, onClose }: { data: HerdData; onClose: () => voi
                 <option value="zeitweise">Laufhof zeitweise (Gänge täglich erfassen)</option>
               </select>
             )}
+            <label className="block">
+              <span className="mb-1 block text-gray-700">höchstens … Tiere (optional, z.B. Hühnerstall)</span>
+              <input
+                className={field}
+                inputMode="numeric"
+                value={edit.capacity ?? ''}
+                onChange={(e) => setEdit({ ...edit, capacity: Number(e.target.value.replace(/\D/g, '')) || null })}
+              />
+            </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> aktiv
             </label>
@@ -1071,7 +1081,7 @@ function LocationsDialog({ data, onClose }: { data: HerdData; onClose: () => voi
               {data.locations.map((l) => (
                 <li key={l.id} className={`flex items-center justify-between py-1.5 ${l.active ? '' : 'opacity-50'}`}>
                   <span>
-                    {l.name} <span className="text-xs text-gray-500">{l.site ?? ''}</span>
+                    {l.name} <span className="text-xs text-gray-500">{l.site ?? ''}{l.capacity ? ` · bis ${l.capacity} Tiere` : ''}</span>
                     {l.laufhof !== 'keiner' && <span className="block text-xs text-sky-700">{LAUFHOF_LABEL[l.laufhof]}</span>}
                   </span>
                   <button type="button" onClick={() => setEdit(l)} className={btn}>

@@ -63,7 +63,7 @@ export function avetValues(r: HealthReport): { texts: Record<string, string>; ch
     age: r.age,
     placedCount: r.placedCount,
     placedDate: r.placedDate,
-    partialDates: r.partial ? r.partialDates : '',
+    partialDates: r.partial === true ? r.partialDates : '',
     mortality: r.mortality,
     salmonellaDate: r.salmonella ? r.salmonellaDate : '',
     salmonellaResult: r.salmonella ? r.salmonellaResult : '',
@@ -80,7 +80,8 @@ export function avetValues(r: HealthReport): { texts: Record<string, string>; ch
     const t = v[k as keyof typeof AVET_FIELDS].trim()
     if (t) texts[field] = t
   }
-  const checks: string[] = [CATEGORY_BOX[r.category] ?? 'Andere', r.partial ? 'Ja' : 'Nein', r.salmonella ? 'Ja_2' : 'Nein_2']
+  const checks: string[] = [CATEGORY_BOX[r.category] ?? 'Andere', r.salmonella ? 'Ja_2' : 'Nein_2']
+  if (r.partial != null) checks.push(r.partial ? 'Ja' : 'Nein')
   if (r.injuries != null) checks.push(r.injuries ? 'Ja_3' : 'Nein_3')
   for (const k of Object.keys(CONFIRM_BOX) as (keyof typeof CONFIRM_BOX)[]) if (r[k]) checks.push(CONFIRM_BOX[k])
   return { texts, checks }
@@ -190,9 +191,9 @@ async function ownSheet(lib: Lib, r: HealthReport): Promise<Uint8Array> {
   row([['Anzahl Tiere eingestallt', r.placedCount], ['Datum', r.placedDate]])
   y -= 17
   text('Teilausstallung', L, 8, font, grey)
-  box(r.partial, L + 140, 'Ja')
-  box(!r.partial, L + 200, 'Nein')
-  text(`Datum  ${r.partial ? r.partialDates : ''}`, L + 270)
+  box(r.partial === true, L + 140, 'Ja')
+  box(r.partial === false, L + 200, 'Nein')
+  text(`Datum  ${r.partial === true ? r.partialDates : ''}`, L + 270)
   row([['Sterblichkeit während der Mast/Legezeit in %', r.mortality]])
   y -= 17
   text('Salmonellenuntersuchung', L, 8, font, grey)

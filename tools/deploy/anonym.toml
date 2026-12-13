@@ -1734,6 +1734,7 @@ updated_at = "behalten"
 deleted_at = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
+capacity = "behalten"
 
 [tabelle."tiere.reader_pools".spalten]
 id = "behalten"

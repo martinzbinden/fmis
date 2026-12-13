@@ -3,7 +3,7 @@
 SYNC_TABLES: dict[str, list[str]] = {
     "locations": [
         "id", "name", "site", "kind", "sort_order", "active", "notes", "updated_at", "deleted_at",
-        "laufhof",
+        "laufhof", "capacity",
     ],
     "herd_groups": [
         "id", "name", "species", "milking", "active", "sort_order", "notes", "updated_at",

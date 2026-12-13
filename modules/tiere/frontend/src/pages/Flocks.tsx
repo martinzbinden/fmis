@@ -7,6 +7,7 @@ import Modal from '../components/Modal'
 import { useQuery } from '../hooks/useQuery'
 import {
   ageText,
+  capacityWarning,
   DEATH_REASONS,
   destinationText,
   eventText,
@@ -27,7 +28,7 @@ import { createFlock, deleteDestination, deleteEvent, loadDestinations, newEvent
 import { todayIso } from '../lib/format'
 import { activeAt } from '../lib/herdModel'
 import { loadHerdData, type HerdData } from '../lib/herds'
-import type { Destination, DestinationKind, FlockEvent, HerdGroup } from '../types'
+import type { Destination, DestinationKind, FlockEvent, HerdGroup, HerdLocation } from '../types'
 
 const field = 'min-h-11 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-base sm:text-sm'
 const btn = 'min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 active:bg-gray-50'
@@ -45,6 +46,17 @@ const DEST_KIND: { key: DestinationKind; label: string }[] = [
   { key: 'handel', label: 'Handel' },
   { key: 'andere', label: 'Andere' },
 ]
+
+/** Stall in Auswahlen: Name, Standort, Höchstzahl */
+const stallLabel = (l: HerdLocation) => [l.name, l.site, l.capacity ? `bis ${l.capacity} Tiere` : null].filter(Boolean).join(' · ')
+
+/** Stall der Gruppe an einem Tag */
+const stallAt = (data: HerdData, groupId: string, date: string) => {
+  const st = data.stays.find((x) => x.group_id === groupId && x.slot === 'stall' && activeAt(x, date))
+  return st ? data.locations.find((l) => l.id === st.location_id) : undefined
+}
+
+const Warn = ({ text }: { text: string | null }) => (text ? <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">⚠ {text}</p> : null)
 
 /** Alter wird in Wochen erfasst, ausser bei Mastgeflügel (Tage). */
 const ageInDays = (cat: string) => cat === 'masthuehner' || cat === 'truten'
@@ -86,6 +98,7 @@ function NewFlockDialog({ data, onClose }: { data: HerdData; onClose: () => void
   const [busy, setBusy] = useState(false)
   const suggested = `${flockCategoryLabel(category)} ${date.slice(0, 4)}`
   const n = Number(count)
+  const full = capacityWarning(n, stalls.find((l) => l.id === stallId))
 
   async function save() {
     if (!(n > 0)) return notifyError('Anzahl eingestallte Tiere angeben.')
@@ -136,12 +149,13 @@ function NewFlockDialog({ data, onClose }: { data: HerdData; onClose: () => void
               <option value="">— kein Stall —</option>
               {stalls.map((l) => (
                 <option key={l.id} value={l.id}>
-                  {l.name}
+                  {stallLabel(l)}
                 </option>
               ))}
             </select>
           </Label>
         )}
+        <Warn text={full} />
         <Label text="Bemerkung (Herkunft, Lieferant …)">
           <input className={field} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Label>
@@ -181,6 +195,7 @@ function EventDialog({
   // Bestand an dem Tag ohne dieses Ereignis: höchstens so viele können gehen
   const available = stockAt(data.flockEvents.filter((e) => e.id !== ev.id), group.id, ev.event_date)
   const n = Number(count)
+  const full = ev.kind === 'einstallung' ? capacityWarning(available + n, stallAt(data, group.id, ev.event_date)) : null
   const destOptions = [...destinations.filter((d) => d.active)].sort((a, b) =>
     ev.reason === 'schlachtung' ? Number(b.kind === 'schlachtbetrieb') - Number(a.kind === 'schlachtbetrieb') : 0,
   )
@@ -248,6 +263,7 @@ function EventDialog({
             </Label>
           )}
         </div>
+        <Warn text={full} />
         {(ev.kind === 'ausstallung' || ev.kind === 'tod') && (
           <p className="text-xs text-gray-500">
             Bestand am {fmtDay(ev.event_date)}: {available} Tiere{n > 0 && n <= available ? ` · danach ${available - n}` : ''}
@@ -442,8 +458,8 @@ function FlockCard({
 }) {
   const s = flockSummary(data.flockEvents, group.id, today)
   const evs = groupEvents(data.flockEvents, group.id).reverse()
-  const stall = data.stays.find((x) => x.group_id === group.id && x.slot === 'stall' && activeAt(x, today))
-  const stallName = stall && data.locations.find((l) => l.id === stall.location_id)?.name
+  const stallLoc = stallAt(data, group.id, today)
+  const stallName = stallLoc && [stallLoc.name, stallLoc.site].filter(Boolean).join(', ')
   const [all, setAll] = useState(false)
   const shown = all ? evs : evs.slice(0, 6)
   const add = (kind: FlockEvent['kind']) => {
@@ -471,6 +487,7 @@ function FlockCard({
           Stall/Weide
         </Link>
       </div>
+      {group.active && <Warn text={capacityWarning(s.stock, stallLoc)} />}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm sm:grid-cols-4">
         <div>
           <dt className="text-xs text-gray-500">eingestallt</dt>

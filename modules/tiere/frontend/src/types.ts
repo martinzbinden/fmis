@@ -18,6 +18,8 @@ export interface HerdLocation {
   updated_at: string
   deleted_at: string | null
   laufhof: LaufhofMode
+  /** Höchstzahl Tiere (schema/0008), null = keine Grenze */
+  capacity?: number | null
 }
 
 /** Gruppe war an diesem Tag im Laufhof (schema/0018). */
