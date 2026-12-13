@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { keepLifeFieldsFromStock, parseAdisFiles } from './importAdis'
+import { keepLifeFieldsFromStock, laufNrBeimImport, parseAdisFiles } from './importAdis'
 
 /** Satz mit Feldern an den Spec-Positionen (1-basiert, inklusiv). */
 function record(type: string, fields: [number, string][]): string {
@@ -47,5 +47,18 @@ describe('keepLifeFieldsFromStock (Geburt und Tod folgen der TVD)', () => {
     expect(keepLifeFieldsFromStock(herdbook, undefined, true)).toEqual(herdbook)
     const prev = { birth_date: new Date('2024-03-04T00:00:00Z'), exit_date: null, status: 'aktiv' }
     expect(keepLifeFieldsFromStock(herdbook, prev, false)).toEqual(herdbook)
+  })
+})
+
+describe('laufNrBeimImport (massgebend ist die SMG-Tierliste)', () => {
+  it('behält die Laufnummer im FMIS und meldet eine abweichende im Export', () => {
+    expect(laufNrBeimImport('102', '2102')).toEqual({ lauf_nr: '102', abweichend: true })
+    expect(laufNrBeimImport('102', '102')).toEqual({ lauf_nr: '102', abweichend: false })
+  })
+  it('füllt nur eine fehlende Laufnummer', () => {
+    expect(laufNrBeimImport(null, '2102')).toEqual({ lauf_nr: '2102', abweichend: false })
+    expect(laufNrBeimImport('', ' 2102 ')).toEqual({ lauf_nr: '2102', abweichend: false })
+    expect(laufNrBeimImport('102', null)).toEqual({ lauf_nr: '102', abweichend: false })
+    expect(laufNrBeimImport(null, null)).toEqual({ lauf_nr: null, abweichend: false })
   })
 })

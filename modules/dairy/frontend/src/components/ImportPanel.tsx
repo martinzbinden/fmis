@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { shortEarTag } from '@fmis/core/earTag'
 import { decodeHerdbookFile, parseAdisFiles, importAdisData, type ImportSummary } from '../lib/importAdis'
 import type { ImportFile } from '../lib/importFiles'
 import { openDairyImport } from '../lib/importSession'
@@ -214,6 +215,13 @@ export default function ImportPanel({
             <p className="mt-1 text-amber-700">
               {summary.unmatchedEarTags.length} Muttertiere nicht (mehr) im Bestand — ihre Einträge wurden
               übersprungen: {summary.unmatchedEarTags.join(', ')}
+            </p>
+          )}
+          {summary.laufNrAbweichend.length > 0 && (
+            <p className="mt-1 text-amber-700">
+              {summary.laufNrAbweichend.length} Laufnummern im Herdebuch-Export weichen ab und wurden nicht übernommen
+              (massgebend ist die SMG-Tierliste):{' '}
+              {summary.laufNrAbweichend.map((d) => `${shortEarTag(d.ear_tag)} FMIS ${d.fmis}, Export ${d.export}`).join('; ')}
             </p>
           )}
         </div>

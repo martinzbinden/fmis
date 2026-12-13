@@ -304,6 +304,8 @@ export interface ImportSummary {
   offspringWritten: number
   breedingValuesWritten: number
   unmatchedEarTags: string[]
+  /** Laufnummer im Export weicht von der im FMIS ab (FMIS-Nummer bleibt, massgebend ist die SMG-Tierliste) */
+  laufNrAbweichend: { ear_tag: string; fmis: string; export: string }[]
 }
 
 
@@ -515,6 +517,13 @@ export async function importAdisData(
   return inTransaction(pg, (tx) => importAdisDataIn(tx, parsed, tick, options))
 }
 
+/** Laufnummer beim Herdebuch-Import: die im FMIS bleibt, der Export füllt nur eine fehlende; abweichend = beide da und verschieden. */
+export function laufNrBeimImport(fmis: string | null, exportNr: string | null): { lauf_nr: string | null; abweichend: boolean } {
+  const f = fmis?.trim() || null
+  const e = exportNr?.trim() || null
+  return { lauf_nr: f ?? e, abweichend: !!f && !!e && f !== e }
+}
+
 async function importAdisDataIn(pg: PGlite, parsed: ParseResult, tick: () => void, options: ImportOptions = {}): Promise<ImportSummary> {
   const { rows: existingAnimals } = await pg.query<Record<string, unknown> & { id: string; ear_tag: string }>(
     'select * from animals',
@@ -525,6 +534,7 @@ async function importAdisDataIn(pg: PGlite, parsed: ParseResult, tick: () => voi
   const existingByKey = new Map(existingAnimals.map((a) => [animalKey(a.ear_tag) ?? a.ear_tag, a]))
   const animalIdByKey = new Map(existingAnimals.map((a) => [animalKey(a.ear_tag) ?? a.ear_tag, a.id]))
   const earTagToId = new Map(existingAnimals.map((a) => [a.ear_tag, a.id]))
+  const laufNrAbweichend: ImportSummary['laufNrAbweichend'] = []
 
   for (const animal of parsed.animals) {
     tick()
@@ -534,11 +544,15 @@ async function importAdisDataIn(pg: PGlite, parsed: ParseResult, tick: () => voi
     animalIdByKey.set(key, id)
     earTagToId.set(animal.ear_tag, id)
     // In der App gepflegte Felder (Bemerkung, Laufnummer) beim Re-Import nicht
-    // überschreiben, wenn der Export nichts dazu liefert.
+    // überschreiben. Die Laufnummer füllt der Export nur, wo keine steht: massgebend ist die SMG-Tierliste
+    // (lib/importParentage.ts); ein älterer Herdebuch-Export mit den früheren vierstelligen Nummern hat am
+    // 3.11.2026 die neuen dreistelligen überschrieben. Abweichungen werden gemeldet, nicht übernommen.
+    const nr = laufNrBeimImport((prev?.lauf_nr as string | null | undefined) ?? null, animal.lauf_nr)
+    if (nr.abweichend) laufNrAbweichend.push({ ear_tag: animal.ear_tag, fmis: nr.lauf_nr!, export: animal.lauf_nr! })
     const row = {
       id,
       ...keepLifeFieldsFromStock(animal, prev, !!options.tvdAuthoritative),
-      lauf_nr: animal.lauf_nr ?? (prev?.lauf_nr as string | null) ?? null,
+      lauf_nr: nr.lauf_nr,
       notes: (prev?.notes as string | null) ?? null,
       // Zugang: die TVD (lib/importTvd.ts) ist massgebend, das Herdebuch
       // kennt bei Zukäufen ein anderes Datum — sonst schrieben sich beide
@@ -601,5 +615,6 @@ async function importAdisDataIn(pg: PGlite, parsed: ParseResult, tick: () => voi
     lactationsImported,
     ...breeding,
     unmatchedEarTags: [...unmatchedEarTags],
+    laufNrAbweichend,
   }
 }
