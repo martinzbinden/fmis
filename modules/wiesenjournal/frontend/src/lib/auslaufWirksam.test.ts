@@ -48,6 +48,14 @@ const tage = gruppenJeTag(herd, '2026-10-20', '2026-11-10', '2026-11-06')
 const kat = (d: string, k: 'kuehe' | 'rinder' | 'schafe' | 'kaelber') => tage.get(d)?.get(k)
 
 describe('gruppenAuslauf', () => {
+  it('Kurztext nennt nur die Gruppen, die den Wert tragen', () => {
+    // 3.11.: Weide-Mehrheit; 2.11.: Mehrheit ohne Auslauf – jeweils nicht alle Gruppen nennen
+    const x = gruppenAuslauf(kat('2026-11-03', 'kuehe'))!
+    const o = gruppenAuslauf(kat('2026-11-02', 'kuehe'))!
+    const erste = (t: string) => t.split('\n')[0]
+    const zeichen = (r: typeof x, name: string) => r.gruppen!.find((g) => g.name === name)!.wert
+    for (const r of [x, o]) for (const g of r.gruppen!) expect(erste(r.titel).includes(g.name)).toBe(r.wert === 'L' ? zeichen(r, g.name) !== '0' : zeichen(r, g.name) === r.wert)
+  })
   it('Mehrheit auf der Weide = X, Mehrheit mit Auslauf = L, sonst 0', () => {
     // 3.11.: 10 von 16 Kühen auf der Weide
     expect(gruppenAuslauf(kat('2026-11-03', 'kuehe'))).toMatchObject({ wert: 'X', teilmenge: true })

@@ -84,7 +84,9 @@ export function gruppenAuslauf(c: CategoryDay | undefined): GruppenAuslauf | nul
     ...ohne.map((g) => `${g.name} (${g.animals}): ohne Aufenthalt, nicht gezählt`),
   ]
   // erste Zeile = Kurztext (das AGFF-Journal zeigt sie neben dem Wert): ohne Zeichen, mit den Gruppennamen (höchstens zwei)
-  const namen = mit.map((g) => g.name)
+  // genannt werden die Gruppen, die den Wert tragen (L: Laufhof oder Weide, beides zählt als Auslauf)
+  const traegt = (z: AuslaufZeichen) => (wert === 'L' ? z !== '0' : z === wert)
+  const namen = mit.filter((g) => traegt(zeichenVon(g.kind))).map((g) => g.name)
   const wer = namen.length > 2 ? `${namen.slice(0, 2).join(', ')} …` : namen.join(', ')
   const gruppen = mit.map((g): GruppeWert => ({ id: g.id, name: g.name, farbe: g.color ?? null, wert: zeichenVon(g.kind), anzahl: g.animals }))
   return { wert, teilmenge, titel: `${AUSLAUF_TEXT[wert]} laut ${wer}${teilmenge ? ' (Mehrheit)' : ''}\n${zeilen.join('\n')}`, gruppen }
