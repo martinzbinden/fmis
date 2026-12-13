@@ -52,6 +52,16 @@ Tagen ohne Gruppen mit Aufenthalt liefert die Funktion nichts: dort gilt die Tag
 Tagesmeldungen bleiben unangetastet. (Bis 0.65 führte das FMIS dafür eigene Fassungen von JournalGrid, DailyLogEditor und
 LaufhofAuswahl und legte die Gruppenwerte beim Laden über die Tagesmeldungen; das ist weg.)
 
+### Herdenfarben (AGFF 0.66)
+
+Die Farbe einer Herde im Raster steht an der Tiergruppe (`tiere.herd_groups.color`, schema/0006; Schlüssel der Palette in
+`agff/lib/herdenFarben.ts`, null = automatisch). Gewählt wird sie im Modul Tiere (Seite Herden, Zeile «Farbe im Raster»,
+Stift ✎, «automatisch» oder eine der 8 Farben, ✕/✓); dort steht auch das Kürzel im Farbfeld vor dem Gruppennamen
+(`tiere/lib/groupColors.ts` rechnet mit derselben Zuteilung wie das Journal). `abbildung.ts` gibt die Farbe als
+`herden.farbe` ins Journal, `persist.ts` schreibt eine im Journal gewählte zurück. `auslaufAussen.ts` liefert seit 0.66
+zusätzlich `gruppen` (je massgebliche Gruppe id, Name, Farbe, eigener Wert X/L/0, Anzahl; aus `gruppenAuslauf`), damit
+das Raster unter dem Laufhof-Wert Punkte und Unterzeilen je Gruppe zeigt.
+
 ### Laufhof-Schema: nur das des Moduls Tiere
 
 AGFF 0.64 brachte ein Laufhof-Schema je Herde (`laufhof_tage`, `laufhof_extra`, `laufhof_erfasst_bis`), eine RAUS-Prüfung
@@ -72,6 +82,8 @@ tools/agff_journal.py pruefen    # Spiegel unverändert? (vor dem Commit)
 ```
 
 Das Werkzeug holt die AGFF-Quelle in einen eigenen Klon unter `~/.cache/fmis/agff-app-journal` (Netz zu GitHub nötig).
+Noch nicht gepushte AGFF-Commits: `AGFF_JOURNAL_LOKAL=~/git/agff-app-journal tools/agff_journal.py holen <commit>` holt
+die Zweige des eigenen Klons (nur lesend) zusätzlich in diesen Zwischenspeicher.
 Danach: `tsc -b`, Vitest (die AGFF-Tests laufen im FMIS mit), Seiten im Browser ansehen. Zeigt `holen` Änderungen an
 einer «lokal»-Datei, die AGFF-Änderung von Hand in die FMIS-Fassung übernehmen. Braucht eine neue AGFF-Seite eine
 ausgeschlossene Datei, bricht `holen` ab: dann die Seite als Einstieg weglassen oder eine FMIS-Fassung unter «lokal»

@@ -143,8 +143,9 @@ export interface CategoryDay {
   animals: number
   /** davon mit Auslauf */
   withAccess: number
-  /** located: Gruppe hat an diesem Tag einen Aufenthalt oder Laufhofgang (sonst ist «kein Auslauf» nur «nicht erfasst») */
-  groups: { id: string; name: string; animals: number; kind: AccessKind | null; located: boolean }[]
+  /** located: Gruppe hat an diesem Tag einen Aufenthalt oder Laufhofgang (sonst ist «kein Auslauf» nur «nicht erfasst»);
+   * color: Farbe der Gruppe im Journal-Raster (herd_groups.color, null = automatisch) */
+  groups: { id: string; name: string; animals: number; kind: AccessKind | null; located: boolean; color?: string | null }[]
 }
 
 /** Je Journal-Kategorie (kuehe, rinder, …): Tiere in Gruppen und wie viele
@@ -165,7 +166,7 @@ export function categoryDay(idx: AccessIndex, input: AccessInput, date: string):
       const e = out.get(cat) ?? { animals: 0, withAccess: 0, groups: [] }
       e.animals += n
       if (day.kind) e.withAccess += n
-      e.groups.push({ id: g.id, name: g.name, animals: n, kind: day.kind, located: day.located })
+      e.groups.push({ id: g.id, name: g.name, animals: n, kind: day.kind, located: day.located, color: g.color ?? null })
       out.set(cat, e)
     }
   }

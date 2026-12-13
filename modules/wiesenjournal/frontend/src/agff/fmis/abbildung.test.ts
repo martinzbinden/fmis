@@ -67,6 +67,15 @@ describe('Abbildung FMIS ↔ AGFF', () => {
     expect(herdenVonTiere(t)[0]).toMatchObject({ laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null })
   })
 
+  it('Herde: Farbe aus herd_groups.color, ohne Farbe automatisch (null)', () => {
+    const t: TiereDaten = { groups: [{ ...g('g1', 'rinder'), color: 'magenta' }, g('g2'), { ...g('g3'), color: null }], stays: [], locations: [], bestand: new Map() }
+    expect(herdenVonTiere(t).map((h) => [h.id, h.farbe])).toEqual([
+      ['g1', 'magenta'],
+      ['g2', null],
+      ['g3', null],
+    ])
+  })
+
   it('Stall füllt nur die Lücken zwischen den Weiden', () => {
     const t: TiereDaten = {
       groups: [g('g1')],

@@ -1646,6 +1646,7 @@ deleted_at = "behalten"
 laufhof_days = "behalten"
 laufhof_extra_days = "behalten"
 laufhof_checked_until = "behalten"
+color = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
 

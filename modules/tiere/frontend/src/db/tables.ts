@@ -4,7 +4,7 @@ export const SYNC_TABLES = {
   locations: ['id', 'name', 'site', 'kind', 'sort_order', 'active', 'notes', 'updated_at', 'deleted_at', 'laufhof'],
   herd_groups: [
     'id', 'name', 'species', 'milking', 'active', 'sort_order', 'notes', 'updated_at', 'deleted_at',
-    'laufhof_days', 'laufhof_extra_days', 'laufhof_checked_until',
+    'laufhof_days', 'laufhof_extra_days', 'laufhof_checked_until', 'color',
   ],
   herd_stays: [
     'id', 'group_id', 'slot', 'location_id', 'parcel_id', 'day_only', 'from_date', 'to_date',

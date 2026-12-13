@@ -48,6 +48,37 @@ describe('Laufhof aus den Tiergruppen (Erweiterungspunkt «Auslauf von aussen»)
     expect(gleicheGruppen(gruppen, kopie)).toBe(false)
   })
 
+  it('gibt die Aufschlüsselung je Gruppe mit Farbe weiter (AGFF 0.66 «gruppen»)', () => {
+    const mit: GruppenJeTag = new Map([
+      [
+        '2026-11-07',
+        new Map<AnimalCategory, GruppenAuslauf>([
+          [
+            'kuehe',
+            {
+              ...gw('X', true),
+              gruppen: [
+                { id: 'g-a', name: 'Testgruppe A', farbe: 'orange', wert: 'X', anzahl: 8 },
+                { id: 'g-b', name: 'Testgruppe B', farbe: null, wert: 'L', anzahl: 3 },
+              ],
+            },
+          ],
+        ]),
+      ],
+    ])
+    const f = auslaufAusGruppen(mit, () => undefined)
+    expect(f('2026-11-07', 'kuehe')?.gruppen).toEqual([
+      { id: 'g-a', name: 'Testgruppe A', farbe: 'orange', wert: 'X', anzahl: 8 },
+      { id: 'g-b', name: 'Testgruppe B', farbe: null, wert: 'L', anzahl: 3 },
+    ])
+    // ohne Aufschlüsselung kein Feld (wie AGFF 0.65)
+    expect(fn('2026-11-05', 'kuehe')).not.toHaveProperty('gruppen')
+    // andere Farbe einer Gruppe: neu setzen
+    const anders: GruppenJeTag = new Map([['2026-11-07', new Map([['kuehe', { ...mit.get('2026-11-07')!.get('kuehe')!, gruppen: [{ id: 'g-a', name: 'Testgruppe A', farbe: 'blau', wert: 'X', anzahl: 8 }, { id: 'g-b', name: 'Testgruppe B', farbe: null, wert: 'L', anzahl: 3 }] }]])]]) as GruppenJeTag
+    expect(gleicheGruppen(mit, anders)).toBe(false)
+    expect(gleicheGruppen(mit, new Map([...mit].map(([d, m]) => [d, new Map(m)])))).toBe(true)
+  })
+
   it('im Store: Wert von aussen gilt, Laufhof setzen ohne Wirkung', async () => {
     const s = await Store.open(speicher())
     setDb(s)

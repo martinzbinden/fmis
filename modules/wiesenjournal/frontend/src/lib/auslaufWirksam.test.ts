@@ -87,6 +87,35 @@ describe('gruppenAuslauf', () => {
     expect(titel?.titel).toContain('Ohne (5): ohne Aufenthalt, nicht gezählt')
     expect(titel?.titel).toContain('Stall (2): Laufhof (ständig)')
   })
+
+  it('schlüsselt je massgebliche Gruppe auf: Wert aus der Art des Auslaufs, Farbe, Anzahl', () => {
+    const c: CategoryDay = {
+      animals: 14,
+      withAccess: 8,
+      groups: [
+        { id: 'a', name: 'A', animals: 4, kind: 'weide', located: true, color: 'violett' },
+        { id: 'b', name: 'B', animals: 3, kind: 'laufhof', located: true, color: null },
+        { id: 'c', name: 'C', animals: 1, kind: 'laufhof_staendig', located: true },
+        { id: 'd', name: 'D', animals: 2, kind: null, located: true },
+        { id: 'e', name: 'E', animals: 4, kind: null, located: false, color: 'blau' },
+      ],
+    }
+    expect(gruppenAuslauf(c)?.gruppen).toEqual([
+      { id: 'a', name: 'A', farbe: 'violett', wert: 'X', anzahl: 4 },
+      { id: 'b', name: 'B', farbe: null, wert: 'L', anzahl: 3 },
+      { id: 'c', name: 'C', farbe: null, wert: 'L', anzahl: 1 },
+      { id: 'd', name: 'D', farbe: null, wert: '0', anzahl: 2 },
+    ])
+  })
+
+  it('Farbe der Gruppe kommt aus herd_groups.color', () => {
+    const farbig: AccessInput = { ...herd, groups: herd.groups.map((x) => (x.id === 'jung' ? { ...x, color: 'ocker' } : x)) }
+    const k = gruppenJeTag(farbig, '2026-11-03', '2026-11-03', '2026-11-06').get('2026-11-03')?.get('kuehe')
+    expect(gruppenAuslauf(k)?.gruppen).toEqual([
+      { id: 'kuehe', name: 'Milchkühe', farbe: null, wert: '0', anzahl: 6 },
+      { id: 'jung', name: 'Jungvieh', farbe: 'ocker', wert: 'X', anzahl: 10 },
+    ])
+  })
 })
 
 describe('wirksamerAuslauf', () => {

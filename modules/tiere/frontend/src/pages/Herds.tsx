@@ -11,7 +11,8 @@ import { useQuery } from '../hooks/useQuery'
 import Modal from '../components/Modal'
 import { addDaysIso, fmtDate, todayIso } from '../lib/format'
 import { activeAt, categoryLabel, compositionAt, compositionText, defaultCategory, doubleMemberships, groupsAt, HERD_CATEGORIES, matchNumber, numberTokens, searchMoveSources, stayProblem } from '../lib/herdModel'
-import { changeStay, countAt, deleteStay, dissolveGroup, type HerdData, identifyAnimals, loadHerdData, memberAt, moveAnimals, removeMembers, resolveDoubleMemberships, saveGroup, saveLaufhofSchedule, saveLocation, setCount, setLaufhof, updateStay } from '../lib/herds'
+import { changeStay, countAt, deleteStay, dissolveGroup, type HerdData, identifyAnimals, loadHerdData, memberAt, moveAnimals, removeMembers, resolveDoubleMemberships, saveGroup, saveGroupColor, saveLaufhofSchedule, saveLocation, setCount, setLaufhof, updateStay } from '../lib/herds'
+import { FARB_SCHLUESSEL, groupMarks, HERDEN_FARBEN, istFarbe, type HerdeMarke, type HerdenFarbe } from '../lib/groupColors'
 import { accessIndex, ACCESS_LABEL, monthCounter, type AccessIndex } from '../lib/outdoorAccess'
 import { checkedUntil, daysText, formatDays, hasSchedule, parseDays, WEEKDAY_LABEL, WEEKDAY_NUMBERS } from '../lib/laufhofPlan'
 import { andYoung, planCompanions, youngText } from '../lib/companions'
@@ -23,7 +24,7 @@ import ReaderListsDialog from '../components/ReaderListsDialog'
 import ReaderProposals from '../components/ReaderProposals'
 import ReaderGroupImport from '../components/ReaderGroupImport'
 import type { HerdGroup, HerdLocation, HerdSpecies, HerdStay, LaufhofMode, LocationKind, StaySlot } from '../types'
-import { errorText, notifySuccess } from '@fmis/core/toast'
+import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
 import SelectAllBox from '@fmis/core/SelectAllBox'
 import { filterFocus } from '@fmis/core/searchFocus'
 import PageTitle from '@fmis/core/PageTitle'
@@ -1194,6 +1195,108 @@ function LaufhofScheduleLine({ data, group, canWrite }: { data: HerdData; group:
   )
 }
 
+/** Kürzel im Feld der Gruppenfarbe, wie im Raster des Wiesenjournals. */
+function GroupMark({ mark }: { mark: HerdeMarke }) {
+  return (
+    <span
+      className="inline-block shrink-0 rounded px-1 align-middle text-xs font-bold leading-snug text-white"
+      style={{ background: mark.farbe }}
+      title={`${mark.kuerzel} im Raster des Wiesenjournals${mark.farbKey ? ` · ${HERDEN_FARBEN[mark.farbKey].name}` : ''}${mark.gewaehlt ? '' : ' (automatisch)'}`}
+    >
+      {mark.kuerzel}
+    </span>
+  )
+}
+
+/** Farbe der Gruppe im Raster des Wiesenjournals: erst nach dem Stift wählbar («automatisch» oder eine der 8 Farben), mit ✕/✓. */
+function GroupColorLine({ group, mark, others, canWrite }: { group: HerdGroup; mark: HerdeMarke; others: HerdeMarke[]; canWrite: boolean }) {
+  const [choice, setChoice] = useState<HerdenFarbe | null | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  if (choice === undefined) {
+    return (
+      <div className="flex items-center justify-between gap-2 text-xs text-gray-600">
+        <span className="flex items-center gap-1.5">
+          Farbe im Raster: <GroupMark mark={mark} />
+          <span>
+            {mark.farbKey ? HERDEN_FARBEN[mark.farbKey].name : ''}
+            {!mark.gewaehlt && <span className="text-gray-500"> (automatisch)</span>}
+          </span>
+        </span>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => setChoice(istFarbe(group.color) ? group.color : null)}
+            aria-label={`Farbe «${group.name}» bearbeiten`}
+            className="-m-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-base text-gray-600 active:bg-gray-100"
+          >
+            ✎
+          </button>
+        )}
+      </div>
+    )
+  }
+  async function save() {
+    setBusy(true)
+    try {
+      await saveGroupColor(group, choice ?? null)
+      setChoice(undefined)
+    } catch (e) {
+      notifyError(`Farbe nicht gespeichert: ${errorText(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+  // welche Farbe andere aktive Gruppen schon tragen (nur ein Hinweis, gleiche Farben sind erlaubt)
+  const usedBy = (f: HerdenFarbe) => others.filter((m) => m.farbKey === f).map((m) => m.name)
+  return (
+    <div className="space-y-2 rounded border border-sky-200 bg-sky-50/50 p-2 text-sm">
+      <span className="block text-xs font-medium text-gray-700">Farbe im Raster des Wiesenjournals</span>
+      <div role="radiogroup" aria-label={`Farbe «${group.name}»`} className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={choice === null}
+          onClick={() => setChoice(null)}
+          className={`min-h-11 rounded-lg border-2 bg-white px-2 text-sm ${choice === null ? 'border-gray-800 font-semibold' : 'border-gray-300 text-gray-700'}`}
+        >
+          automatisch
+        </button>
+        {FARB_SCHLUESSEL.map((f) => {
+          const by = usedBy(f)
+          const label = `${HERDEN_FARBEN[f].name}${by.length ? `, auch bei ${by.join(', ')}` : ''}`
+          return (
+            <button
+              key={f}
+              type="button"
+              role="radio"
+              aria-checked={choice === f}
+              aria-label={label}
+              title={label}
+              onClick={() => setChoice(f)}
+              className={`relative grid h-11 w-11 place-items-center rounded-lg border-2 ${choice === f ? 'border-gray-900 ring-2 ring-gray-900 ring-offset-1' : 'border-transparent'}`}
+              style={{ background: HERDEN_FARBEN[f].hex }}
+            >
+              <span aria-hidden className="text-sm font-bold text-white">
+                {choice === f ? '✓' : mark.kuerzel}
+              </span>
+              {by.length > 0 && <span aria-hidden className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-white" />}
+            </button>
+          )
+        })}
+      </div>
+      <p className="text-xs text-gray-500">Weisser Punkt: Farbe trägt schon eine andere aktive Gruppe. Das Kürzel kommt aus dem Namen.</p>
+      <div className="flex justify-end gap-2">
+        <button type="button" disabled={busy} onClick={() => setChoice(undefined)} aria-label="Abbrechen" className="grid h-11 w-11 place-items-center rounded-lg border border-gray-300 bg-white text-gray-700">
+          ✕
+        </button>
+        <button type="button" disabled={busy} onClick={() => void save()} aria-label="Speichern" className="grid h-11 w-11 place-items-center rounded-lg bg-brand-600 font-semibold text-white disabled:opacity-50">
+          ✓
+        </button>
+      </div>
+    </div>
+  )
+}
+
 // seq: jeder geöffnete Dialog startet frisch (eigener React-Schlüssel) —
 // sonst übernähme ein neuer Dialog gleichen Typs den Zustand des vorherigen.
 type DialogState = { seq: number } & (
@@ -1255,6 +1358,8 @@ export default function Herds() {
   const doubles = useMemo(() => (data ? doubleMemberships(data.members, date) : []), [data, date])
   // aktive Gruppen und solche, die am «Stand am» noch Tiere oder Stall/Weide hatten; die übrigen aufgelösten unten eingeklappt
   const { shown: groups, dissolved } = useMemo(() => (data ? groupsAt(data, date) : { shown: [], dissolved: [] }), [data, date])
+  // Farbe und Kürzel wie im Raster des Wiesenjournals
+  const marks = useMemo(() => (data ? groupMarks(data.groups) : new Map<string, HerdeMarke>()), [data])
   const [dissolvedOpen, setDissolvedOpen] = useState(false)
   const [openDissolved, setOpenDissolved] = useState<Set<string>>(new Set())
   // aus der Suche: «/tiere?gruppe=<id>» klappt die Gruppe auf und scrollt hin (auch aufgelöste)
@@ -1434,7 +1539,7 @@ export default function Herds() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="font-semibold text-gray-800">
-                    {SPECIES_ICON[g.species]} {g.name}
+                    {SPECIES_ICON[g.species]} {marks.get(g.id) && <GroupMark mark={marks.get(g.id)!} />} {g.name}
                     {g.milking && <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-800">gemolken</span>}
                     {!g.active && <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-medium text-gray-700">inzwischen aufgelöst</span>}
                   </div>
@@ -1490,6 +1595,9 @@ export default function Herds() {
               )}
               {idx && g.active && (hasSchedule(g) || (comp.total > 0 && idx.groupDay(g.id, date).stallLaufhof === 'zeitweise')) && (
                 <LaufhofScheduleLine data={data} group={g} canWrite={canWrite} />
+              )}
+              {g.active && marks.get(g.id) && (
+                <GroupColorLine group={g} mark={marks.get(g.id)!} others={data.groups.filter((x) => x.id !== g.id && x.active && !x.deleted_at).map((x) => marks.get(x.id)!).filter(Boolean)} canWrite={canWrite} />
               )}
               <div className="flex flex-wrap gap-2">
                 {canWrite && (

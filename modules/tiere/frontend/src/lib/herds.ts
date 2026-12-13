@@ -361,6 +361,12 @@ export async function saveLaufhofSchedule(groupId: string, days: string | null, 
   await writeBatch((w) => w.upsert('herd_groups', { id: groupId, laufhof_days: days, laufhof_extra_days: extraDays } as never))
 }
 
+/** Farbe der Gruppe im Journal-Raster setzen (Schlüssel der Palette, null = automatisch); nur diese Spalte, mit «Rückgängig». */
+export async function saveGroupColor(group: HerdGroup, color: string | null): Promise<void> {
+  if ((group.color ?? null) === color) return
+  await undoAction(`Farbe «${group.name}»`, () => writeBatch((w) => w.upsert('herd_groups', { id: group.id, color } as never)))
+}
+
 /** Laufhofgänge an den Tagen `dates` nachtragen — nur wo noch keiner steht, bestehende bleiben
  * unberührt — und mit `checkedUntil` festhalten, bis wann die Gruppe erfasst ist (nie zurück).
  * Ein Schritt, ein «Rückgängig». Gibt die Zahl neuer Laufhofgänge zurück. */

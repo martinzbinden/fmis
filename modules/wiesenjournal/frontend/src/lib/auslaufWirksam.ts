@@ -40,10 +40,25 @@ export interface WirksamerAuslauf {
   journal: AuslaufZeichen | null
 }
 
+/** Eine massgebliche Gruppe (mit Aufenthalt und Tieren der Kategorie) und ihr eigener Wert an dem Tag. */
+export interface GruppeWert {
+  /** herd_groups.id */
+  id: string
+  name: string
+  /** herd_groups.color (Schlüssel der Palette des AGFF-Journals), null = automatisch */
+  farbe: string | null
+  /** Weide → X, Laufhof (Gang oder ständig) → L, sonst 0 */
+  wert: AuslaufZeichen
+  /** Tiere dieser Kategorie in der Gruppe */
+  anzahl: number
+}
+
 export interface GruppenAuslauf {
   wert: AuslaufZeichen
   teilmenge: boolean
   titel: string
+  /** Aufschlüsselung je massgebliche Gruppe (Reihenfolge wie die Gruppen); Gruppen ohne Aufenthalt fehlen */
+  gruppen?: GruppeWert[]
 }
 
 const zeichenVon = (kind: CategoryDay['groups'][number]['kind']): AuslaufZeichen => (kind === 'weide' ? 'X' : kind ? 'L' : '0')
@@ -71,7 +86,8 @@ export function gruppenAuslauf(c: CategoryDay | undefined): GruppenAuslauf | nul
   // erste Zeile = Kurztext (das AGFF-Journal zeigt sie neben dem Wert): ohne Zeichen, mit den Gruppennamen (höchstens zwei)
   const namen = mit.map((g) => g.name)
   const wer = namen.length > 2 ? `${namen.slice(0, 2).join(', ')} …` : namen.join(', ')
-  return { wert, teilmenge, titel: `${AUSLAUF_TEXT[wert]} laut ${wer}${teilmenge ? ' (Mehrheit)' : ''}\n${zeilen.join('\n')}` }
+  const gruppen = mit.map((g): GruppeWert => ({ id: g.id, name: g.name, farbe: g.color ?? null, wert: zeichenVon(g.kind), anzahl: g.animals }))
+  return { wert, teilmenge, titel: `${AUSLAUF_TEXT[wert]} laut ${wer}${teilmenge ? ' (Mehrheit)' : ''}\n${zeilen.join('\n')}`, gruppen }
 }
 
 /** Wirksamer Wert eines Tages: Gruppen (ab Stichtag allein massgeblich) oder Tagesjournal. */

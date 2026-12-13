@@ -9,7 +9,8 @@
 // - JSON-Felder (usage_entries.ernte, daily_farm_log.brix, lagerorte.plan, stock_entnahmen.chargen/ballen): im Store
 //   Objekte, im FMIS JSON-Text (schema/0030, 0031)
 // - einstellungen: im FMIS «journal_einstellungen» mit uuid aus dem Schlüssel und Wert als JSON-Text
-// - herden / herden_aufenthalte: abgeleitet aus den Herdengruppen des Moduls Tiere (herd_groups, herd_stays). Dort
+// - herden / herden_aufenthalte: abgeleitet aus den Herdengruppen des Moduls Tiere (herd_groups, herd_stays; Farbe
+//   herd_groups.color ↔ herden.farbe). Dort
 //   laufen Stall und Weide nebeneinander; das AGFF-Journal kennt je Tag nur einen Ort. Darum gilt die Weide, der
 //   Stall füllt nur die Lücken dazwischen.
 
@@ -126,7 +127,7 @@ export function einstellungVonFmis(r: Zeile): Zeile {
 // ---------- Herden aus dem Modul Tiere ----------
 
 export interface TiereDaten {
-  groups: { id: string; name: string; species: string; active: boolean; sort_order: number; notes: string | null; updated_at: string; deleted_at: string | null }[]
+  groups: { id: string; name: string; species: string; active: boolean; sort_order: number; notes: string | null; color?: string | null; updated_at: string; deleted_at: string | null }[]
   stays: { id: string; group_id: string; slot: 'stall' | 'weide'; location_id: string | null; parcel_id: string | null; day_only: boolean; from_date: string; to_date: string | null; updated_at: string; deleted_at: string | null }[]
   locations: { id: string; laufhof: string | null }[]
   /** je Gruppe: Tiere je Journal-Kategorie heute (aus Mitgliedern und Beständen) */
@@ -155,7 +156,8 @@ export function herdenVonTiere(t: TiereDaten): Herde[] {
       const anzahl = [...b.values()].reduce((s, n) => s + n, 0)
       // Laufhof-Schema der AGFF-Herden (0.64) bewusst leer: im FMIS steht es an der Tiergruppe (herd_groups.laufhof_days …)
       // und wirkt über das Auslaufjournal; leer rechnet das AGFF-Journal wie ohne Schema (docs/wiesenjournal-agff.md).
-      return { id: g.id, name: g.name, kategorie, anzahl: anzahl || null, sort_order: g.sort_order, aktiv: g.active, notes: g.notes, laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null, updated_at: g.updated_at, deleted_at: null }
+      // Farbe (AGFF 0.66): herd_groups.color, Schlüssel derselben Palette; null = automatisch.
+      return { id: g.id, name: g.name, kategorie, anzahl: anzahl || null, sort_order: g.sort_order, aktiv: g.active, notes: g.notes, laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null, farbe: g.color ?? null, updated_at: g.updated_at, deleted_at: null }
     })
 }
 

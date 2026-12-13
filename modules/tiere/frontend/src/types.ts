@@ -45,6 +45,8 @@ export interface HerdGroup {
   laufhof_extra_days?: string | null
   /** Laufhofgänge bis zu diesem Tag erfasst bzw. bestätigt (YYYY-MM-DD) */
   laufhof_checked_until?: string | null
+  /** Farbe im Journal-Raster (schema/0006): Schlüssel der Palette des AGFF-Journals (z.B. 'blau'); null = automatisch */
+  color?: string | null
 }
 
 export type StaySlot = 'stall' | 'weide'

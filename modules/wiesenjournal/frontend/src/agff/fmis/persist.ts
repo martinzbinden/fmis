@@ -182,7 +182,17 @@ async function schreiben(changes: Change[], store: () => Store | null): Promise<
       if (neu) geladeneHerden.add(r.id)
       tiere.push({
         table: 'herd_groups',
-        row: { id: r.id, name: r.name, active: r.aktiv !== false, sort_order: r.sort_order ?? 0, notes: r.notes ?? null, deleted_at: r.deleted_at ?? null, ...(neu ? { species: k.species, milking: false } : {}) },
+        row: {
+          id: r.id,
+          name: r.name,
+          active: r.aktiv !== false,
+          sort_order: r.sort_order ?? 0,
+          notes: r.notes ?? null,
+          deleted_at: r.deleted_at ?? null,
+          // Farbe im Raster (AGFF 0.66): nur wenn die Zeile das Feld trägt, sonst bleibt herd_groups.color
+          ...('farbe' in r ? { color: typeof r.farbe === 'string' && r.farbe ? r.farbe : null } : {}),
+          ...(neu ? { species: k.species, milking: false } : {}),
+        },
         loeschen,
       })
       // neue Herde mit Anzahl: Bestand ohne Nummern ab heute
