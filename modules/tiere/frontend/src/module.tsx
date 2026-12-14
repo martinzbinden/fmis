@@ -16,6 +16,7 @@ import LaufhofReminder from './components/LaufhofReminder'
 import { tiereYearSummary } from './lib/yearSummary'
 import './theme.css'
 import { searchHerds } from './lib/search'
+import { flockPasteImporter } from './lib/pasteFlocks'
 
 function TiereDbProvider({ children }: { children: ReactNode }) {
   return <DbProvider getDb={getDb}>{children}</DbProvider>
@@ -44,6 +45,7 @@ const tiereModule: ModuleDescriptor = {
     { to: 'auslauf', label: 'Auslaufjournal', icon: 'auslauf', kind: 'erfassen', keywords: 'auslauf laufhof raus' },
     { to: 'gefluegel', label: 'Geflügel ein-/ausstallen', icon: 'huhn', kind: 'erfassen', keywords: 'geflügel hühner legehennen masthühner truten einstallen ausstallen schlachtung gesundheitsmeldung' },
   ],
+  pasteImporters: [flockPasteImporter],
   importActions: [{ to: '/tiere?lesegeraet=gruppen', label: '📡 Gruppen vom Lesegerät', hint: 'Gruppen im APR600 ansehen, wählen und als Tiergruppen anlegen', permission: 'tiere:herden:write' }],
   routes: [
     { path: '', element: <Herds /> },

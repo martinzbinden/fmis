@@ -47,7 +47,7 @@ export const newEvent = (groupId: string, kind: FlockEvent['kind'], date: string
 })
 
 /** Gruppe aktiv halten bzw. auflösen, je nach Bestand nach dem letzten Ereignis (events = Stand nach der Änderung). */
-async function followStock(w: W, data: HerdData, group: HerdGroup, events: FlockEvent[]): Promise<void> {
+export async function followStock(w: W, data: Pick<HerdData, 'stays'>, group: HerdGroup, events: FlockEvent[]): Promise<void> {
   const evs = groupEvents(events, group.id).filter((e) => delta(e) !== 0)
   if (!evs.length) return
   const last = evs[evs.length - 1].event_date
@@ -87,24 +87,27 @@ export async function deleteEvent(data: HerdData, id: string): Promise<void> {
   })
 }
 
+/** Zeile einer neuen Geflügelgruppe (ohne Zeitstempel). */
+export const newFlockGroup = (name: string, sortOrder: number, id: string = crypto.randomUUID()) => ({
+  id,
+  name: name.trim(),
+  species: 'gefluegel' as const,
+  milking: false,
+  active: true,
+  sort_order: sortOrder,
+  notes: null,
+  laufhof_days: null,
+  laufhof_extra_days: null,
+  laufhof_checked_until: null,
+  color: null,
+})
+
 /** Neue Herde: Gruppe (Tierart Geflügel), erste Einstallung und auf Wunsch der Stall — ein Schritt. */
 export async function createFlock(
   data: HerdData,
   input: { name: string; category: string; date: string; count: number; ageDays: number | null; stallId: string | null; notes: string | null },
 ): Promise<HerdGroup> {
-  const group = {
-    id: crypto.randomUUID(),
-    name: input.name.trim(),
-    species: 'gefluegel' as const,
-    milking: false,
-    active: true,
-    sort_order: Math.max(0, ...data.groups.map((g) => g.sort_order)) + 1,
-    notes: null,
-    laufhof_days: null,
-    laufhof_extra_days: null,
-    laufhof_checked_until: null,
-    color: null,
-  }
+  const group = newFlockGroup(input.name, Math.max(0, ...data.groups.map((g) => g.sort_order)) + 1)
   await writeBatch(async (w) => {
     await w.upsert('herd_groups', group)
     await w.upsert('flock_events', {
