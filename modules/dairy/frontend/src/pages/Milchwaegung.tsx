@@ -592,7 +592,11 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       })
       setManualInput('')
       setManualPlace('')
-      requestAnimationFrame(() => manualRef.current?.focus())
+      // mit dem letzten freien Platz rückt das Feld nach unten: Tastatur weg und die volle Bank zeigen
+      if (count + 1 === (bank?.capacity ?? capacity)) {
+        manualRef.current?.blur()
+        setTimeout(() => bankRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 300)
+      } else requestAnimationFrame(() => manualRef.current?.focus())
       setSuggestOpen(false)
       setSuggestIdx(0)
       refresh()
@@ -610,7 +614,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   }, [])
   // Sanftes Einrasten: nur wenn das Scrollen nahe am Block «12 Plätze + Bänke» endet, rückt er an den oberen Rand.
   // Wer weiter hinunter (Statistik, Abschluss) oder hinauf (Leser, Meldungen) scrollt, bleibt dort.
-  useSoftSnap(bankRef)
+  useSoftSnap(bankRef, { hideHeader: true, enabled: readerEnabled !== null })
   // Beim Öffnen gleich zur Bank: Datum, Leser und Anleitung stehen darüber (hinaufscrollen)
   useEffect(() => {
     if (scrolledToBank.current || !data || readerEnabled === null) return
@@ -620,6 +624,115 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
 
   const rs = readerStatus(session, now, fetchError)
   const detailError = rs.error ?? session?.last_error ?? fetchError
+
+  // Volle Bank: die manuelle Aufnahme braucht es nur noch bei Überbelegung, sie steht dann weiter unten (hinunterscrollen)
+  const bankFull = !!shownBank && shownBank.slots.length >= shownBank.bank.capacity
+  const manualForm = canWrite && !dayClosed && (
+      <form
+        className="relative"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const pick = suggestOpen ? suggestions[suggestIdx]?.a : undefined
+          void addManual(pick)
+        }}
+      >
+        {bankFull && (
+          <p className="mb-1 text-sm text-gray-700">
+            {openBank && openBank.bank.id !== shownBank?.bank.id ? `Aufnahme in die offene Bank ${openBank.bank.bank_number}` : 'Überbelegung: Tier von Hand zusätzlich aufnehmen'}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <input
+            ref={manualRef}
+            type="text"
+            placeholder="Manuell: Laufnummer, Ohrmarke oder Name"
+            aria-label="Tier von Hand aufnehmen: Laufnummer, Ohrmarke oder Name"
+            value={manualInput}
+            inputMode={abc ? 'text' : 'numeric'}
+            autoComplete="off"
+            onChange={(e) => {
+              setManualInput(e.target.value)
+              setError(null)
+              setSuggestOpen(true)
+              setSuggestIdx(0)
+            }}
+            onFocus={() => setSuggestOpen(true)}
+            onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
+            onKeyDown={(e) => {
+              if (!suggestOpen || suggestions.length === 0) return
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                setSuggestIdx((i) => Math.min(i + 1, suggestions.length - 1))
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                setSuggestIdx((i) => Math.max(i - 1, 0))
+              } else if (e.key === 'Escape') {
+                setSuggestOpen(false)
+              }
+            }}
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base"
+          />
+          <input
+            type="text"
+            inputMode="numeric"
+            placeholder="Platz"
+            value={manualPlace}
+            onChange={(e) => setManualPlace(e.target.value.replace(/\D/g, '').slice(0, 2))}
+            aria-label="Platz in der Bank (1 bis 12, leer = nächster freier)"
+            title="Platz in der Bank, z.B. für ein Tier, dessen Ohrmarke nicht gelesen wurde. Leer = nächster freier Platz."
+            className="min-h-11 w-16 shrink-0 rounded-lg border border-gray-300 px-2 text-center text-base"
+          />
+          <button
+            type="button"
+            onClick={() => setAbc((v) => !v)}
+            aria-pressed={abc}
+            aria-label={abc ? 'Zahlentastatur' : 'Buchstaben-Tastatur (Name)'}
+            className="min-h-11 shrink-0 rounded-lg border border-gray-300 bg-white px-2.5 text-sm font-medium text-gray-800"
+          >
+            {abc ? '123' : 'ABC'}
+          </button>
+          <button
+            type="submit"
+            // Fokus bleibt im Feld (auch wenn die Aufnahme scheitert)
+            onMouseDown={(e) => e.preventDefault()}
+            disabled={busy || !manualInput.trim()}
+            className="link-btn rounded-lg border border-brand-600 px-3 py-1.5 text-sm font-medium text-brand-700 disabled:opacity-50"
+          >
+            Aufnehmen
+          </button>
+        </div>
+        {suggestOpen && suggestions.length > 0 && (
+          <ul className="absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
+            {suggestions.map(({ a, inBank }, i) => (
+              <li
+                key={a.id}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  void addManual(a)
+                }}
+                onMouseEnter={() => setSuggestIdx(i)}
+                className={`flex cursor-pointer items-center gap-3 px-3 py-2 ${i === suggestIdx ? 'bg-brand-50' : ''}`}
+              >
+                <AnimalOption animal={a} extra={inBank && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">schon in Bank</span>} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {manualInput.trim() && suggestions.length === 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-700">
+            <span>Kein Tier gefunden.</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void addManual(undefined, true)}
+              className="min-h-11 rounded-lg border border-gray-400 px-3 font-medium text-gray-800 disabled:opacity-50"
+            >
+              Als unbekannte Ohrmarke aufnehmen
+            </button>
+          </div>
+        )}
+      </form>
+    )
 
   if (readerEnabled === null) return <div className="p-4 text-center text-gray-500">Lädt…</div>
 
@@ -861,7 +974,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         {shownBank?.bank.closed_at && (locked ? <span className="rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-700">🔒 abgeschlossen</span> : <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">✏️ Korrektur</span>)}
         {shownBank && (
           <span className="text-sm text-gray-600">
-            {shownBank.slots.filter((s) => s.milk_kg != null && Number(s.milk_kg) > 0).length}/{shownBank.slots.length} gewogen · {shownBank.bank.capacity} Plätze
+            {shownBank.slots.filter((s) => s.milk_kg != null && Number(s.milk_kg) > 0).length}/{shownBank.slots.length} gewogen{shownBank.slots.length !== shownBank.bank.capacity && ` · ${shownBank.bank.capacity} Plätze`}
           </span>
         )}
         {shownBank?.bank.closed_at && canWrite && (
@@ -900,110 +1013,12 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       )}
       </section>
 
-      {canWrite && !dayClosed && (
-        <form
-          className="relative"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const pick = suggestOpen ? suggestions[suggestIdx]?.a : undefined
-            void addManual(pick)
-          }}
-        >
-          <div className="flex gap-2">
-            <input
-              ref={manualRef}
-              type="text"
-              placeholder="Manuell: Laufnummer, Ohrmarke oder Name"
-              aria-label="Tier von Hand aufnehmen: Laufnummer, Ohrmarke oder Name"
-              value={manualInput}
-              inputMode={abc ? 'text' : 'numeric'}
-              autoComplete="off"
-              onChange={(e) => {
-                setManualInput(e.target.value)
-                setError(null)
-                setSuggestOpen(true)
-                setSuggestIdx(0)
-              }}
-              onFocus={() => setSuggestOpen(true)}
-              onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
-              onKeyDown={(e) => {
-                if (!suggestOpen || suggestions.length === 0) return
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault()
-                  setSuggestIdx((i) => Math.min(i + 1, suggestions.length - 1))
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault()
-                  setSuggestIdx((i) => Math.max(i - 1, 0))
-                } else if (e.key === 'Escape') {
-                  setSuggestOpen(false)
-                }
-              }}
-              className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base"
-            />
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="Platz"
-              value={manualPlace}
-              onChange={(e) => setManualPlace(e.target.value.replace(/\D/g, '').slice(0, 2))}
-              aria-label="Platz in der Bank (1 bis 12, leer = nächster freier)"
-              title="Platz in der Bank, z.B. für ein Tier, dessen Ohrmarke nicht gelesen wurde. Leer = nächster freier Platz."
-              className="min-h-11 w-16 shrink-0 rounded-lg border border-gray-300 px-2 text-center text-base"
-            />
-            <button
-              type="button"
-              onClick={() => setAbc((v) => !v)}
-              aria-pressed={abc}
-              aria-label={abc ? 'Zahlentastatur' : 'Buchstaben-Tastatur (Name)'}
-              className="min-h-11 shrink-0 rounded-lg border border-gray-300 bg-white px-2.5 text-sm font-medium text-gray-800"
-            >
-              {abc ? '123' : 'ABC'}
-            </button>
-            <button
-              type="submit"
-              // Fokus bleibt im Feld (auch wenn die Aufnahme scheitert)
-              onMouseDown={(e) => e.preventDefault()}
-              disabled={busy || !manualInput.trim()}
-              className="link-btn rounded-lg border border-brand-600 px-3 py-1.5 text-sm font-medium text-brand-700 disabled:opacity-50"
-            >
-              Aufnehmen
-            </button>
-          </div>
-          {suggestOpen && suggestions.length > 0 && (
-            <ul className="absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
-              {suggestions.map(({ a, inBank }, i) => (
-                <li
-                  key={a.id}
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    void addManual(a)
-                  }}
-                  onMouseEnter={() => setSuggestIdx(i)}
-                  className={`flex cursor-pointer items-center gap-3 px-3 py-2 ${i === suggestIdx ? 'bg-brand-50' : ''}`}
-                >
-                  <AnimalOption animal={a} extra={inBank && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">schon in Bank</span>} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {manualInput.trim() && suggestions.length === 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-700">
-              <span>Kein Tier gefunden.</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void addManual(undefined, true)}
-                className="min-h-11 rounded-lg border border-gray-400 px-3 font-medium text-gray-800 disabled:opacity-50"
-              >
-                Als unbekannte Ohrmarke aufnehmen
-              </button>
-            </div>
-          )}
-        </form>
-      )}
+      {!bankFull && manualForm}
 
       {/* Laufender Stand des Tages (alle Bänke): gewogen, Schnitt, Verteilung der Milchmengen */}
       {daySlots.length > 0 && <MilkDayStats kgs={daySlots.map((x) => x.slot.milk_kg)} singular={terms.singular} plural={terms.plural} />}
+
+      {bankFull && manualForm}
 
       {/* Abschluss der Wägung: Übersicht, fehlende kg, danach alles gesperrt */}
       {dayClosed ? (
@@ -1199,7 +1214,7 @@ function MilkingGuide({ plural, onClose }: { plural: string; onClose: () => void
     ['⬇', 'Oder: Ohrmarken holen', `Wurde ohne Verbindung gelesen, holt «Neu gelesene Ohrmarken holen» die letzten (höchstens 12) ${plural} aus dem Gerät.`],
     ['⚖️', 'Milch eintragen', 'Zeile antippen. Darunter erscheinen grosse Knöpfe. Mit + und − die Milch einstellen (antippen: kleiner Schritt, gedrückt halten: grosser Sprung) oder die Zahl antippen und tippen. Mit ✓ speichern, mit ✕ abbrechen. Hat die Zeile schon Milch, fragt sie zuerst «ändern?». Grün = gewogen.'],
     ['📊', 'Laktationen und Wurf', `Säulen: Milch je Laktation gegen die Herde, rote Linie: Zellzahl (wie auf den Karten). Darunter die Jungen des letzten Wurfs: kräftig = saugt noch, blass = abgesetzt, rot durchgestrichen = tot. Antippen zeigt die Zahlen.`],
-    ['✍️', 'Fehlt ein Tier?', 'Unter dem Seitenwähler Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach.'],
+    ['✍️', 'Fehlt ein Tier?', 'Unter dem Seitenwähler Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach. Ist die Bank voll, steht das Feld weiter unten, nach «Stand der Wägung» (Überbelegung).'],
     ['➕', 'Nächste Bank', 'Im Seitenwähler unter der Tabelle «+»: schliesst die Bank und öffnet eine neue, leere. Mit den Zahlen davor springst du zu früheren Bänken des Tages.'],
     ['✎', 'Korrigieren', 'Stift «Bearbeiten» über der Bank: Reihenfolge ändern, Notiz, Zeile löschen.'],
     ['⚙️', 'Einstellungen', 'Profil-Menü (👤) → «Einstellungen Milchwägung»: Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank.'],

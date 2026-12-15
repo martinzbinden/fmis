@@ -19,6 +19,7 @@ import { LockButton } from './StallLock'
 import { useStallMode } from './stallMode'
 import { recordRecent, type FunctionEntry } from './search'
 import AppIcon from './AppIcon'
+import { HIDE_HEADER_EVENT } from './useSoftSnap'
 import SessionRenewalBar from './SessionRenewalBar'
 import ModuleTabs, { useModuleTabTracking } from './ModuleTabs'
 
@@ -86,8 +87,17 @@ export default function Layout({
       else if (y < last - 4) setHeaderHidden(false)
       last = y
     }
+    // eingerasteter Block (useSoftSnap, hideHeader): Kopfzeile weg, auch wenn zuletzt nach oben gerückt wurde
+    const onHide = () => {
+      last = window.scrollY
+      if (document.body.dataset.autohideHeader === 'on' && last >= 40) setHeaderHidden(true)
+    }
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    window.addEventListener(HIDE_HEADER_EVENT, onHide)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener(HIDE_HEADER_EVENT, onHide)
+    }
   }, [])
   useEffect(() => setHeaderHidden(false), [pathname])
   // Leisten, die unter der Kopfzeile kleben (Klasse follow-header, index.css), gleiten mit ihr

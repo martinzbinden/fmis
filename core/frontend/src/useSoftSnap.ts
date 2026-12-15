@@ -19,14 +19,18 @@ function typingFocused(): boolean {
   return el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
 }
 
+/** Ereignis an core/Layout.tsx: Kopfzeile ausblenden, sie würde den eingerasteten Block verdecken (Einrasten nach oben
+ * oder ein Nachrücken des Inhalts sieht sonst wie Hinaufscrollen aus und blendet sie ein). */
+export const HIDE_HEADER_EVENT = 'fmis:hide-header'
+
 /** Rastet einen Block sanft am oberen Rand ein, wenn ein Scrollvorgang knapp
  * daneben endet. Ersatz für CSS scroll-snap, das die Seite von weit her
  * zurückzieht: hier nur innerhalb von `threshold` px. */
 export function useSoftSnap(
   ref: RefObject<HTMLElement | null>,
-  opts: { offset?: number; threshold?: number; enabled?: boolean } = {},
+  opts: { offset?: number; threshold?: number; enabled?: boolean; hideHeader?: boolean } = {},
 ): void {
-  const { offset = 4, threshold = 64, enabled = true } = opts
+  const { offset = 4, threshold = 64, enabled = true, hideHeader = false } = opts
 
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return
@@ -38,6 +42,10 @@ export function useSoftSnap(
     let quiet: ReturnType<typeof setTimeout> | undefined
     let ownTimer: ReturnType<typeof setTimeout> | undefined
 
+    const aligned = () => {
+      const el = ref.current
+      if (hideHeader && el && Math.abs(el.getBoundingClientRect().top - offset) <= 2) window.dispatchEvent(new Event(HIDE_HEADER_EVENT))
+    }
     const check = () => {
       clearTimeout(quiet)
       quiet = undefined
@@ -49,8 +57,10 @@ export function useSoftSnap(
       if (own) {
         own = false
         clearTimeout(ownTimer)
+        aligned()
         return
       }
+      aligned()
       if (typingFocused()) return
       const el = ref.current
       if (!el) return
@@ -90,6 +100,10 @@ export function useSoftSnap(
       if (pending) scheduleCheck()
     }
 
+    // Inhalt darüber wächst oder schrumpft (z.B. Meldungen): der Block verschiebt sich ohne Scrollen, also nachprüfen
+    const resize = typeof ResizeObserver === 'undefined' || !ref.current?.parentElement ? null : new ResizeObserver(scheduleCheck)
+    if (resize) resize.observe(ref.current!.parentElement!)
+
     const passive: AddEventListenerOptions = { passive: true }
     window.addEventListener('scroll', onScroll, passive)
     if (hasScrollEnd) window.addEventListener('scrollend', check, passive)
@@ -102,6 +116,7 @@ export function useSoftSnap(
     return () => {
       clearTimeout(quiet)
       clearTimeout(ownTimer)
+      resize?.disconnect()
       window.removeEventListener('scroll', onScroll)
       if (hasScrollEnd) window.removeEventListener('scrollend', check)
       window.removeEventListener('touchstart', onTouchStart)
@@ -111,5 +126,5 @@ export function useSoftSnap(
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('pointercancel', onPointerUp)
     }
-  }, [ref, offset, threshold, enabled])
+  }, [ref, offset, threshold, enabled, hideHeader])
 }
