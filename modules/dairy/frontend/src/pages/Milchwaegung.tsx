@@ -30,6 +30,9 @@ import { isBusy, isUnreachable, quality, readerStatus, type SessionState } from 
 import DeviceGroupsDialog, { ListDownIcon } from '../components/DeviceGroupsDialog'
 import { daySummary, daySummaryText, deleteMilkDay } from '../lib/milkDayDelete'
 import MilkTip from '../components/MilkTip'
+import LactationSpark from '../components/LactationSpark'
+import { LitterLambs } from '../components/NursingLambs'
+import { lactationDataStamp, lactationText, litterText, loadLactationBars, loadLitters, type LactationBars, type LitterInfo } from '../lib/milkRowInfo'
 import HoldButton from '../components/HoldButton'
 import { openPanel } from '@fmis/core/headerPanel'
 import { errorText, notify, notifyError, notifySuccess } from '@fmis/core/toast'
@@ -235,6 +238,21 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   // letzte Wägung je Tier (Spalte «Letzte»): für alle Tiere der gezeigten Bank
   const bankAnimalIds = useMemo(() => [...new Set((shownBank?.slots ?? []).filter((x) => x.animal_id).map((x) => x.animal_id!))].sort(), [shownBank])
   const { data: milkHistory } = useQuery((db) => loadMilkHistory(db, bankAnimalIds, shownBank ? (isoDate(shownBank.bank.session_date) ?? date) : date), [bankAnimalIds.join(','), date, shownBank?.bank.session_date])
+  // Spalte «Laktationen / Wurf»: Säulen nur bei neuen Milchprüfungen neu rechnen (Herdenvergleich), der Wurf folgt jeder Änderung
+  const { data: lactStamp } = useQuery((db) => lactationDataStamp(db), [])
+  const barsDb = useDb()
+  const [bars, setBars] = useState<Map<string, LactationBars>>()
+  useEffect(() => {
+    if (!lactStamp) return
+    let current = true
+    loadLactationBars(barsDb)
+      .then((b) => current && setBars(b))
+      .catch((e) => console.error('Laktationen', e))
+    return () => {
+      current = false
+    }
+  }, [barsDb, lactStamp])
+  const { data: litters } = useQuery((db) => loadLitters(db, bankAnimalIds, shownBank ? (isoDate(shownBank.bank.session_date) ?? date) : date), [bankAnimalIds.join(','), date, shownBank?.bank.session_date])
   // Sofortiger Hinweis: nur für Tiere, die in der offenen Bank neu dazukommen (einmal je Tier und Bank). Bänke, die beim
   // Öffnen der Seite schon gefüllt sind, gelten still als bekannt (die Tabelle zeigt sie ohnehin).
   const alertSeen = useRef<Set<string>>(new Set())
@@ -864,7 +882,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         </button>
       )}
             {shownBank ? (
-        <BankTable key={shownBank.bank.id} moduleKey={moduleKey} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} history={milkHistory ?? undefined} />
+        <BankTable key={shownBank.bank.id} moduleKey={moduleKey} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} history={milkHistory ?? undefined} bars={bars} litters={litters ?? undefined} />
       ) : (
         <p className="text-center text-sm text-gray-500">
           {session?.active ? 'Warte auf die erste Lesung…' : 'Leser verbinden, Ohrmarken holen oder unten manuell aufnehmen.'}
@@ -1180,9 +1198,10 @@ function MilkingGuide({ plural, onClose }: { plural: string; onClose: () => void
     ['📡', 'Leser verbinden', 'In der schmalen Zeile oben «Verbinden» (der Pfeil nach unten holt die letzten Lesungen, der Knopf mit der Liste daneben lässt Lesungen auf dem Gerät auswählen; die ms-Angabe klappt die Verbindungsdetails auf). Jede gelesene Ohrmarke kommt der Reihe nach in die offene Bank.'],
     ['⬇', 'Oder: Ohrmarken holen', `Wurde ohne Verbindung gelesen, holt «Neu gelesene Ohrmarken holen» die letzten (höchstens 12) ${plural} aus dem Gerät.`],
     ['⚖️', 'Milch eintragen', 'Zeile antippen. Darunter erscheinen grosse Knöpfe. Mit + und − die Milch einstellen (antippen: kleiner Schritt, gedrückt halten: grosser Sprung) oder die Zahl antippen und tippen. Mit ✓ speichern, mit ✕ abbrechen. Hat die Zeile schon Milch, fragt sie zuerst «ändern?». Grün = gewogen.'],
+    ['📊', 'Laktationen und Wurf', `Säulen: Milch je Laktation gegen die Herde, rote Linie: Zellzahl (wie auf den Karten). Darunter die Jungen des letzten Wurfs: kräftig = saugt noch, blass = abgesetzt, rot durchgestrichen = tot. Antippen zeigt die Zahlen.`],
     ['✍️', 'Fehlt ein Tier?', 'Unter dem Seitenwähler Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach.'],
     ['➕', 'Nächste Bank', 'Im Seitenwähler unter der Tabelle «+»: schliesst die Bank und öffnet eine neue, leere. Mit den Zahlen davor springst du zu früheren Bänken des Tages.'],
-    ['✎', 'Korrigieren', '«Bearbeiten» über der Bank: Reihenfolge ändern, Notiz, Zeile löschen.'],
+    ['✎', 'Korrigieren', 'Stift «Bearbeiten» über der Bank: Reihenfolge ändern, Notiz, Zeile löschen.'],
     ['⚙️', 'Einstellungen', 'Profil-Menü (👤) → «Einstellungen Milchwägung»: Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank.'],
     ['📅', 'Datum', 'Gilt für alle Bänke dieser Wägung. Ändern nur mit dem Stift (z.B. Nachtrag).'],
   ]
@@ -1239,11 +1258,15 @@ function BankTable({
   highlight,
   colors,
   history,
+  bars,
+  litters,
 }: {
   moduleKey: string
   highlight: Map<string, string[]>
   colors: Map<string, HighlightColor>
   history?: Map<string, MilkDay[]>
+  bars?: Map<string, LactationBars>
+  litters?: Map<string, LitterInfo>
   bank: BankWithSlots
   terms: ReturnType<typeof speciesTerms>
   canWrite: boolean
@@ -1257,6 +1280,7 @@ function BankTable({
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([])
   const [noteFor, setNoteFor] = useState<string | null>(null)
   const [noteText, setNoteText] = useState('')
+  const sheep = speciesOf(moduleKey) === 'sheep'
 
   const slots = bank.slots
   const byOriginal = useMemo(() => [...slots].sort((a, b) => a.original_position - b.original_position), [slots])
@@ -1506,16 +1530,25 @@ function BankTable({
                   Tage
                 </th>
               )}
+              {!editing && (
+                <th className="px-1 py-1 text-center leading-tight">
+                  Lakt.
+                  <br />
+                  Wurf
+                </th>
+              )}
               {!editing && <th className="w-6 px-0 py-1" aria-label="Merkliste" />}
               {!editing && (
                 <th className="px-1 py-0.5 text-right">
                   <span className="flex items-center justify-end gap-1">
                     {canWrite && slots.length > 0 && (
-                      <button type="button" onClick={startEdit} disabled={!!entry} title="Reihenfolge ändern, Notiz, Zeile löschen" className="min-h-11 rounded px-0.5 text-sm font-medium text-brand-700 disabled:opacity-40">
-                        ✎ Bearbeiten
+                      <button type="button" onClick={startEdit} disabled={!!entry} title="Reihenfolge ändern, Notiz, Zeile löschen" aria-label="Bearbeiten: Reihenfolge, Notiz, Zeile löschen" className="min-h-11 min-w-11 rounded px-0.5 text-sm font-medium text-brand-700 disabled:opacity-40">
+                        ✎<span className="hidden sm:inline"> Bearbeiten</span>
                       </button>
                     )}
-                    Milch kg
+                    <span>
+                      <span className="hidden sm:inline">Milch </span>kg
+                    </span>
                   </span>
                 </th>
               )}
@@ -1532,6 +1565,9 @@ function BankTable({
                 const done = s.milk_kg != null && Number(s.milk_kg) > 0
                 const hl = highlight.get(s.id)
                 const last = s.animal_id ? lastMilk(history?.get(s.animal_id) ?? [], sessionDate) : null
+                const b = s.animal_id ? bars?.get(s.animal_id) : undefined
+                const barsOf = b && (b.levels.length > 0 || b.scc.length > 0) ? b : undefined
+                const litter = s.animal_id ? litters?.get(s.animal_id) : undefined
                 const selected = entry?.slotId === s.id
                 // offene Zeile verändert: andere Zeilen abgeblendet und taub, ein Fehltipp tut nichts
                 const muted = !!entry?.dirty && !selected
@@ -1580,6 +1616,14 @@ function BankTable({
                           <span className="block text-xs leading-tight text-gray-500">{dim != null && dim >= 0 ? dim : '–'}</span>
                         </MilkTip>
                       </td>
+                      <td className="px-0.5 py-0.5 align-middle">
+                        {(barsOf || litter) && (
+                          <MilkTip text={[barsOf ? lactationText(barsOf) : null, litter ? litterText(litter, sheep) : null].filter(Boolean).join('. ')} className="mx-auto flex flex-col items-center">
+                            {barsOf && <LactationSpark levels={barsOf.levels} scc={barsOf.scc} small />}
+                            {litter && <LitterLambs litter={litter} sheep={sheep} />}
+                          </MilkTip>
+                        )}
+                      </td>
                       <td className="px-0 py-0.5 text-center align-middle">
                         {hl && (
                           <MilkTip text={`Merkliste: ${hl.join(' / ')}`} className="flex w-6 flex-col items-center text-xl leading-none">
@@ -1597,7 +1641,7 @@ function BankTable({
                     </tr>
                     {selected && entry && (
                       <tr ref={entryBarRef} className="border-b-2 border-brand-600 bg-brand-50">
-                        <td colSpan={5} className="px-1 pb-2 pt-1 shadow-[inset_4px_0_0_var(--brand-600)]">
+                        <td colSpan={6} className="px-1 pb-2 pt-1 shadow-[inset_4px_0_0_var(--brand-600)]">
                           <MilkEntryBar
                             entry={entry}
                             label={milkLabel}
@@ -1614,7 +1658,7 @@ function BankTable({
                     )}
                     {noteFor === s.id && (
                       <tr className="border-b bg-gray-50">
-                        <td colSpan={5} className="px-2 py-2">
+                        <td colSpan={6} className="px-2 py-2">
                           <form
                             className="flex gap-2"
                             onSubmit={(e) => {
@@ -1762,7 +1806,7 @@ function BankTable({
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-4 text-center text-gray-500">
+                <td colSpan={6} className="px-3 py-4 text-center text-gray-500">
                   Noch keine Lesung.
                 </td>
               </tr>

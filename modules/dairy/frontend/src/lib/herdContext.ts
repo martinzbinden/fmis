@@ -115,6 +115,33 @@ function cardLactation(tests: Record<string, unknown>[], lastBirth: string | nul
   }
 }
 
+/** Tendenz über die Laktationen je Tier: Testtag-Vergleich wie in der Laktationsauswertung (F+E, erste Wägung
+ * weggelassen — Säugezeit). Auch für die Säulen in der Milchwägung (lib/milkRowInfo.ts). */
+export function lactationTrends(tests: (Record<string, unknown> & { animal_id: string })[], lactations: Record<string, unknown>[]): Map<string, LactationTrend> {
+  const curveTests: TestPoint[] = tests
+    .filter((t) => t.calving_date != null && t.lactation_number != null)
+    .map((t) => ({
+      animal_id: t.animal_id,
+      lactation_number: num(t.lactation_number)!,
+      calving_date: isoDate(t.calving_date)!,
+      test_date: isoDate(t.test_date)!,
+      milk_kg: num(t.milk_kg) ?? 0,
+      fat_pct: num(t.fat_pct),
+      protein_pct: num(t.protein_pct),
+    }))
+  const curves = analyzeLactations(curveTests, buildTestDayModel(curveTests, 'fe'), 1)
+  // läuft = alle Abschlussarten dieser Laktation sind "laufend/Prognose" (≥ 7)
+  const closures = new Map<string, number[]>()
+  for (const l of lactations) {
+    const key = `${l.animal_id}|${num(l.lactation_number)}`
+    closures.set(key, [...(closures.get(key) ?? []), num(l.closure_type) ?? 0])
+  }
+  return trendsByAnimal(curves.values(), (id, nr) => {
+    const c = closures.get(`${id}|${nr}`)
+    return c == null || c.every((x) => x >= 7)
+  })
+}
+
 export async function loadHerdContext(pg: PGlite, species: Species, today: string): Promise<Map<string, AnimalContext>> {
   const yearAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 365 * 86_400_000).toISOString().slice(0, 10)
   const [animals, lactations, tests, births, offspring, matings, bvs, health, pregnancy] = await Promise.all([
@@ -220,30 +247,7 @@ export async function loadHerdContext(pg: PGlite, species: Species, today: strin
     today,
   )
 
-  // Tendenz über die Laktationen: Testtag-Vergleich wie in der
-  // Laktationsauswertung (F+E, erste Wägung weggelassen — Säugezeit).
-  const curveTests: TestPoint[] = tests.rows
-    .filter((t) => t.calving_date != null && t.lactation_number != null)
-    .map((t) => ({
-      animal_id: t.animal_id,
-      lactation_number: num(t.lactation_number)!,
-      calving_date: isoDate(t.calving_date)!,
-      test_date: isoDate(t.test_date)!,
-      milk_kg: num(t.milk_kg) ?? 0,
-      fat_pct: num(t.fat_pct),
-      protein_pct: num(t.protein_pct),
-    }))
-  const curves = analyzeLactations(curveTests, buildTestDayModel(curveTests, 'fe'), 1)
-  // läuft = alle Abschlussarten dieser Laktation sind "laufend/Prognose" (≥ 7)
-  const closures = new Map<string, number[]>()
-  for (const l of lactations.rows) {
-    const key = `${l.animal_id}|${num(l.lactation_number)}`
-    closures.set(key, [...(closures.get(key) ?? []), num(l.closure_type) ?? 0])
-  }
-  const trends = trendsByAnimal(curves.values(), (id, nr) => {
-    const c = closures.get(`${id}|${nr}`)
-    return c == null || c.every((x) => x >= 7)
-  })
+  const trends = lactationTrends(tests.rows, lactations.rows)
 
   const checksByAnimal = byAnimal(
     pregnancy.rows.map((c) => ({

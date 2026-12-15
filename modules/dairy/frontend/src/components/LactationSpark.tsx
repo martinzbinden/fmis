@@ -9,16 +9,18 @@ const SCC_MAX = 2000
 
 /** Mini-Diagramm: Leistungsniveau je Laktation gegen die Herde (Säulen, gestrichelte Linie = Herdenmittel 100 %)
  * und, falls bekannt, die mittlere Zellzahl je Laktation als rote Linie (eigene, logarithmische Skala: höher =
- * mehr Zellen). Die laufende Laktation ist heller mit Rand, Niveaus unter 80 % sind orange. */
-export default function LactationSpark({ levels, scc = [] }: { levels: LactationLevel[]; scc?: SccLevel[] }) {
+ * mehr Zellen). Die laufende Laktation ist heller mit Rand, Niveaus unter 80 % sind orange.
+ * `small`: schmal und niedrig für Tabellenzeilen (Milchwägung), ohne eigenen Tooltip. */
+export default function LactationSpark({ levels, scc = [], small = false }: { levels: LactationLevel[]; scc?: SccLevel[]; small?: boolean }) {
   const numbers = [...new Set([...levels.map((l) => l.lactation_number), ...scc.map((s) => s.lactation_number)])].sort((a, b) => a - b).slice(-6)
   if (numbers.length === 0) return null
   const levelOf = new Map(levels.map((l) => [l.lactation_number, l]))
   const sccOf = new Map(scc.map((s) => [s.lactation_number, s]))
   const MAX = 1.5
-  const W = 14
-  const GAP = 4
-  const H = 36
+  const W = small ? 9 : 14
+  const GAP = small ? 2 : 4
+  const H = small ? 20 : 36
+  const LABEL = small ? 8 : 12
   const width = numbers.length * (W + GAP) - GAP
   const y = (v: number) => H - Math.max(2, (Math.min(v, MAX) / MAX) * H)
   const ySccRaw = (t: number) => {
@@ -38,8 +40,8 @@ export default function LactationSpark({ levels, scc = [] }: { levels: Lactation
     })
     .join('\n')
   return (
-    <svg role="img" aria-label={`Leistung und Zellzahl je Laktation. ${title.replace(/\n/g, '; ')}`} width={width} height={H + 12} viewBox={`0 0 ${width} ${H + 12}`} className="shrink-0 overflow-visible">
-      <title>{title}</title>
+    <svg role="img" aria-label={`Leistung und Zellzahl je Laktation. ${title.replace(/\n/g, '; ')}`} width={width} height={H + LABEL} viewBox={`0 0 ${width} ${H + LABEL}`} className="shrink-0 overflow-visible">
+      {!small && <title>{title}</title>}
       <line x1={0} x2={width} y1={y(1)} y2={y(1)} stroke="currentColor" strokeDasharray="2 2" className="text-gray-400" />
       {numbers.map((nr, i) => {
         const x = i * (W + GAP)
@@ -59,17 +61,17 @@ export default function LactationSpark({ levels, scc = [] }: { levels: Lactation
                 strokeDasharray={l.running ? '3 2' : undefined}
               />
             )}
-            <text x={x + W / 2} y={H + 10} textAnchor="middle" fontSize={9} className="fill-gray-600">
+            <text x={x + W / 2} y={H + (small ? 7.5 : 10)} textAnchor="middle" fontSize={small ? 8 : 9} className="fill-gray-600">
               {nr}
             </text>
           </g>
         )
       })}
       {sccPoints.length > 1 && (
-        <polyline points={sccPoints.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#dc2626" strokeWidth={1.5} strokeLinejoin="round" />
+        <polyline points={sccPoints.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#dc2626" strokeWidth={small ? 1.2 : 1.5} strokeLinejoin="round" />
       )}
       {sccPoints.map((p) => (
-        <circle key={p.s.lactation_number} cx={p.x} cy={p.y} r={2.2} fill="#dc2626" stroke="white" strokeWidth={0.8} />
+        <circle key={p.s.lactation_number} cx={p.x} cy={p.y} r={small ? 1.6 : 2.2} fill="#dc2626" stroke="white" strokeWidth={0.8} />
       ))}
     </svg>
   )

@@ -1,7 +1,9 @@
+import { litterText, type LitterInfo, type YoungState } from '../lib/milkRowInfo'
+
 /** Ein kleines Lamm (Wolle, dunkles Gesicht, vier Beine) für die Anzahl saugender Lämmer/Kälber auf der Karte. */
-function LambIcon({ className = '', weaned = false }: { className?: string; weaned?: boolean }) {
+function LambIcon({ className = '', weaned = false, width = 30 }: { className?: string; weaned?: boolean; width?: number }) {
   return (
-    <svg viewBox="0 0 26 20" width="30" height="23" aria-hidden className={className}>
+    <svg viewBox="0 0 26 20" width={width} height={Math.round((width * 23) / 30)} aria-hidden className={className}>
       <g className={weaned ? 'fill-none stroke-sky-700' : 'fill-white stroke-gray-500'} strokeWidth="1.2">
         <circle cx="8" cy="8" r="4.4" />
         <circle cx="12.5" cy="6.6" r="4.4" />
@@ -55,6 +57,31 @@ export function WeanedLambs({ count, alive, dead, young = 'Lämmer' }: { count: 
       </span>
       {count > 4 && <span className="text-[11px] font-bold">+{count - 4}</span>}
       <span className="ml-0.5 text-[11px] font-bold">{count}/{alive}</span>
+    </span>
+  )
+}
+
+const YOUNG_LOOK: Record<YoungState, string> = { saugt: '', eimer: 'opacity-30', weg: 'opacity-30', tot: 'opacity-30' }
+
+/** Der letzte Wurf in einer Tabellenzeile (Milchwägung): je Junges ein Lamm, kräftig = saugt noch, blass = abgesetzt
+ * (oder am Eimer), blass und rot durchgestrichen = tot. */
+export function LitterLambs({ litter, sheep }: { litter: LitterInfo; sheep: boolean }) {
+  const W = 17
+  const n = litter.young.length
+  // höchstens so breit wie sechs Säulen darüber: grosse Würfe rücken zusammen
+  const shift = n > 1 ? Math.min(0, (66 - W * n) / (n - 1)) : 0
+  return (
+    <span role="img" aria-label={litterText(litter, sheep)} className="flex items-center">
+      {litter.young.map((y, i) => (
+        <span key={i} className="relative inline-block" style={i > 0 ? { marginLeft: shift } : undefined}>
+          <LambIcon width={W} className={YOUNG_LOOK[y]} />
+          {y === 'tot' && (
+            <svg viewBox="0 0 26 20" width={W} height="13" aria-hidden className="absolute inset-0">
+              <path d="M4 18 22 2" className="stroke-red-600" strokeWidth="2.4" strokeLinecap="round" />
+            </svg>
+          )}
+        </span>
+      ))}
     </span>
   )
 }
