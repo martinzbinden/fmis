@@ -1679,6 +1679,7 @@ laufhof_days = "behalten"
 laufhof_extra_days = "behalten"
 laufhof_checked_until = "behalten"
 color = "behalten"
+wean_on_entry = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
 

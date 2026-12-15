@@ -50,6 +50,8 @@ export interface HerdGroup {
   laufhof_checked_until?: string | null
   /** Farbe im Journal-Raster (schema/0006): Schlüssel der Palette des AGFF-Journals (z.B. 'blau'); null = automatisch */
   color?: string | null
+  /** Absetzgruppe (schema/0009): beim Zügeln saugender Jungtiere hierher das Absetzen vorschlagen */
+  wean_on_entry?: boolean | null
 }
 
 export type StaySlot = 'stall' | 'weide'

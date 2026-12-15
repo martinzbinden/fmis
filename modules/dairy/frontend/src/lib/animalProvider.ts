@@ -4,6 +4,7 @@
 
 import { AUTO_LIST_ID, autoListName, loadAutoList } from './breedingChoice'
 import type { AnimalProvider, AnimalRef, ReaderFacts } from '@fmis/core/animals'
+import { getCurrentUserEmail } from '@fmis/core/auth'
 import { shortEarTag } from '@fmis/core/earTag'
 import { getDb } from '../db/pglite'
 import { getDairySyncClient } from '../db/sync'
@@ -68,6 +69,33 @@ export function createDairyAnimalProvider(moduleKey: string, title: string): Ani
       const pg = await getDb(moduleKey)
       const [lambs, refs] = await Promise.all([loadLambs(pg, date), provider.listAnimals()])
       return companionsByDam(animalIds, sucklingLambsByDam(lambs), refs)
+    },
+    // Absetzen beim Zügeln vorschlagen (Modul Tiere, lib/weaning.ts); Eimer-Lämmer zählen mit, sie sind nicht abgesetzt
+    async nursingOf(animalIds, date) {
+      const ids = new Set(animalIds)
+      const out = new Map<string, string>()
+      for (const l of await loadLambs(await getDb(moduleKey), date)) if (l.nursing && l.animalId && l.damId && ids.has(l.animalId)) out.set(l.animalId, l.damId)
+      return out
+    },
+    async wean(animalIds, date, group) {
+      const pg = await getDb(moduleKey)
+      const ids = new Set(animalIds)
+      const list = (await loadLambs(pg, date)).filter((l) => l.nursing && l.animalId && ids.has(l.animalId))
+      await inTransaction(pg, async (tx) => {
+        for (const l of list) {
+          await upsertRow(tx, 'weanings', {
+            id: crypto.randomUUID(),
+            offspring_id: l.offspringId,
+            animal_id: l.animalId,
+            wean_date: date,
+            herd_group: group,
+            notes: null,
+            reason: 'abgesetzt',
+            created_by: getCurrentUserEmail(),
+          })
+        }
+      })
+      void getDairySyncClient(moduleKey).syncNow()
     },
     searchLinks: (a) => animalSearchLinks(moduleKey, a.id),
     captureLinks: async (a) => captureActions(moduleKey, a, species === 'schafe', await lambs()),

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import WeanOffer, { useWeanOffer } from '@fmis/tiere/components/WeanOffer'
 import { animalProvider, type AnimalRef } from '@fmis/core/animals'
 import { notifyError, notifySuccess, errorText } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
@@ -13,6 +14,8 @@ import { speciesOf } from '../lib/species'
 /** Merkliste → Tiergruppe (Modul Tiere): die Tiere der Liste kommen ab einem Datum
  * in eine bestehende oder neue Gruppe und verlassen dabei ihre bisherige. «Neu
  * zusammenstellen» nimmt alle anderen aus der Gruppe — sie stehen danach «ohne Gruppe». */
+const NO_MEMBERS: HerdData['members'] = []
+
 export default function ToHerdGroup({ moduleKey, listName, animalIds, onDone }: { moduleKey: string; listName: string; animalIds: string[]; onDone: () => void }) {
   const species = speciesOf(moduleKey) === 'sheep' ? 'schafe' : 'rinder'
   const [data, setData] = useState<HerdData | null>(null)
@@ -38,6 +41,9 @@ export default function ToHerdGroup({ moduleKey, listName, animalIds, onDone }: 
 
   // saugende Lämmer/Kälber der Tiere ziehen mit bzw. bleiben (lib/herds constituteGroup, gleiche Planung)
   const companions = useCompanions(animals, date)
+
+  const weanMoves = useMemo(() => (group ? animals.map((animal) => ({ animal, toGroup: group })) : []), [group, animals])
+  const wean = useWeanOffer(data?.members ?? NO_MEMBERS, weanMoves, date)
 
   // Woher kommen die Tiere, wer verlässt die Gruppe?
   const preview = useMemo(() => {
@@ -74,7 +80,11 @@ export default function ToHerdGroup({ moduleKey, listName, animalIds, onDone }: 
           }
       const { added, left, companions: young } = await undoAction(
         (r: { companions: AnimalRef[] }) => `Merkliste → Gruppe «${g.name}»${withYoung(r.companions)}`,
-        () => constituteGroup(data, { group: g, animals, date, replace: !!group && replace }),
+        async () => {
+          const r = await constituteGroup(data, { group: g, animals, date, replace: !!group && replace })
+          await wean.save()
+          return r
+        },
       )
       notifySuccess(`«${g.name}»: ${added} Tiere${andYoung(young)} dazu${left ? `, ${left} jetzt ohne Gruppe` : ''}`)
       onDone()
@@ -137,6 +147,7 @@ export default function ToHerdGroup({ moduleKey, listName, animalIds, onDone }: 
           {missing > 0 && <li className="text-gray-600">{missing} nicht mehr im Bestand – bleiben weg</li>}
         </ul>
       )}
+      <WeanOffer offer={wean} />
       <div className="flex gap-2">
         <button
           type="button"

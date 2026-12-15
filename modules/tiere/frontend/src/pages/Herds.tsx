@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import WeanOffer, { useWeanOffer } from '../components/WeanOffer'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useHasPermission } from '@fmis/core/AuthContext'
 import AnimalOption from '@fmis/core/AnimalOption'
@@ -11,7 +12,7 @@ import { useQuery } from '../hooks/useQuery'
 import Modal from '../components/Modal'
 import { addDaysIso, fmtDate, todayIso } from '../lib/format'
 import { activeAt, categoryLabel, compositionAt, compositionText, defaultCategory, doubleMemberships, groupsAt, HERD_CATEGORIES, matchNumber, numberTokens, searchMoveSources, stayProblem } from '../lib/herdModel'
-import { changeStay, countAt, deleteStay, dissolveGroup, type HerdData, identifyAnimals, loadHerdData, memberAt, moveAnimals, removeMembers, resolveDoubleMemberships, saveGroup, saveGroupColor, saveLaufhofSchedule, saveLocation, setCount, setLaufhof, updateStay } from '../lib/herds'
+import { changeStay, countAt, deleteStay, dissolveGroup, type HerdData, identifyAnimals, loadHerdData, memberAt, moveAnimals, removeMembers, resolveDoubleMemberships, saveGroup, saveGroupColor, saveGroupWean, saveLaufhofSchedule, saveLocation, setCount, setLaufhof, updateStay } from '../lib/herds'
 import { FARB_SCHLUESSEL, groupMarks, HERDEN_FARBEN, istFarbe, type HerdeMarke, type HerdenFarbe } from '../lib/groupColors'
 import { accessIndex, ACCESS_LABEL, monthCounter, type AccessIndex } from '../lib/outdoorAccess'
 import { checkedUntil, daysText, formatDays, hasSchedule, parseDays, WEEKDAY_LABEL, WEEKDAY_NUMBERS } from '../lib/laufhofPlan'
@@ -616,6 +617,9 @@ function MoveDialog({
   const unchecked = blocks.flatMap((b) => b.animalIds.filter((id) => !b.checked.has(id)))
   const along = to ? planCompanions({ members: data.members, moves: chosen.map((a) => ({ animalId: a.id, toGroupId: to.id })), companions, date, exclude: unchecked }).move.map((c) => c.animal) : []
 
+  const weanMoves = useMemo(() => (to ? chosen.map((animal) => ({ animal, toGroup: to })) : []), [to, blocks, animals]) // eslint-disable-line react-hooks/exhaustive-deps
+  const wean = useWeanOffer(data.members, weanMoves, date)
+
   const reader = useTagReader({
     moduleKey: animals?.[0]?.moduleKey ?? '',
     onRead: (read) => {
@@ -641,6 +645,7 @@ function MoveDialog({
         dryOff: showDry && dryOff,
         exclude: unchecked,
       })
+      await wean.save()
       if (young.length) notifySuccess(`${total} ${total === 1 ? 'Tier' : 'Tiere'}${andYoung(young)} nach «${to.name}» gezügelt`)
       onClose()
     } catch (e) {
@@ -798,6 +803,7 @@ function MoveDialog({
             Mit der Mutter ziehen mit (saugend): <b>{youngText(along)}</b> — {along.map((a) => animalText(a)).join(', ')}
           </p>
         )}
+        <WeanOffer offer={wean} />
         <div className="sticky bottom-0 z-10 -mx-1 space-y-1 bg-white px-1 pb-1 pt-2 shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.15)]">
           {error && <p className="text-red-700">{error}</p>}
           <button
@@ -1223,6 +1229,51 @@ function GroupMark({ mark }: { mark: HerdeMarke }) {
   )
 }
 
+/** Absetzgruppe: beim Zügeln saugender Jungtiere hierher das Absetzen vorschlagen (lib/weaning.ts). */
+function GroupWeanLine({ group, canWrite }: { group: HerdGroup; canWrite: boolean }) {
+  const [draft, setDraft] = useState<boolean | null>(null)
+  const young = group.species === 'schafe' ? 'Lämmer' : 'Kälber'
+  if (draft === null) {
+    return (
+      <div className="flex items-center justify-between gap-2 text-xs text-gray-600">
+        <span>
+          Absetzen vorschlagen, wenn saugende {young} hierher kommen: <b>{group.wean_on_entry ? 'ja' : 'nein'}</b>
+        </span>
+        {canWrite && (
+          <button type="button" onClick={() => setDraft(!!group.wean_on_entry)} aria-label={`Absetzen vorschlagen «${group.name}» bearbeiten`} className="-m-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-base text-gray-600 active:bg-gray-100">
+            ✎
+          </button>
+        )}
+      </div>
+    )
+  }
+  return (
+    <div className="flex items-center justify-between gap-2 rounded border border-sky-200 bg-sky-50/50 p-2 text-sm">
+      <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} className="h-5 w-5" />
+        Absetzen vorschlagen, wenn saugende {young} hierher kommen
+      </label>
+      <span className="flex shrink-0 gap-1">
+        <button type="button" onClick={() => setDraft(null)} aria-label="Abbrechen" className="grid h-11 w-11 place-items-center rounded-lg border-2 border-gray-400 text-lg font-bold text-gray-700">
+          ✕
+        </button>
+        <button
+          type="button"
+          aria-label="Speichern"
+          onClick={() =>
+            void saveGroupWean(group, draft)
+              .then(() => setDraft(null))
+              .catch((e: unknown) => notifyError(`Nicht gespeichert: ${errorText(e)}`))
+          }
+          className="grid h-11 w-11 place-items-center rounded-lg bg-brand-700 text-lg font-bold text-white"
+        >
+          ✓
+        </button>
+      </span>
+    </div>
+  )
+}
+
 /** Farbe der Gruppe im Raster des Wiesenjournals: erst nach dem Stift wählbar («automatisch» oder eine der 8 Farben), mit ✕/✓. */
 function GroupColorLine({ group, mark, others, canWrite }: { group: HerdGroup; mark: HerdeMarke; others: HerdeMarke[]; canWrite: boolean }) {
   const [choice, setChoice] = useState<HerdenFarbe | null | undefined>(undefined)
@@ -1614,6 +1665,7 @@ export default function Herds() {
               {g.active && marks.get(g.id) && (
                 <GroupColorLine group={g} mark={marks.get(g.id)!} others={data.groups.filter((x) => x.id !== g.id && x.active && !x.deleted_at).map((x) => marks.get(x.id)!).filter(Boolean)} canWrite={canWrite} />
               )}
+              {g.active && !isFlock(g) && <GroupWeanLine group={g} canWrite={canWrite} />}
               <div className="flex flex-wrap gap-2">
                 {canWrite && isFlock(g) && (
                   <Link to={`/tiere/gefluegel#herde-${g.id}`} className={`${btn} inline-flex items-center`}>

@@ -79,6 +79,10 @@ export interface AnimalProvider {
    * aktiv, nicht abgesetzt, nicht am Eimer, Stand `date`): je Muttertier-ID aus `animalIds` die Begleiter.
    * Genutzt von den Herdengruppen (Modul Tiere, lib/herds.ts) bei jedem Gruppenwechsel. */
   companionsOf?(animalIds: string[], date: string): Promise<Map<string, AnimalRef[]>>
+  /** Nicht abgesetzte Jungtiere unter `animalIds` (auch am Eimer), Stand `date` → ihr Muttertier (Milchmodule). */
+  nursingOf?(animalIds: string[], date: string): Promise<Map<string, string>>
+  /** Jungtiere ab `date` absetzen (Milchmodule), `group` = Name der neuen Gruppe. Schon abgesetzte bleiben unberührt. */
+  wean?(animalIds: string[], date: string, group: string): Promise<void>
 }
 
 /** Merklisten aller Tiermodule einer Tierart (Name mit Modul, falls mehrere). */

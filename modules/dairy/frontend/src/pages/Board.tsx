@@ -20,7 +20,9 @@ import GroupEditModal from '../components/GroupEditModal'
 import ExportSplitButton from '../components/ExportSplitButton'
 import { buildBoardPdf, buildExportTable, exportFileName, tableCsv, tvdCsv, tvdList, type ExportKind } from '../lib/boardExport'
 import { CSV_TYPE, downloadFile, PDF_TYPE } from '../lib/download'
-import { RECORDER_LEGEND, recorderInfo, recorderList } from '../lib/milkRecorderList'
+import { RECORDER_LEGEND, recorderInfo, recorderList, type RecorderRules } from '../lib/milkRecorderList'
+import WeanOffer, { useWeanOffer } from '@fmis/tiere/components/WeanOffer'
+import MilkRecorderBox, { type SucklingLamb } from '../components/MilkRecorderBox'
 import { useQuery } from '../hooks/useQuery'
 import BoardCardView, { type CardLambValue } from '../components/BoardCardView'
 import { DragGhost, useBoardDrag } from '../components/boardDrag'
@@ -213,6 +215,11 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const [editList, setEditList] = useState<string | null>(null)
   // ⋮ ohne Umbenennen/Löschen («Ohne Gruppe», ohne Berechtigung): nur Export; Schlüssel der Spalte
   const [exportOnly, setExportOnly] = useState<string | null>(null)
+  // Spalte, für die im Export-Dialog die Liste des Milchwägers offen ist
+  const [recorderFor, setRecorderFor] = useState<string | null>(null)
+  useEffect(() => {
+    if (!editGroup && !editList && !exportOnly) setRecorderFor(null)
+  }, [editGroup, editList, exportOnly])
   const [cardFields, setCardFields] = useState<CardFieldKey[]>(() => loadCardFields(moduleKey))
   const [meatSettings, setMeatSettings] = useState<MeatSettings>(() => loadMeatSettings(moduleKey))
   const proviande = useProviandePrices(species)
@@ -488,17 +495,6 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         return
       }
       const titleOf = col.kind === 'list' ? `Merkliste ${col.title}` : col.id ? `Gruppe ${col.title}` : col.title
-      if (what === 'milchwaeger') {
-        // eigene Liste für den Milchwäger: nur Tiere mit Ablammung, immer nach Laufnummer (lib/milkRecorderList.ts)
-        const rec = recorderList(list, today)
-        if (rec.table.rows.length === 0) {
-          notifyError(`In dieser Spalte steht kein Tier mit einer ${terms.calving}.`)
-          return
-        }
-        downloadFile(file, await buildBoardPdf({ title: `Milchwägung: ${titleOf}`, table: rec.table, date: today, info: recorderInfo(rec), legend: RECORDER_LEGEND }), PDF_TYPE)
-        notifySuccess(`${tiere(rec.table.rows.length)} für den Milchwäger: ${rec.yes} wägen, ${rec.no} nicht${rec.skipped ? ` (${rec.skipped} ohne ${terms.calving} weggelassen)` : ''}`)
-        return
-      }
       const table = buildExportTable(list, shownFields, cardExtras)
       if (what === 'csv') downloadFile(file, tableCsv(table), CSV_TYPE)
       else {
@@ -508,6 +504,36 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         downloadFile(file, bytes, PDF_TYPE)
       }
       notifySuccess(`${tiere(list.length)} exportiert`)
+    } catch (e) {
+      notifyError(errorText(e))
+    }
+  }
+
+  /** Saugende Lämmer einer Mutter mit Ohrmarke, samt Gruppe, wenn sie nicht bei der Mutter stehen */
+  function sucklingLambs(damId: string): SucklingLamb[] {
+    const e = data?.lambsByDam.get(damId)
+    if (!e) return []
+    const damGroup = groupOf(damId)
+    const tagged = e.ids.map((id) => {
+      const card = cardById.get(id)
+      const g = groupOf(id)
+      return { tag: card ? card.shortTag : 'ohne Ohrmarke', otherGroup: g && g !== damGroup ? (herd?.groups.find((x) => x.id === g)?.name ?? null) : null }
+    })
+    return [...tagged, ...Array.from({ length: e.untagged }, () => ({ tag: 'ohne Ohrmarke', otherGroup: null }))]
+  }
+
+  /** Eigene Liste für den Milchwäger: nur Tiere mit Ablammung, immer nach Laufnummer (lib/milkRecorderList.ts) */
+  async function exportRecorder(col: BoardColumn, date: string, rules: RecorderRules) {
+    try {
+      const rec = recorderList(columnCards(col), date, rules, (id) => sucklingLambs(id).map((x) => x.tag))
+      if (rec.table.rows.length === 0) {
+        notifyError(`In dieser Spalte steht kein Tier mit einer ${terms.calving}.`)
+        return
+      }
+      const titleOf = col.kind === 'list' ? `Merkliste ${col.title}` : col.id ? `Gruppe ${col.title}` : col.title
+      const bytes = await buildBoardPdf({ title: `Milchwägung: ${titleOf}`, table: rec.table, date: today, info: recorderInfo(rec, date, rules), legend: RECORDER_LEGEND })
+      downloadFile(exportFileName(col.kind === 'list' ? 'merkliste' : 'gruppe', col.title, date, 'milchwaeger'), bytes, PDF_TYPE)
+      notifySuccess(`${rec.table.rows.length} ${rec.table.rows.length === 1 ? 'Tier' : 'Tiere'} für den Milchwäger: ${rec.yes} wägen, ${rec.no} nicht${rec.skipped ? ` (${rec.skipped} ohne ${terms.calving} weggelassen)` : ''}`)
     } catch (e) {
       notifyError(errorText(e))
     }
@@ -527,10 +553,20 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
             { key: 'pdf', label: 'PDF: alle Daten', onSelect: () => exportColumn(col, 'pdf') },
             { key: 'notizen', label: 'PDF mit Notizspalte (mehr Abstand)', onSelect: () => exportColumn(col, 'notizen') },
             // Wägen ja/nein nach dem Reglement der SMG: nur Milchschafe
-            ...(species === 'sheep' ? [{ key: 'milchwaeger', label: 'PDF für den Milchwäger (Wägen ja/nein)', onSelect: () => exportColumn(col, 'milchwaeger') }] : []),
+            ...(species === 'sheep' ? [{ key: 'milchwaeger', label: 'Liste für den Milchwäger (Wägen ja/nein) …', onSelect: () => setRecorderFor(col.key) }] : []),
           ]}
         />
         <p className="mt-1 text-xs text-gray-600">{n} {n === 1 ? 'Tier' : 'Tiere'}, wie in der Spalte angezeigt</p>
+        {recorderFor === col.key && (
+          <MilkRecorderBox
+            moduleKey={moduleKey}
+            cards={columnCards(col)}
+            today={today}
+            lambsOf={sucklingLambs}
+            damText={(c) => animalText({ lauf_nr: c.laufNr, ear_tag: c.earTag, name: null })}
+            onDownload={(date, rules) => exportRecorder(col, date, rules)}
+          />
+        )}
       </>
     )
   }
@@ -1623,6 +1659,16 @@ function ConfirmDraft({
     const companions = companionsByDam(moves.map((m) => m.animalId), lambsByDam, refs)
     return planCompanions({ members: herd.members, moves, companions, date, exclude: Object.keys(draft) }).move
   }, [draft, herd, refs, lambsByDam, date])
+  // saugende Lämmer, die ohne Mutter in eine Absetzgruppe kommen (z.B. Lämmerbucht): Absetzen vorschlagen
+  const weanMoves = useMemo(() => {
+    const byId = new Map(refs.map((r) => [r.id, r]))
+    return Object.entries(draft).flatMap(([id, to]) => {
+      const animal = byId.get(id)
+      const toGroup = herd.groups.find((g) => g.id === to)
+      return animal && toGroup ? [{ animal, toGroup }] : []
+    })
+  }, [draft, refs, herd])
+  const wean = useWeanOffer(herd.members, weanMoves, date)
   const lambCount = (n: number) => `${n} ${n === 1 ? lambWord.one : lambWord.many}`
 
   async function run() {
@@ -1650,6 +1696,7 @@ function ConfirmDraft({
           if (dry.length) young += (await moveAnimals(herd, { toGroup, fromGroup: null, date, animals: dry, counts: {}, dryOff: true, exclude })).companions.length
           if (rest.length) young += (await moveAnimals(herd, { toGroup, fromGroup: null, date, animals: rest, counts: {}, dryOff: false, exclude })).companions.length
         }
+        await wean.save()
       })
       onDone(what())
     } catch (e) {
@@ -1687,6 +1734,7 @@ function ConfirmDraft({
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="min-h-11 rounded-lg border border-gray-300 px-2" />
         </label>
         <p className="text-xs text-gray-600">Die bisherige Gruppe endet am Vortag, der Verlauf bleibt erhalten. «Rückgängig» nimmt den ganzen Wechsel zurück.</p>
+        <WeanOffer offer={wean} />
         {dryable > 0 && (
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1 h-5 w-5" checked={dryOff} onChange={(e) => setDryOff(e.target.checked)} />

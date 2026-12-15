@@ -6,6 +6,7 @@ import { fmtDate, todayIso } from '../lib/format'
 import { majoritySpecies, planSave, type ScanResolved } from '../lib/groupScan'
 import { constituteGroup, type HerdData } from '../lib/herds'
 import { andYoung, withYoung, youngText } from '../lib/companions'
+import WeanOffer, { useWeanOffer } from './WeanOffer'
 import { useCompanions } from '../lib/useCompanions'
 import type { HerdGroup } from '../types'
 import Modal from './Modal'
@@ -44,6 +45,8 @@ export default function ScanSaveDialog({
   // saugende Lämmer/Kälber gescannter Mütter: kommen mit bzw. fallen beim Ersetzen nicht hinaus (lib/companions.ts)
   const companions = useCompanions(animals, date)
   const plan = useMemo(() => planSave(data, mode === 'replace' ? target : null, animals, date, mode === 'replace', companions), [data, mode, target, animals, date, companions])
+  const weanMoves = useMemo(() => (mode === 'replace' && target ? animals.map((animal) => ({ animal, toGroup: target })) : []), [mode, target, animals])
+  const wean = useWeanOffer(data.members, weanMoves, date)
   const nameClash = mode === 'new' && !!name.trim() && data.groups.some((g) => g.active && g.name.trim().toLowerCase() === name.trim().toLowerCase())
   const canSave = animals.length > 0 && !busy && (mode === 'new' ? !!name.trim() : !!target)
 
@@ -58,7 +61,11 @@ export default function ScanSaveDialog({
       // constituteGroup legt die Gruppe mit an bzw. aktiviert sie: alles ein Schritt
       const { added, left, companions: young } = await undoAction(
         (r: { companions: AnimalRef[] }) => `${source} → «${group.name}»${withYoung(r.companions)}`,
-        () => constituteGroup(data, { group, animals, date, replace: mode === 'replace' }),
+        async () => {
+          const r = await constituteGroup(data, { group, animals, date, replace: mode === 'replace' })
+          await wean.save()
+          return r
+        },
       )
       notifySuccess(`«${group.name}»: ${added} Tiere${andYoung(young)} dazu${left ? `, ${left} jetzt ohne Gruppe` : ''}`)
       onSaved(group)
@@ -138,6 +145,7 @@ export default function ScanSaveDialog({
           )}
           {plan.leaving.length > 0 && <li className="text-amber-800">{plan.leaving.length} verlassen die Gruppe und stehen danach «ohne Gruppe»</li>}
         </ul>
+        <WeanOffer offer={wean} />
 
         <div className="flex gap-2">
           <button type="button" disabled={!canSave} onClick={() => void save()} className="min-h-12 flex-1 rounded-lg bg-brand-700 px-4 font-semibold text-white disabled:opacity-50">

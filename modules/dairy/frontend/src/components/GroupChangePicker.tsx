@@ -9,7 +9,10 @@ import { animalText } from '@fmis/core/earTag'
 import { loadHerdData, memberAt, moveAnimals, removeMembers, type HerdData } from '@fmis/tiere/lib/herds'
 import { planCompanions, withYoung, youngText } from '@fmis/tiere/lib/companions'
 import { useCompanions } from '@fmis/tiere/lib/useCompanions'
+import WeanOffer, { useWeanOffer } from '@fmis/tiere/components/WeanOffer'
 import { localTodayIso } from '../lib/format'
+
+const NO_MEMBERS: HerdData['members'] = []
 
 export default function GroupChangePicker({ moduleKey, animalId, sheep, onDone }: { moduleKey: string; animalId: string; sheep: boolean; onDone: (msg: string) => void }) {
   const [herd, setHerd] = useState<HerdData | null>(null)
@@ -49,6 +52,9 @@ export default function GroupChangePicker({ moduleKey, animalId, sheep, onDone }
   const companions = useCompanions(refs, date)
   const along = herd && target ? planCompanions({ members: herd.members, moves: [{ animalId, toGroupId: target.id }], companions, date }).move.map((c) => c.animal) : []
 
+  const weanMoves = useMemo(() => (ref && target ? [{ animal: ref, toGroup: target }] : []), [ref, target])
+  const wean = useWeanOffer(herd?.members ?? NO_MEMBERS, weanMoves, date)
+
   async function run() {
     if (!herd || !to) return
     setBusy(true)
@@ -63,6 +69,7 @@ export default function GroupChangePicker({ moduleKey, animalId, sheep, onDone }
         }
         if (!ref) throw new Error('Tier nicht gefunden')
         young = (await moveAnimals(herd, { toGroup: target, fromGroup: null, date, animals: [ref], counts: {}, dryOff: dryable && dryOff })).companions
+        await wean.save()
       })
       onDone(target ? `Gezügelt nach «${name}»${withYoung(young)}` : 'Aus der Gruppe genommen')
     } catch (e) {
@@ -118,6 +125,7 @@ export default function GroupChangePicker({ moduleKey, animalId, sheep, onDone }
           trockenstellen (aus der Melkgruppe)
         </label>
       )}
+      <WeanOffer offer={wean} />
       <button type="button" disabled={!to || busy} onClick={() => void run()} className="min-h-12 w-full rounded-lg bg-brand-700 font-semibold text-white disabled:opacity-40">
         {busy ? 'Speichert…' : to ? `Nach «${target?.name ?? 'Ohne Gruppe'}» wechseln` : 'Gruppe wählen'}
       </button>

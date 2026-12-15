@@ -393,6 +393,12 @@ export async function saveGroupColor(group: HerdGroup, color: string | null): Pr
   await undoAction(`Farbe «${group.name}»`, () => writeBatch((w) => w.upsert('herd_groups', { id: group.id, color } as never)))
 }
 
+/** Absetzgruppe ein- oder ausschalten (lib/weaning.ts); nur diese Spalte, mit «Rückgängig». */
+export async function saveGroupWean(group: HerdGroup, on: boolean): Promise<void> {
+  if (!!group.wean_on_entry === on) return
+  await undoAction(`Absetzen vorschlagen «${group.name}»`, () => writeBatch((w) => w.upsert('herd_groups', { id: group.id, wean_on_entry: on } as never)))
+}
+
 /** Laufhofgänge an den Tagen `dates` nachtragen — nur wo noch keiner steht, bestehende bleiben
  * unberührt — und mit `checkedUntil` festhalten, bis wann die Gruppe erfasst ist (nie zurück).
  * Ein Schritt, ein «Rückgängig». Gibt die Zahl neuer Laufhofgänge zurück. */
