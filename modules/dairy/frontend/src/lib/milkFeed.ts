@@ -237,10 +237,10 @@ export function fmtMilkFeed(m: MilkFeed): string {
   return `Milch ${fr(m.milkKg)} kg = ${fr(m.milkValue)} Fr. − Futter ${fr(m.feedCost)} Fr. = ${m.balance >= 0 ? '+' : '−'}${fr(Math.abs(m.balance))} Fr.`
 }
 
-/** Letzte Wägung je Tier: Milchwägung (je Melkung; mehrere Plätze am selben Tag gemittelt) oder Milchprüfung
- * (Tagesmilch). Am gleichen Tag gilt die Milchprüfung. */
-export async function loadMilkSamples(pg: PGlite): Promise<Map<string, MilkSample>> {
-  const { rows } = await pg.query<{ animal_id: string; date: string; kg: number; per_milking: boolean }>(
+type MilkRow = { animal_id: string; date: string; kg: number; per_milking: boolean }
+
+async function loadMilkRows(pg: PGlite): Promise<MilkRow[]> {
+  const { rows } = await pg.query<MilkRow>(
     `select s.animal_id, b.session_date::text as date, avg(s.milk_kg)::float8 as kg, true as per_milking
        from milking_slots s join milking_banks b on b.id = s.bank_id
       where s.deleted_at is null and b.deleted_at is null and s.animal_id is not null and s.milk_kg > 0
@@ -249,6 +249,11 @@ export async function loadMilkSamples(pg: PGlite): Promise<Map<string, MilkSampl
      select animal_id, test_date::text, milk_kg::float8, false
        from milk_tests where deleted_at is null and milk_kg > 0`,
   )
+  return rows
+}
+
+/** Letzte Wägung je Tier; am gleichen Tag gilt die Milchprüfung. */
+export function latestSamples(rows: MilkRow[]): Map<string, MilkSample> {
   const out = new Map<string, MilkSample>()
   for (const r of rows) {
     const prev = out.get(r.animal_id)
@@ -258,10 +263,29 @@ export async function loadMilkSamples(pg: PGlite): Promise<Map<string, MilkSampl
   return out
 }
 
-/** Alles, was die Rechnung aus der Datenbank braucht: letzte Wägungen, trockene Tiere, saugende Lämmer je Mutter. */
+/** Alle Wägungen je Tier, älteste zuerst (Minigrafik «Milch dieser Laktation» im Dashboard). */
+export function milkSeries(rows: MilkRow[]): Map<string, MilkSample[]> {
+  const out = new Map<string, MilkSample[]>()
+  for (const r of rows) {
+    const list = out.get(r.animal_id) ?? []
+    list.push({ date: r.date, kg: Number(r.kg), perMilking: r.per_milking })
+    out.set(r.animal_id, list)
+  }
+  for (const list of out.values()) list.sort((a, b) => a.date.localeCompare(b.date) || Number(a.perMilking) - Number(b.perMilking))
+  return out
+}
+
+/** Letzte Wägung je Tier: Milchwägung (je Melkung; mehrere Plätze am selben Tag gemittelt) oder Milchprüfung
+ * (Tagesmilch). Am gleichen Tag gilt die Milchprüfung. */
+export async function loadMilkSamples(pg: PGlite): Promise<Map<string, MilkSample>> {
+  return latestSamples(await loadMilkRows(pg))
+}
+
+/** Alles, was die Rechnung aus der Datenbank braucht: letzte Wägungen (und alle für die Minigrafik), trockene Tiere,
+ * saugende Lämmer je Mutter und die Jungtiere selbst (Kartenfeld «Gewicht und Tageszunahme»). */
 export async function loadMilkFeedData(pg: PGlite, today: string, lambSettings: LambMilkSettings) {
-  const [samples, dry, lambs] = await Promise.all([loadMilkSamples(pg), loadDryAnimalIds(pg), loadLambs(pg, today)])
-  return { samples, dry, suckling: sucklingMilkByDam(lambs, lambSettings) }
+  const [rows, dry, lambs] = await Promise.all([loadMilkRows(pg), loadDryAnimalIds(pg), loadLambs(pg, today)])
+  return { samples: latestSamples(rows), series: milkSeries(rows), dry, suckling: sucklingMilkByDam(lambs, lambSettings), lambs }
 }
 export type MilkFeedData = Awaited<ReturnType<typeof loadMilkFeedData>>
 

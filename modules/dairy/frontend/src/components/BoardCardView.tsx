@@ -9,10 +9,17 @@ import { areaLabel, breedingBadge, choiceValue, SEX_LABEL, weanedOfLastLitter, t
 import { fmtAge, fmtDate } from '../lib/format'
 import { RESULT_LABEL, METHOD_LABEL } from '../lib/pregnancy'
 import { speciesTerms } from '../lib/species'
-import { meatBarColor, meatBarMax, meatBarPercent, meatDerivation, meatShort, MEAT_BAND_LABEL, type MeatLimit, type MeatValue } from '../lib/meatValue'
+import { meatBarColor, meatBarMax, meatBarPercent, meatDerivation, meatShort, type MeatLimit, type MeatValue } from '../lib/meatValue'
 import type { CardFieldKey } from '../lib/cardFields'
 import { preselectionLabel, type Preselection } from '../lib/lambRecommendation'
 import LactationSpark from './LactationSpark'
+import ChartTip from '@fmis/core/ChartTip'
+import MilkCurveSpark from './MilkCurveSpark'
+import LambCurve from './LambCurve'
+import { contentsText, dueInfo, growthInfo, lambCurveTip, meatTip, milkCurveTip, sparkTip, weighingsText, type MilkCurvePoint } from '../lib/cardInfo'
+import { DEFAULT_GAIN_LIMITS, LEVEL_CLASS, type GainLimits } from '../lib/lambGainLimits'
+import type { Lamb } from '../lib/lambs'
+import { speciesOf } from '../lib/species'
 import SearchPick from '@fmis/core/SearchPick'
 import { fmtCells } from '../lib/culling'
 import { MilkFeedChip } from './MilkFeedChip'
@@ -77,6 +84,9 @@ export default function BoardCardView({
   milkFeed,
   lastMilk = null,
   lambValue = null,
+  lamb = null,
+  milkPoints = [],
+  gainLimits,
   milkFeedSettings,
   meatLimits,
   fields = [],
@@ -114,6 +124,12 @@ export default function BoardCardView({
   lastMilk?: MilkSample | null
   /** Zucht-Mehrwert aus der Abstammung (lib/lambValue.ts), Kartenfeld «lambValue» */
   lambValue?: CardLambValue | null
+  /** Jungtier mit Wägungen (lib/lambs.ts), Kartenfeld «Gewicht und Tageszunahme» */
+  lamb?: Lamb | null
+  /** Milch dieser Laktation (lib/cardInfo.ts milkCurvePoints), Kartenfeld «milkCurve» */
+  milkPoints?: MilkCurvePoint[]
+  /** Ampel der Tageszunahme (lib/lambGainLimits.ts) */
+  gainLimits?: GainLimits
   milkFeedSettings?: MilkFeedSettings
   /** auf der Karte gewählte Eigenschaften (Menü «Karte») */
   /** Grenzen im Fleischwert-Balken (schwere Aue, schweres Lamm T3/H3/C3); die Skala ist fest */
@@ -278,10 +294,26 @@ export default function BoardCardView({
       </div>
 
       {/* Werte über die ganze Kartenbreite (nicht nur neben Griff und ⇄) */}
+      {/* Antippen klappt auf wie der Kopf; ein <div> (kein Knopf), weil die Minigrafiken eigene Knöpfe sind (Info) */}
       {fields.length > 0 && (
-        <button type="button" onClick={onToggle} tabIndex={-1} className="block w-full text-left">
-          <CardProps card={card} fields={fields} meat={meat ?? null} meatLimits={meatLimits} milkFeed={milkFeed ?? null} lastMilk={lastMilk} lambValue={lambValue} milkFeedSettings={milkFeedSettings} expanded={expanded} />
-        </button>
+        <div onClick={onToggle} data-no-drag className="block w-full cursor-pointer text-left">
+          <CardProps
+            card={card}
+            moduleKey={moduleKey}
+            today={today}
+            fields={fields}
+            meat={meat ?? null}
+            meatLimits={meatLimits}
+            milkFeed={milkFeed ?? null}
+            lastMilk={lastMilk}
+            lambValue={lambValue}
+            lamb={lamb}
+            milkPoints={milkPoints}
+            gainLimits={gainLimits}
+            milkFeedSettings={milkFeedSettings}
+            expanded={expanded}
+          />
+        </div>
       )}
       {fields.includes('choice') && choice && (
         // eigener Knopf (nicht im Knopf der Werte): öffnet die Skala
@@ -419,22 +451,32 @@ export default function BoardCardView({
 const zwEstimateTitle = (e: NonNullable<BoardCard['breedingEstimate']>) =>
   `Eigene Schätzung aus der Abstammung, kein gemessener Zuchtwert: Mutter ${e.dam ?? 'unbekannt (100 angenommen)'}, Vater ${e.sire ?? 'unbekannt (100 angenommen)'}`
 
-const TREND_ARROW = { steigend: { arrow: '↗', tone: 'text-green-700' }, stabil: { arrow: '→', tone: 'text-gray-600' }, fallend: { arrow: '↘', tone: 'text-red-700' } } as const
+const TREND_ARROW = { steigend: { arrow: '↗\uFE0E', tone: 'text-green-700' }, stabil: { arrow: '→', tone: 'text-gray-600' }, fallend: { arrow: '↘\uFE0E', tone: 'text-red-700' } } as const
 const f0 = (v: number | null) => (v == null ? '–' : Math.round(v).toLocaleString('de-CH'))
 
 /** Die gewählten Eigenschaften als kompakte Zeilen unter dem Kopf der Karte. */
 function CardProps({
   card,
+  moduleKey,
+  today,
   fields,
   meat,
   meatLimits,
   milkFeed,
   lastMilk,
   lambValue,
+  lamb,
+  milkPoints,
+  gainLimits,
   milkFeedSettings,
   expanded = false,
 }: {
   card: BoardCard
+  moduleKey: string
+  today: string
+  lamb: Lamb | null
+  milkPoints: MilkCurvePoint[]
+  gainLimits?: GainLimits
   fields: CardFieldKey[]
   /** Karte aufgeklappt: Erklärungen (sonst nur im title) als Zweitzeile */
   expanded?: boolean
@@ -453,6 +495,82 @@ function CardProps({
     </div>
   )
   const rows: React.ReactNode[] = []
+  const species = speciesOf(moduleKey)
+  // Jungtiere: letzte Wägung, Tageszunahme in der Ampelfarbe und der Verlauf (nur Tiere mit Jungtier-Eintrag)
+  if (has('growth') && lamb) {
+    const g = growthInfo(lamb, today, gainLimits ?? DEFAULT_GAIN_LIMITS[species])
+    rows.push(line('Gewicht', g.weighed ? g.text : <span className="font-normal text-gray-600">{g.text}</span>, 'growth'))
+    if (g.weighed)
+      rows.push(
+        <div key="growthCurve" className="flex items-center justify-between gap-2">
+          <ChartTip data={lambCurveTip(lamb, today)} className="-my-0.5 flex min-h-8 w-24 shrink-0 items-center">
+            <LambCurve lamb={lamb} limits={gainLimits ?? DEFAULT_GAIN_LIMITS[species]} compact showGain={false} className="w-full" />
+          </ChartTip>
+          <span className="flex flex-wrap justify-end gap-1 text-right">
+            {g.gain != null && g.level ? (
+              <span className={`rounded px-1 font-semibold tabular-nums ${LEVEL_CLASS[g.level]}`}>
+                {g.gainEstimated ? '≈ ' : ''}
+                {g.gain} g/Tag
+              </span>
+            ) : (
+              <span className="text-gray-600">Zunahme –</span>
+            )}
+            {g.last && (
+              <span className={`rounded px-1 tabular-nums ${LEVEL_CLASS[g.last.level]}`}>
+                zuletzt {g.last.estimated ? '≈ ' : ''}
+                {g.last.gain}
+              </span>
+            )}
+          </span>
+        </div>,
+      )
+  }
+  if (has('due')) {
+    const d = dueInfo(card, species, today)
+    if (d)
+      rows.push(
+        <div key="due" className="flex justify-between gap-2" title={d.tip.join('\n')}>
+          <span className="text-gray-500">Geburt erwartet</span>
+          <span className={`text-right font-medium ${d.overdue ? 'rounded bg-red-100 px-1 font-semibold text-red-900' : d.missing ? 'font-normal text-gray-600' : 'text-gray-900'}`}>{d.text}</span>
+        </div>,
+      )
+  }
+  // Wägung, Gehalte und Verlauf zuoberst: danach wird beim Melken und Galtstellen entschieden
+  if (has('weighings')) {
+    // «1.4 kg · vor 12 T. (5 W.)»: zuletzt gewogene Milch dieser Laktation (auch privat, ohne Labor), Anzahl offizieller
+    // Prüfungen (mit Gehalten); die Zellzahl nur ohne Feld «Gehalte» (dort steht sie schon); Details im Tooltip
+    const w = weighingsText(card, lastMilk, today, !has('contents'))
+    rows.push(
+      <div key="weighings" className="flex justify-between gap-2" title={w.tip.join('\n')}>
+        <span className="text-gray-500">Letzte Wägung</span>
+        <span className={`text-right font-medium ${w.missing ? 'font-normal text-gray-600' : 'text-gray-900'}`}>
+          {w.text}
+          {w.count && <span className="font-normal text-gray-600"> ({w.count})</span>}
+        </span>
+      </div>,
+    )
+  }
+  if (has('contents')) {
+    const c = contentsText(card, today)
+    if (c) {
+      rows.push(
+        <div key="contents" className="flex justify-between gap-2" title={c.tip.join('\n')}>
+          <span className="text-gray-500">Gehalte</span>
+          <span className={`text-right tabular-nums ${c.missing ? 'text-gray-600' : 'font-medium text-gray-900'}`}>{c.text}</span>
+        </div>,
+      )
+      if (expanded && !c.missing) rows.push(<div key="contentsTip" className="text-[0.73rem] font-normal text-gray-600">{c.tip.join(' · ')}</div>)
+    }
+  }
+  if (has('milkCurve') && milkPoints.length > 0)
+    rows.push(
+      <div key="milkCurve" className="flex items-center justify-between gap-2">
+        <span className="text-gray-500">Milch Laktation</span>
+        <ChartTip data={milkCurveTip(milkPoints, today)} className="-my-0.5 flex min-h-8 items-center">
+          <MilkCurveSpark points={milkPoints} />
+        </ChartTip>
+      </div>,
+    )
   if (has('milk')) {
     const trend = card.trend ? TREND_ARROW[card.trend] : null
     rows.push(
@@ -559,30 +677,6 @@ function CardProps({
       </div>,
     )
   }
-  if (has('weighings')) {
-    // «0.5 kg · ZZ 105' (5 W.)»: zuletzt gewogene Milch dieser Laktation (auch privat, ohne Labor), Zellzahl der letzten
-    // Prüfung, Anzahl offizieller Prüfungen (mit Gehalten); Details im Tooltip
-    const start = card.lactationStart ?? card.lastBirth
-    const milk = lastMilk && (!start || lastMilk.date >= start) ? lastMilk : null
-    const scc = card.lastScc ?? null
-    const parts = [milk ? `${milk.kg.toLocaleString('de-CH', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} kg` : null, scc ? `ZZ ${Math.round(scc.value)}'` : null].filter(Boolean)
-    const tip = [
-      milk ? `Letzte Wägung ${fmtDate(milk.date)}: ${milk.kg.toLocaleString('de-CH')} kg ${milk.perMilking ? 'je Melkung (Milchwägung, privat)' : 'Tagesmilch (Milchprüfung)'}` : 'Keine Wägung in dieser Laktation',
-      scc ? `Zellzahl ${Math.round(scc.value).toLocaleString('de-CH')}'000/ml aus der Prüfung vom ${fmtDate(scc.date)}` : null,
-      `${card.weighings} offizielle Prüfungen mit Gehalten (SMG) in dieser Laktation; private Wägungen zählen nicht`,
-    ]
-      .filter(Boolean)
-      .join('\n')
-    rows.push(
-      <div key="weighings" className="flex justify-between gap-2" title={tip}>
-        <span className="text-gray-500">Letzte Wägung</span>
-        <span className="text-right font-medium text-gray-900">
-          {parts.length ? parts.join(' · ') : '–'}
-          {(start || card.weighings > 0) && <span className="font-normal text-gray-600"> ({card.weighings} W.)</span>}
-        </span>
-      </div>,
-    )
-  }
   if (has('interval')) rows.push(line('Zwischenablammzeit', card.intervalDays == null ? '–' : `Ø ${card.intervalDays} Tage`, 'interval'))
   if (has('lambMilk')) {
     const m = card.lambMilk
@@ -613,20 +707,15 @@ function CardProps({
   if (has('meat') && meat) {
     const MEAT_BAR_MAX = meatBarMax(meat)
     const limits = (meatLimits ?? []).filter((l) => l.net > 0 && l.net <= MEAT_BAR_MAX)
-    const limitText = limits.map((l) => `${l.title}: ${Math.round(l.net)} Fr.`).join(' · ')
     rows.push(
-      <div
-        key="meatbar"
-        className="relative my-0.5 h-2 w-full rounded-full bg-gray-100"
-        role="img"
-        aria-label={`Fleischwert ${Math.round(meat.net)} Fr., ${MEAT_BAND_LABEL[meat.band]}. Skala bis ${MEAT_BAR_MAX} Fr.`}
-        title={`${MEAT_BAND_LABEL[meat.band]}, ${meat.ageDays} Tage, ${meat.kg} kg SG. Skala 0–${MEAT_BAR_MAX} Fr.${limitText ? ` Grenzen: ${limitText}` : ''}`}
-      >
-        <div className="h-full rounded-full" style={{ width: `${meatBarPercent(meat.net, MEAT_BAR_MAX)}%`, backgroundColor: meatBarColor(meat.net, MEAT_BAR_MAX) }} />
-        {limits.map((l) => (
-          <span key={l.key} aria-hidden className="absolute -top-0.5 h-3 w-px bg-gray-800/70" style={{ left: `${(l.net / MEAT_BAR_MAX) * 100}%` }} title={`${l.title}: ${Math.round(l.net)} Fr.`} />
-        ))}
-      </div>,
+      <ChartTip key="meatbar" data={meatTip(meat, limits, MEAT_BAR_MAX)} className="my-0.5 block w-full py-1">
+        <div className="relative h-2 w-full rounded-full bg-gray-100" aria-hidden>
+          <div className="h-full rounded-full" style={{ width: `${meatBarPercent(meat.net, MEAT_BAR_MAX)}%`, backgroundColor: meatBarColor(meat.net, MEAT_BAR_MAX) }} />
+          {limits.map((l) => (
+            <span key={l.key} className="absolute -top-0.5 h-3 w-px bg-gray-800/70" style={{ left: `${(l.net / MEAT_BAR_MAX) * 100}%` }} />
+          ))}
+        </div>
+      </ChartTip>,
     )
     // aufgeklappt (Details): die Rechnung Gewicht × Preis/kg mit Klasse, Preiswoche und Herkunft des Gewichts
     if (expanded) {
@@ -683,15 +772,17 @@ function CardProps({
   const spark = has('spark') && (card.levels.length > 0 || card.sccLevels.length > 0)
   if (rows.length === 0 && !spark) return null
   return (
-    <span className="mt-1 block space-y-0.5 border-t border-gray-100 pt-1 text-[0.73rem]">
+    <div className="mt-1 space-y-0.5 border-t border-gray-100 pt-1 text-[0.73rem]">
       {rows}
       {spark && (
-        <span className="flex items-end justify-between gap-2" title="Leistungsniveau je Laktation gegen die Herde (Säulen) und Zellzahl Ø je Laktation (rote Linie)">
+        <div className="flex items-end justify-between gap-2">
           <span className="text-gray-500">Laktationen</span>
-          <LactationSpark levels={card.levels} scc={card.sccLevels} />
-        </span>
+          <ChartTip data={sparkTip(card.levels, card.sccLevels)} className="flex">
+            <LactationSpark levels={card.levels} scc={card.sccLevels} />
+          </ChartTip>
+        </div>
       )}
-    </span>
+    </div>
   )
 }
 

@@ -10,7 +10,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { upsertRow, softDeleteRow } from '../db/write'
 import { forgetMilkFeedSettings } from './milkFeed'
 
-/** Schlüssel nach «<moduleKey>_» (siehe Board.tsx, cardFields, columnLayout, columnTotals, meatValue, lambMilk, milkFeed, core/query) */
+/** Schlüssel nach «<moduleKey>_» (siehe Board.tsx, cardFields, cardProfiles, columnLayout, columnTotals, meatValue, lambMilk, milkFeed, core/query) */
 export const VIEW_KEYS = [
   'board_card_fields',
   'board_hidden_columns',
@@ -25,7 +25,13 @@ export const VIEW_KEYS = [
   'lamb_milk',
   'milk_feed_settings',
   'lamb_value',
+  // ab 12.2026 (lib/cardProfiles.ts): fehlen sie in einer älteren Ansicht, gilt mit gespeicherter Feldauswahl «eigene»
+  'board_card_mode',
+  'board_card_profiles',
 ] as const
+
+/** Schlüssel bis 12.2026: die Signatur älterer Ansichten bleibt gleich, solange die neueren nicht gesetzt sind */
+const V1_KEYS = 13
 
 export type ViewSettings = Partial<Record<(typeof VIEW_KEYS)[number], string>>
 
@@ -66,7 +72,8 @@ export function applyView(moduleKey: string, settings: ViewSettings, store: Stor
 
 /** Vergleichbarer Text einer Ansicht (feste Reihenfolge der Schlüssel). */
 export function viewSignature(settings: ViewSettings): string {
-  return JSON.stringify(VIEW_KEYS.map((k) => settings[k] ?? null))
+  const all = VIEW_KEYS.map((k) => settings[k] ?? null)
+  return JSON.stringify(all.slice(V1_KEYS).every((v) => v == null) ? all.slice(0, V1_KEYS) : all)
 }
 
 export function parseSettings(raw: unknown): ViewSettings {

@@ -11,6 +11,8 @@ import { useJumpTarget, useJumpTo } from '../hooks/useJumpTo'
 import { cullingInput, litterSummary, loadHerdContext, latestValues, type LitterSummary, type SccLevel } from '../lib/herdContext'
 import TrendBadge from '../components/TrendBadge'
 import LactationSpark from '../components/LactationSpark'
+import ChartTip from '@fmis/core/ChartTip'
+import { sparkTip } from '../lib/cardInfo'
 import type { LactationTrend } from '../lib/lactationTrend'
 import { cullingReasons, DEFAULT_THRESHOLDS, fmtCells, reasonScore, type CullingReason, type CullingThresholds } from '../lib/culling'
 import { useCullingThresholds } from '../lib/cullingSettings'
@@ -528,7 +530,11 @@ function CullingPlanView({
                   )}
                   {r.limit && <LimitNote limit={r.limit} />}
                 </div>
-                {species === 'sheep' && ((r.trend?.levels.length ?? 0) > 0 || r.sccLevels.length > 0) && <LactationSpark levels={r.trend?.levels ?? []} scc={r.sccLevels} />}
+                {species === 'sheep' && ((r.trend?.levels.length ?? 0) > 0 || r.sccLevels.length > 0) && (
+                  <ChartTip data={sparkTip(r.trend?.levels ?? [], r.sccLevels)} className="flex shrink-0">
+                    <LactationSpark levels={r.trend?.levels ?? []} scc={r.sccLevels} />
+                  </ChartTip>
+                )}
               </div>
               <div className="flex gap-2 border-t px-3 py-2 print:hidden">
                 <button

@@ -1,6 +1,6 @@
 // Wählbare Eigenschaften der Dashboard-Karten (pages/Board.tsx): die Auswahl gilt je Gerät (localStorage).
 
-export type CardFieldKey = 'service' | 'choice' | 'lambValue' | 'milk' | 'scc' | 'spark' | 'ltl' | 'zw' | 'litter' | 'interval' | 'meat' | 'weaned' | 'lambMilk' | 'lambing' | 'weighings' | 'milkFeed' | 'dailyMilk'
+export type CardFieldKey = 'service' | 'choice' | 'lambValue' | 'milk' | 'scc' | 'spark' | 'ltl' | 'zw' | 'litter' | 'interval' | 'meat' | 'weaned' | 'lambMilk' | 'lambing' | 'weighings' | 'milkFeed' | 'dailyMilk' | 'contents' | 'milkCurve' | 'growth' | 'due'
 
 export interface CardFieldDef {
   key: CardFieldKey
@@ -24,7 +24,11 @@ export const CARD_FIELDS: CardFieldDef[] = [
   { key: 'interval', label: 'Zwischenablammzeit', hint: 'Mittlere Tage zwischen zwei Geburten' },
   { key: 'service', label: 'Letzte Belegung', hint: 'Datum (bei Natursprung mit Bockzeit von–bis), KB oder Natursprung, Vatertier und Tage seit der Belegung; Anzahl Belegungen seit der letzten Geburt' },
   { key: 'lambing', label: 'Ablammung: Datum und Tage', hint: 'Letzte Geburt mit Datum und Tagen seit der Geburt' },
-  { key: 'weighings', label: 'Letzte Wägung', hint: 'Zuletzt gewogene Milch (auch private Milchwägung ohne Labor), Zellzahl der letzten Prüfung und Anzahl offizieller Prüfungen (mit Gehalten, SMG) dieser Laktation' },
+  { key: 'weighings', label: 'Letzte Wägung', hint: 'Zuletzt gewogene Milch (auch private Milchwägung ohne Labor) und vor wie vielen Tagen, Anzahl offizieller Prüfungen (mit Gehalten, SMG) dieser Laktation; Zellzahl der letzten Prüfung, wenn «Gehalte» nicht gewählt ist' },
+  { key: 'contents', label: 'Gehalte der letzten Prüfung', hint: 'Fett %, Eiweiss % und Zellzahl der letzten Prüfung mit Labor dieser Laktation und vor wie vielen Tagen; Laktose und Harnstoff in der Info' },
+  { key: 'milkCurve', label: 'Milch dieser Laktation (Minigrafik)', hint: 'kg je Tag über die Laktationstage: volle Punkte = Milchprüfung (Tagesmilch), hohle Punkte = Milchwägung × Melkungen pro Tag' },
+  { key: 'growth', label: 'Gewicht und Tageszunahme (Minigrafik)', hint: 'Jungtiere: letzte Wägung, vor wie vielen Tagen, Tageszunahme seit Geburt in der Ampelfarbe und der Gewichtsverlauf' },
+  { key: 'due', label: 'Erwartete Geburt', hint: 'Datum und in wie vielen Tagen, aus der Belegung oder der Trächtigkeitsuntersuchung' },
   { key: 'dailyMilk', label: 'Tagesmilch, korrigiert um die Lämmer', hint: 'Gemolken (letzte Wägung) plus Milch der saugenden Lämmer; Lämmer am Eimer zählen nicht' },
   { key: 'milkFeed', label: 'Milch gegen Futter bis Geburt', hint: 'Milchgeld bis zum Trockenstellen minus Futterkosten bis zur nächsten Geburt (Einstellungen erscheinen oben, wenn gewählt)' },
   { key: 'meat', label: 'Geschätzter Fleischwert', hint: 'Schlachterlös am Schlachttermin mit Proviande-Preis, nach Abzügen: Schafe nach Alter, Rindvieh nach Gewicht (eigene Schätzung, Wägung oder Alter/Rasse) und CH-TAX (sonst T3) – Einstellungen: «⚙️ Einstellungen»' },

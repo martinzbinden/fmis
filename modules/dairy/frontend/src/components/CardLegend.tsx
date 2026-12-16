@@ -8,6 +8,11 @@ import type { BoardCard } from '../lib/board'
 import type { CardFieldKey } from '../lib/cardFields'
 import type { MeatValue } from '../lib/meatValue'
 import type { LactationLevel } from '../lib/lactationTrend'
+import type { Lamb } from '../lib/lambs'
+import type { MilkCurvePoint } from '../lib/cardInfo'
+import MilkCurveSpark from './MilkCurveSpark'
+import LambCurve from './LambCurve'
+import { DEFAULT_GAIN_LIMITS, LEVEL_CLASS } from '../lib/lambGainLimits'
 
 // Legende der Dashboard-Karten (Knopf ⓘ): eine Musterkarte mit erfundenen Werten, gerendert mit derselben Karte wie
 // im Dashboard, darunter jedes Element mit einem Beispiel und seiner Bedeutung.
@@ -58,6 +63,9 @@ const SAMPLE: BoardCard = {
   sccLevels: SCC_LEVELS,
   trend: 'fallend',
   weighings: 4,
+  lactationStart: '2026-10-21',
+  lastScc: { value: 105, date: '2026-11-04' },
+  lastLabTest: { date: '2026-11-04', scc: 105, lab: true, milk: 2.1, fat: 6.2, protein: 5.1, lactose: 4.8, urea: 28 },
   intervalDays: 362,
   lambMilk: { lambs: 2, missing: 1, totalKg: 52, perDay: 1.9 },
   breedingValue: 112,
@@ -79,7 +87,69 @@ const SAMPLE_CATTLE_MEAT: MeatValue = {
   net: 3000,
   basis: { classLabel: 'VK T3', classAssumed: true, classNote: 'nicht klassiert, Annahme T3', liveKg: 625, yieldPct: 0.48, weightMeasured: false, weightNote: 'Messband', priceNote: 'VK T3 10.00', priceWeek: 'Proviande', fees: 0 },
 }
-const ALL_FIELDS: CardFieldKey[] = ['weaned', 'lambMilk', 'milk', 'scc', 'spark', 'ltl', 'zw', 'litter', 'interval', 'meat']
+const ALL_FIELDS: CardFieldKey[] = ['weaned', 'lambMilk', 'milk', 'scc', 'spark', 'ltl', 'zw', 'litter', 'interval', 'weighings', 'contents', 'milkCurve', 'meat']
+// erfundene Milch dieser Laktation: Prüfungen voll, Milchwägungen (× Melkungen) hohl
+const SAMPLE_MILK: MilkCurvePoint[] = [
+  { date: '2026-10-28', dim: 7, kg: 1.6, official: false },
+  { date: '2026-11-04', dim: 14, kg: 2.1, official: true },
+  { date: '2026-11-10', dim: 20, kg: 1.9, official: false },
+]
+// erfundenes Lamm mit drei Wägungen
+const SAMPLE_LAMB: Lamb = {
+  key: 'muster-lamm',
+  offspringId: null,
+  animalId: 'muster-lamm',
+  earTag: 'CH113999990024',
+  lauf_nr: '456',
+  name: null,
+  sex: 'w',
+  birthDate: '2026-10-01',
+  ageDays: 44,
+  damId: null,
+  litter: 2,
+  litterIndex: 1,
+  reportedAt: null,
+  birthWeight: 4.2,
+  weights: [
+    { date: '2026-10-22', kg: 9.8 },
+    { date: '2026-11-11', kg: 14.6 },
+  ],
+  gainPerDay: 254,
+  birthEstimate: null,
+  gainEstimated: null,
+  weanDate: null,
+  nursing: true,
+  bucketFrom: null,
+  suckling: true,
+}
+const SAMPLE_YOUNG: BoardCard = {
+  ...SAMPLE,
+  id: 'muster-lamm',
+  laufNr: '456',
+  earTag: 'CH113999990024',
+  shortTag: '9999.9002',
+  birthDate: '2026-10-01',
+  ageMonths: 1,
+  nursing: 0,
+  lastBirth: null,
+  daysSinceBirth: null,
+  parity: null,
+  lactationNumber: null,
+  litterMean: null,
+  lastLitterSize: null,
+  litterAlive: null,
+  litterDead: null,
+  levels: [],
+  sccLevels: [],
+  trend: null,
+  weighings: 0,
+  lactationStart: null,
+  lastScc: null,
+  lastLabTest: null,
+  lambMilk: null,
+  reasons: [],
+  reasonScore: 0,
+}
 
 function Item({ sample, title, children }: { sample: ReactNode; title: string; children: ReactNode }) {
   return (
@@ -100,7 +170,9 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
   const young = sheep ? 'Lämmer' : 'Kälber'
   return (
     <Modal title="Legende der Karten" onClose={onClose} dirty={false}>
-      <p className="mb-2 text-sm text-gray-700">Musterkarte mit erfundenen Werten. Welche Zeilen auf den Karten stehen, wählst du im Menü «Karte».</p>
+      <p className="mb-2 text-sm text-gray-700">
+        Musterkarten mit erfundenen Werten. Welche Zeilen auf den Karten stehen, wählst du im Menü «Karte»: <b>Nach Tier (Vorschlag)</b> zeigt jeder Karte das Wichtigste für ihr Tier (Laktierende: Wägung, Gehalte und Milch dieser Laktation; {young}: Gewicht und Zunahmen; Galt: erwartete Geburt und Belegung; {sheep ? 'Böcke' : 'Stiere'}: Zuchtwert und Fleischwert), je Gruppe von Tieren änderbar. <b>Eigene Auswahl für alle</b> zeigt auf allen Karten dieselben Zeilen. Minigrafiken antippen (am PC: mit der Maus darauf zeigen) nennt die wichtigsten Zahlen dazu.
+      </p>
       <div className="pointer-events-none mb-3 rounded-xl bg-gray-100 p-2" aria-label="Musterkarte">
         <BoardCardView
           card={SAMPLE}
@@ -117,8 +189,29 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
           onDragCard={() => undefined}
           onDragHandle={() => undefined}
           meat={sheep ? SAMPLE_MEAT : SAMPLE_CATTLE_MEAT}
+          lastMilk={{ date: '2026-11-10', kg: 0.95, perMilking: true }}
+          milkPoints={SAMPLE_MILK}
           fields={ALL_FIELDS.filter((k) => sheep || (k !== 'litter' && k !== 'lambMilk'))}
         />
+        <div className="mt-2">
+          <BoardCardView
+            card={SAMPLE_YOUNG}
+            moduleKey={sheep ? 'dairy_schafe' : 'dairy'}
+            today="2026-11-14"
+            colors={[]}
+            filterNames={[]}
+            selected={false}
+            expanded={false}
+            pendingTo={null}
+            canDrag={false}
+            onSelect={() => undefined}
+            onToggle={() => undefined}
+            onDragCard={() => undefined}
+            onDragHandle={() => undefined}
+            lamb={SAMPLE_LAMB}
+            fields={['growth']}
+          />
+        </div>
       </div>
 
       <ul>
@@ -175,7 +268,7 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
         <Item title="Laktationen (Minigrafik)" sample={<LactationSpark levels={LEVELS} scc={SCC_LEVELS} />}>
           Ein Balken je Laktation, die Zahl darunter ist die Laktationsnummer. Die Höhe zeigt das Leistungsniveau gegenüber der Herde, die gestrichelte Linie ist das Herdenmittel (100 %).<br />
           <span className="font-semibold text-gray-900">Dunkel</span>: abgeschlossene Laktation ab 80 % der Herde. <span className="font-semibold text-orange-600">Orange</span>: unter 80 % der Herde (hier die 3.). <span className="font-semibold text-gray-600">Hell mit gestricheltem Rand</span>: laufende Laktation, noch nicht abgeschlossen.<br />
-          <span className="font-semibold text-red-600">Rote Linie</span>: Zellzahl im Mittel je Laktation (eigene Skala von 50'000 unten bis 2 Mio. oben, logarithmisch). Steigt die Linie, hat das Tier mehr Zellen.
+          <span className="font-semibold text-red-600">Rote Linie</span>: Zellzahl im Mittel je Laktation (eigene Skala von 50'000 unten bis 2 Mio. oben, logarithmisch). Steigt die Linie, hat das Tier mehr Zellen. Antippen (am PC: Maus darauf) nennt je Laktation die % der Herde und die Zellzahl.
         </Item>
         {sheep && (
           <Item title="Milch der Lämmer" sample={<span className="text-[0.73rem] text-gray-700">≈ 1.9 kg/Tag · 52 kg</span>}>
@@ -199,8 +292,28 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
         <Item title={sheep ? 'Ablammung' : 'Abkalbung'} sample={<span className="text-[0.73rem] text-gray-700">21.10.2026 (24 Tage)</span>}>
           Datum der letzten Geburt und die Tage seither.
         </Item>
-        <Item title="Wägungen" sample={<span className="text-[0.73rem] text-gray-700">4</span>}>
-          Anzahl Milchwägungen (Prüfungen) der laufenden Laktation, also seit der letzten Geburt.
+        <Item title="Letzte Wägung" sample={<span className="text-[0.73rem] text-gray-700">1.0 kg · vor 4 T. (4 W.)</span>}>
+          Zuletzt gewogene Milch dieser Laktation (auch die eigene Milchwägung, dann je Melkung) und vor wie vielen Tagen. In Klammern die Anzahl offizieller Prüfungen mit Gehalten seit der letzten Geburt. Fehlt eine Wägung, steht «keine in dieser Laktation». Ohne das Feld «Gehalte» steht hier auch die Zellzahl der letzten Prüfung.
+        </Item>
+        <Item title="Gehalte" sample={<span className="text-[0.73rem] text-gray-700">F 6.2 · E 5.1 · ZZ 105' · vor 10 T.</span>}>
+          Fett %, Eiweiss % und Zellzahl (in Tausend je ml) der letzten Prüfung mit Labor in dieser Laktation, und vor wie vielen Tagen. Laktose und Harnstoff stehen in der Info (am PC Maus darauf, sonst Karte aufklappen).
+        </Item>
+        <Item title="Milch dieser Laktation (Minigrafik)" sample={<MilkCurveSpark points={SAMPLE_MILK} width={96} />}>
+          Milch in kg je Tag über die Laktationstage. <b>Volle Punkte</b>: offizielle Prüfung (Tagesmilch). <b>Hohle Punkte</b>: eigene Milchwägung mal Melkungen pro Tag (Einstellung «Milch gegen Futter»). Antippen zeigt letzte und höchste Menge mit Laktationstag, den Schnitt und die Anzahl.
+        </Item>
+        <Item
+          title="Gewicht und Tageszunahme (Minigrafik)"
+          sample={
+            <span className="flex w-24 flex-col items-center gap-0.5">
+              <LambCurve lamb={SAMPLE_LAMB} limits={DEFAULT_GAIN_LIMITS[species]} compact showGain={false} className="w-full" />
+              <span className={`rounded px-1 text-[0.73rem] font-semibold ${LEVEL_CLASS.gut}`}>254 g/Tag</span>
+            </span>
+          }
+        >
+          Nur bei {young}: letzte Wägung und vor wie vielen Tagen, darunter der Gewichtsverlauf und die Tageszunahme seit der Geburt in der Ampelfarbe (Grenzen wie unter Jungtiere → Wägen), daneben «zuletzt» die Zunahme seit der vorletzten Wägung. «≈» heisst mit geschätztem Geburtsgewicht gerechnet. Ohne Wägung steht «noch nicht gewogen».
+        </Item>
+        <Item title="Erwartete Geburt" sample={<span className="text-[0.73rem] text-gray-700">12.02.2027 · in 90 T. · trächtig</span>}>
+          Aus der letzten Belegung plus Tragzeit, sonst aus einer Trächtigkeitsuntersuchung mit Wochen. «trächtig» = untersucht, «belegt» = nur belegt. Ist der Termin vorbei, steht rot «überfällig». «– (leer)»: nach der Belegung leer untersucht.
         </Item>
         <Item title={sheep ? 'Zwischenablammzeit' : 'Zwischenkalbezeit'} sample={<span className="text-[0.73rem] text-gray-700">Ø 362 Tage</span>}>
           Mittlere Tage zwischen zwei Geburten, ab zwei Geburten.

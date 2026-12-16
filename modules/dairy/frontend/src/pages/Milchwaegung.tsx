@@ -31,8 +31,10 @@ import DeviceGroupsDialog, { ListDownIcon } from '../components/DeviceGroupsDial
 import { daySummary, daySummaryText, deleteMilkDay } from '../lib/milkDayDelete'
 import MilkTip from '../components/MilkTip'
 import LactationSpark from '../components/LactationSpark'
+import ChartTip, { type ChartTipData } from '@fmis/core/ChartTip'
+import { sparkTip } from '../lib/cardInfo'
 import { LitterLambs } from '../components/NursingLambs'
-import { lactationDataStamp, lactationText, litterText, loadLactationBars, loadLitters, type LactationBars, type LitterInfo } from '../lib/milkRowInfo'
+import { lactationDataStamp, litterText, loadLactationBars, loadLitters, type LactationBars, type LitterInfo } from '../lib/milkRowInfo'
 import HoldButton from '../components/HoldButton'
 import { lightText, milkLight, skipsWeighing, type Light, type MilkLight } from '../lib/milkLight'
 import { WatchlistPicker } from '../components/AnimalWarnings'
@@ -1789,10 +1791,10 @@ function BankTable({
                       </td>
                       <td className="px-0.5 py-0.5 align-middle">
                         {(barsOf || litter) && (
-                          <MilkTip text={[barsOf ? lactationText(barsOf) : null, litter ? litterText(litter, sheep) : null].filter(Boolean).join('. ')} className="mx-auto flex flex-col items-center">
+                          <ChartTip data={rowChartTip(barsOf, litter ? litterText(litter, sheep) : null)} className="mx-auto flex flex-col items-center">
                             {barsOf && <LactationSpark levels={barsOf.levels} scc={barsOf.scc} small />}
                             {litter && <LitterLambs litter={litter} sheep={sheep} />}
-                          </MilkTip>
+                          </ChartTip>
                         )}
                       </td>
                       <td className="px-1 py-0 align-middle">
@@ -2069,4 +2071,11 @@ function GroupCheck({ moduleKey, date, animalIds, labels }: { moduleKey: string;
       )}
     </div>
   )
+}
+
+/** Info zu Laktationen und letztem Wurf einer Zeile: Zahlen je Laktation (lib/cardInfo.ts sparkTip), der Wurf als Satz */
+function rowChartTip(bars: LactationBars | undefined, litter: string | null): ChartTipData {
+  if (!bars) return { title: 'Letzter Wurf', rows: [], note: litter ?? undefined }
+  const t = sparkTip(bars.levels, bars.scc)
+  return { ...t, note: [litter, t.note].filter(Boolean).join('. ') || undefined }
 }

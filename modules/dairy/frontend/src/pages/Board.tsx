@@ -45,6 +45,9 @@ import { buildLanes, loadList, moveKey, orderColumns, saveList } from '../lib/co
 import { useColumnReorder } from '../hooks/useColumnReorder'
 import CardLegend from '../components/CardLegend'
 import { loadCardFields, saveCardFields, type CardFieldKey } from '../lib/cardFields'
+import { answerModeHint, CARD_PROFILES, cardProfile, loadCardMode, loadProfileOverrides, needsModeHint, PROFILE_DEFAULTS, profileFields, saveProfileOverrides, setProfileFields, type CardMode, type CardProfile, type ProfileOverrides } from '../lib/cardProfiles'
+import { dueInfo, milkCurvePoints, type MilkCurvePoint } from '../lib/cardInfo'
+import { loadGainLimits, type GainLimits } from '../lib/lambGainLimits'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
 import NumberInput from '@fmis/core/NumberInput'
 import { columnKey, buildCards, buildColumns, cardsInColumn, SORTS, sortCards, type BoardCard, type BoardColumn, type SortKey } from '../lib/board'
@@ -58,7 +61,7 @@ import { loadChoicesByKey } from '../lib/breedingChoice'
 import ChoiceDialog from '../components/ChoiceDialog'
 import { ChTaxDialog, WeightDialog } from '../components/CarcassSection'
 import { lambValue as computeLambValue, lambValueTip, loadLambValueSettings } from '../lib/lambValue'
-import { bucketByDam, companionsByDam, loadLambs, nursingByDam, sucklingLambsByDam, type DamLambs } from '../lib/lambs'
+import { bucketByDam, companionsByDam, loadLambs, nursingByDam, sucklingLambsByDam, type DamLambs, type Lamb } from '../lib/lambs'
 import { planCompanions } from '@fmis/tiere/lib/companions'
 import { estimateAll, loadParentLinks } from '../lib/breedingEstimate'
 import { DEFAULT_LAMB_MILK, loadLambMilkSettings, milkByDam, saveLambMilkSettings, type LambMilkSettings } from '../lib/lambMilk'
@@ -221,14 +224,41 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     if (!editGroup && !editList && !exportOnly) setRecorderFor(null)
   }, [editGroup, editList, exportOnly])
   const [cardFields, setCardFields] = useState<CardFieldKey[]>(() => loadCardFields(moduleKey))
+  // Kartenfelder «Nach Tier» (lib/cardProfiles.ts): Modus, Abweichungen je Profil, einmaliger Vorschlag
+  const [cardMode, setCardModeState] = useState<CardMode>(() => loadCardMode(moduleKey))
+  const [profileOv, setProfileOv] = useState<ProfileOverrides>(() => loadProfileOverrides(moduleKey))
+  const [modeHint, setModeHint] = useState(() => needsModeHint(moduleKey))
+  // Wahl im Menü oder im Vorschlag: Modus merken, der Vorschlag ist damit erledigt
+  function setCardMode(m: CardMode) {
+    setCardModeState(m)
+    answerModeHint(moduleKey, m)
+    setModeHint(false)
+  }
+  function changeProfileOv(next: ProfileOverrides) {
+    setProfileOv(next)
+    saveProfileOverrides(moduleKey, next)
+  }
   const [meatSettings, setMeatSettings] = useState<MeatSettings>(() => loadMeatSettings(moduleKey))
   const proviande = useProviandePrices(species)
   const meatPrices = useMemo(() => ({ lamb: proviande?.young ?? FALLBACK_MEAT_PRICES.lamb, sheep: proviande?.adult ?? FALLBACK_MEAT_PRICES.sheep, week: proviande?.week ?? null }), [proviande])
   const meatDate = meatSettings.slaughterDate || today
   // Milch gegen Futter bis zur nächsten Geburt: Kartenfeld und Formelsuche («Bilanz < 0», «Tagesmilch < 0.8»)
   const milkFeedSettings = useMilkFeedSettings(moduleKey, species)
-  const milkFeedOn = cardFields.includes('milkFeed')
   const milkData = useQuery((pg) => loadMilkFeedData(pg, today, lambMilkSettings), [today, lambMilkSettings]).data
+  // Profil je Tier (trocken auch aus dem Trockenstellen) und seine Felder; «Eigene Auswahl»: dieselben für alle
+  const profileById = useMemo(() => new Map(cards.map((c) => [c.id, cardProfile({ ...c, dry: c.dry || !!milkData?.dry.has(c.id) })])), [cards, milkData])
+  const fieldsByProfile = useMemo(() => Object.fromEntries(CARD_PROFILES.map((p) => [p, profileFields(p, species, profileOv)])) as Record<CardProfile, CardFieldKey[]>, [species, profileOv])
+  /** Felder, die auf irgendeiner Karte stehen können: dafür Daten laden und Einstellungen zeigen */
+  const activeFields = useMemo<CardFieldKey[]>(
+    () => (cardMode === 'eigene' ? cardFields : [...new Set([...new Set(profileById.values())].flatMap((p) => fieldsByProfile[p]))]),
+    [cardMode, cardFields, profileById, fieldsByProfile],
+  )
+  const profileCounts = useMemo(() => {
+    const n = Object.fromEntries(CARD_PROFILES.map((p) => [p, 0])) as Record<CardProfile, number>
+    for (const p of profileById.values()) n[p]++
+    return n
+  }, [profileById])
+  const milkFeedOn = activeFields.includes('milkFeed')
   const weanDay = loadRules(moduleKey, species).absetzenDay
   const milkFeedById = useMemo(() => {
     const m = new Map<string, MilkFeed>()
@@ -245,7 +275,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   // Rindvieh: Schlachtwert nach Gewicht und CH-TAX (lib/carcassValue.ts), nur geladen, wenn Karte oder Summe ihn zeigt
   const [cattleSettings, setCattleSettings] = useState<CattleSettings>(() => loadCattleSettings(moduleKey))
   const cattlePrices = useCattlePrices()
-  const cattleOn = species === 'cattle' && (cardFields.includes('meat') || totals.meat)
+  const cattleOn = species === 'cattle' && (activeFields.includes('meat') || totals.meat)
   const cattleData = useQuery((pg) => (cattleOn ? loadCattleData(pg, cattlePrices.prices) : Promise.resolve(null)), [cattleOn, cattlePrices.prices]).data
   const cattleDate = cattleSettings.slaughterDate || today
   // Platz beim Transport je Spalte (Σ Summen → Transport): Gewicht je Tier nur laden, wenn gewählt
@@ -272,9 +302,9 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
       )
     return m
   }, [milkData, cards, species, today, weanDay, milkFeedSettings, totals])
-  const meatById = useMemo(() => (cardFields.includes('meat') ? meatAll : new Map<string, MeatValue | null>()), [meatAll, cardFields])
+  const meatById = useMemo(() => (activeFields.includes('meat') ? meatAll : new Map<string, MeatValue | null>()), [meatAll, activeFields])
   // Fleischwert in Gebrauch (Karte oder Spaltensumme): dann stehen seine Einstellungen unter «⚙️ Einstellungen»
-  const meatUsed = cardFields.includes('meat') || totals.meat
+  const meatUsed = activeFields.includes('meat') || totals.meat
 
   // Suchfeld: Freitext und Formeln wie «ZZ > 200» (lib/boardQuery.ts), Sortierung nach dem Filter vorschlagen (core/query)
   const queryCtx = useMemo<QueryContext>(
@@ -289,14 +319,19 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   )
   const q = useListQuery({ storage: `${moduleKey}_board`, fields: QUERY_FIELDS, ctx: queryCtx, texts: boardTexts, defaultSort: 'nr', validSorts: SORTS.map((x) => x.key) })
   const sort = q.sortKey
-  // Sortierter Wert steht auf der Karte, auch wenn das Feld nicht gewählt ist
-  const shownFields = useMemo<CardFieldKey[]>(() => {
+  // Sortierter Wert steht auf der Karte, auch wenn das Feld nicht gewählt ist (in beiden Modi)
+  const autoField = useMemo<CardFieldKey | null>(() => {
     const byFilter = sort === QUERY_SORT_KEY && q.auto && ['tagebel', 'belegungen'].includes(q.auto.field.key)
-    const auto: CardFieldKey | null = sort === 'lambValue' ? 'lambValue' : sort === 'service' || byFilter ? 'service' : null
-    return auto && !cardFields.includes(auto) ? [...cardFields, auto] : cardFields
-  }, [sort, cardFields, q.auto])
+    return sort === 'lambValue' ? 'lambValue' : sort === 'service' || byFilter ? 'service' : null
+  }, [sort, q.auto])
+  const shownFields = useMemo(() => {
+    const add = (f: CardFieldKey[]) => (autoField && !f.includes(autoField) ? [...f, autoField] : f)
+    return { eigene: add(cardFields), profile: Object.fromEntries(CARD_PROFILES.map((p) => [p, add(fieldsByProfile[p])])) as Record<CardProfile, CardFieldKey[]> }
+  }, [autoField, cardFields, fieldsByProfile])
+  /** Felder auf der Karte eines Tiers */
+  const shownFor = useCallback((c: BoardCard) => (cardMode === 'eigene' ? shownFields.eigene : shownFields.profile[profileById.get(c.id) ?? 'galt']), [cardMode, shownFields, profileById])
   // Zucht-Mehrwert der Jungtiere aus der Abstammung (lib/lambValue.ts): Daten der Lämmerauswahl, nur wenn das Feld gewählt oder danach sortiert ist
-  const lambValueOn = cardFields.includes('lambValue') || sort === 'lambValue'
+  const lambValueOn = activeFields.includes('lambValue') || sort === 'lambValue'
   const lambData = useQuery((pg) => (lambValueOn ? loadLambSelection(pg, species, today) : Promise.resolve(null)), [lambValueOn, species, today]).data
   const lambValueById = useMemo(() => {
     const m = new Map<string, CardLambValue>()
@@ -327,8 +362,8 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   // feste Skala (bis MEAT_BAR_MAX Fr.) mit den Grenzen schwere Aue und schweres Lamm T3/H3/C3
   const meatLimitList = useMemo(() => buildMeatLimits(meatSettings, { ...meatPrices, lambH: proviande?.youngH ?? null, lambC: proviande?.youngC ?? null }), [meatSettings, meatPrices, proviande])
   // Einstellungen der Kartenwerte: ein Knopf blendet alle ein oder aus (gemerkt je Gerät), standardmässig aus
-  const lambMilkSettingsUsed = species === 'sheep' && (cardFields.includes('lambMilk') || cardFields.includes('dailyMilk') || cardFields.includes('milkFeed'))
-  const anySettings = meatUsed || cardFields.includes('milkFeed') || lambMilkSettingsUsed
+  const lambMilkSettingsUsed = species === 'sheep' && (activeFields.includes('lambMilk') || activeFields.includes('dailyMilk') || activeFields.includes('milkFeed'))
+  const anySettings = meatUsed || activeFields.includes('milkFeed') || lambMilkSettingsUsed
   const settingsKey = `${moduleKey}_board_settings_open`
   const [showSettings, setShowSettings] = useState(() => {
     try {
@@ -470,15 +505,36 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const emptyHidden = visibleColumns.length - shownColumns.length
   const columnCards = useCallback((col: BoardColumn) => (q.queryCompare && sort === QUERY_SORT_KEY ? [...cardsInColumn(col, shown, groupOf)].sort(q.queryCompare) : sortCards(cardsInColumn(col, shown, groupOf), sort as SortKey, (c) => lambValueById.get(c.id)?.francs ?? null)), [shown, groupOf, sort, q.queryCompare, lambValueById])
 
+  // Jungtiere (Kartenfeld «Gewicht und Tageszunahme»): aus loadMilkFeedData, nur wenn das Feld irgendwo steht
+  const growthOn = activeFields.includes('growth')
+  const lambByAnimal = useMemo(() => {
+    const m = new Map<string, Lamb>()
+    if (growthOn) for (const l of milkData?.lambs ?? []) if (l.animalId) m.set(l.animalId, l)
+    return m
+  }, [growthOn, milkData])
+  const gainLimits = useMemo<GainLimits>(() => loadGainLimits(species), [species])
+  // Milch dieser Laktation (Minigrafik): Punkte je Tier, nur wenn das Feld irgendwo steht
+  const milkCurveOn = activeFields.includes('milkCurve')
+  const milkPointsById = useMemo(() => {
+    const m = new Map<string, MilkCurvePoint[]>()
+    if (milkCurveOn && milkData)
+      for (const c of cards) {
+        const pts = milkCurvePoints(milkData.series.get(c.id), c.lactationStart ?? c.lastBirth, milkFeedSettings.milkingsPerDay)
+        if (pts.length) m.set(c.id, pts)
+      }
+    return m
+  }, [milkCurveOn, milkData, cards, milkFeedSettings.milkingsPerDay])
+
   // Werte aus Nebentabellen je Karte: dieselben Quellen für die Karte und den Export
   const cardExtras = useCallback(
     (c: BoardCard) => ({
       meat: meatById.get(c.id) ?? null,
-      milkFeed: milkFeedOn || cardFields.includes('dailyMilk') ? (milkFeedById.get(c.id) ?? null) : null,
+      milkFeed: milkFeedOn || activeFields.includes('dailyMilk') ? (milkFeedById.get(c.id) ?? null) : null,
       lastMilk: milkData?.samples.get(c.id) ?? null,
       lambValue: lambValueById.get(c.id) ?? null,
+      lamb: lambByAnimal.get(c.id) ?? null,
     }),
-    [meatById, milkFeedOn, cardFields, milkFeedById, milkData, lambValueById],
+    [meatById, milkFeedOn, activeFields, milkFeedById, milkData, lambValueById, lambByAnimal],
   )
 
   /** Tiere einer Spalte exportieren, wie sie angezeigt werden (Filter, Suche, Sortierung, gewählte Eigenschaften) */
@@ -495,7 +551,9 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         return
       }
       const titleOf = col.kind === 'list' ? `Merkliste ${col.title}` : col.id ? `Gruppe ${col.title}` : col.title
-      const table = buildExportTable(list, shownFields, cardExtras)
+      // «Nach Tier»: alle Felder, die auf Karten dieser Spalte stehen
+      const fields = cardMode === 'eigene' ? shownFields.eigene : [...new Set(list.flatMap(shownFor))]
+      const table = buildExportTable(list, fields, (c) => ({ ...cardExtras(c), due: dueInfo(c, species, today) }))
       if (what === 'csv') downloadFile(file, tableCsv(table), CSV_TYPE)
       else {
         const sortText = sort === QUERY_SORT_KEY ? `nach Filter (${q.suggestion?.label ?? ''})` : (SORTS.find((x) => x.key === sort)?.label ?? sort)
@@ -718,8 +776,11 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
                   groupChoices={col.kind === 'group' && canMove ? [...groups.filter((g) => g.id !== col.id).map((g) => ({ id: g.id as string | null, name: g.name })), ...(col.id ? [{ id: null, name: 'Ohne Gruppe' }] : [])] : undefined}
                   onMoveToGroup={col.kind === 'group' && canMove ? (id) => moveToDraft([c.id], id) : undefined}
                   {...cardExtras(c)}
+                  meat={shownFor(c).includes('meat') ? (meatById.get(c.id) ?? null) : null}
+                  milkPoints={milkPointsById.get(c.id)}
+                  gainLimits={gainLimits}
                   meatLimits={species === 'sheep' ? meatLimitList : undefined}
-                  fields={shownFields}
+                  fields={shownFor(c)}
                   verdict={verdictById.get(c.id)?.verdict ?? null}
                   money={verdictById.get(c.id)?.money ?? null}
                   pointerDown={pointerDown}
@@ -856,11 +917,17 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
           />
           <CardFieldsMenu
             species={species}
+            mode={cardMode}
+            onMode={setCardMode}
             selected={cardFields}
             onChange={(next) => {
               setCardFields(next)
               saveCardFields(moduleKey, next)
             }}
+            profileFields={fieldsByProfile}
+            onProfileChange={(p, next) => changeProfileOv(setProfileFields(profileOv, p, species, next))}
+            onProfileReset={(p) => changeProfileOv(setProfileFields(profileOv, p, species, PROFILE_DEFAULTS[p]))}
+            profileCounts={profileCounts}
           />
           <button
             type="button"
@@ -1127,10 +1194,23 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         </div>
       )}
 
-      <div ref={bar} className="follow-header z-10 -mx-1.5 flex items-center gap-2 bg-gray-50 px-1.5 py-1 sm:-mx-3 sm:px-3">
+      <div ref={bar} className="follow-header z-20 -mx-1.5 flex items-center gap-2 bg-gray-50 px-1.5 py-1 sm:-mx-3 sm:px-3">
         <ViewTabs />
         <ColumnJump columns={shownColumns.map((c) => ({ key: c.key, kind: c.kind, title: c.title, count: columnCards(c).length }))} scroller={scroller} onJump={jumpToColumn} />
       </div>
+      {modeHint && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-sm text-gray-800" role="status">
+          <span className="min-w-0 flex-1">Neu: Karten zeigen je Tier das Wichtigste (Laktierende: Wägung und Gehalte, {species === 'sheep' ? 'Lämmer' : 'Kälber'}: Zunahmen).</span>
+          <span className="flex gap-2">
+            <button type="button" onClick={() => setCardMode('tier')} className="min-h-11 rounded-lg bg-brand-700 px-3 font-semibold text-white">
+              Übernehmen
+            </button>
+            <button type="button" onClick={() => setCardMode('eigene')} className="min-h-11 rounded-lg border-2 border-gray-300 bg-white px-3">
+              So lassen
+            </button>
+          </span>
+        </div>
+      )}
       <div ref={scroller} className={`flex snap-x snap-mandatory items-start gap-2 overflow-x-auto pb-4 ${stall ? '' : 'sm:snap-none'} sm:gap-3`}>
         {buildLanes(shownColumns, collapsed).map((lane) =>
           lane.kind === 'column' ? (
@@ -1436,6 +1516,9 @@ function ColumnCard({
   milkFeed,
   lastMilk,
   lambValue,
+  lamb,
+  milkPoints,
+  gainLimits,
   meatLimits,
   fields,
   verdict,
@@ -1465,6 +1548,9 @@ function ColumnCard({
   milkFeed?: MilkFeed | null
   lastMilk?: MilkSample | null
   lambValue?: CardLambValue | null
+  lamb?: Lamb | null
+  milkPoints?: MilkCurvePoint[]
+  gainLimits?: GainLimits
   /** Grenzen im Balken (feste Skala) */
   meatLimits?: MeatLimit[]
   fields?: CardFieldKey[]
@@ -1495,6 +1581,9 @@ function ColumnCard({
       milkFeed={milkFeed}
       lastMilk={lastMilk ?? null}
       lambValue={lambValue ?? null}
+      lamb={lamb ?? null}
+      milkPoints={milkPoints}
+      gainLimits={gainLimits}
       milkFeedSettings={milkFeedSettings}
       meatLimits={meatLimits}
       fields={fields}

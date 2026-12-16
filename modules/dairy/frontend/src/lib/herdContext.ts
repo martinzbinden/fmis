@@ -65,7 +65,7 @@ export interface AnimalContext {
   /** Für die Karte: Beginn der laufenden Laktation (letzte Geburt oder Abkalbedatum der letzten Milchprüfung, das
    * spätere; auch für Tiere ohne erfasste Geburt) und ihre Milchprüfungen; `lab` = mit Gehalten (offiziell, SMG) */
   lactationStart: string | null
-  lactationTests: { date: string; scc: number | null; lab: boolean }[]
+  lactationTests: LactationTest[]
   breedingValues: Record<string, BreedingValueEntry>
   lactationNumber: number | null
   /** Tage mit Krankheit/Behandlung im Journal der letzten 12 Monate. */
@@ -78,6 +78,21 @@ export interface AnimalContext {
   ageMonths: number | null
   /** Zellzahl je Laktation: geometrisches Mittel der Proben (Tsd./ml), aufsteigend nach Laktation */
   sccByLactation: SccLevel[]
+}
+
+/** Milchprüfung der laufenden Laktation (Karte: Felder «Letzte Wägung», «Gehalte», «Milch dieser Laktation») */
+export interface LactationTest {
+  date: string
+  scc: number | null
+  /** mit Gehalten (offiziell, SMG) */
+  lab: boolean
+  /** Tagesmilch kg */
+  milk: number | null
+  fat: number | null
+  protein: number | null
+  lactose: number | null
+  /** Harnstoff mg/dl */
+  urea: number | null
 }
 
 export interface SccLevel {
@@ -102,7 +117,7 @@ export function sccByLactation(tests: { lactation_number?: unknown; cell_count: 
 }
 
 /** Laufende Laktation für die Karte (Feld «Letzte Wägung»): Tests sind nach Datum sortiert. */
-function cardLactation(tests: Record<string, unknown>[], lastBirth: string | null): { lactationStart: string | null; lactationTests: { date: string; scc: number | null; lab: boolean }[] } {
+function cardLactation(tests: Record<string, unknown>[], lastBirth: string | null): { lactationStart: string | null; lactationTests: LactationTest[] } {
   const last = tests[tests.length - 1]
   const testCalving = last ? isoDate(last.calving_date) : null
   const start = [lastBirth, testCalving].filter((d): d is string => !!d).sort().pop() ?? null
@@ -111,7 +126,16 @@ function cardLactation(tests: Record<string, unknown>[], lastBirth: string | nul
     lactationStart: start,
     lactationTests: tests
       .filter((t) => (isoDate(t.test_date) ?? '') >= start)
-      .map((t) => ({ date: isoDate(t.test_date)!, scc: num(t.cell_count), lab: num(t.protein_pct) != null || num(t.fat_pct) != null })),
+      .map((t) => ({
+        date: isoDate(t.test_date)!,
+        scc: num(t.cell_count),
+        lab: num(t.protein_pct) != null || num(t.fat_pct) != null,
+        milk: num(t.milk_kg),
+        fat: num(t.fat_pct),
+        protein: num(t.protein_pct),
+        lactose: num(t.lactose_pct),
+        urea: num(t.urea_mg_dl),
+      })),
   }
 }
 
@@ -150,7 +174,7 @@ export async function loadHerdContext(pg: PGlite, species: Species, today: strin
       'select animal_id, lactation_number, closure_type, milk_kg, fat_kg, protein_kg, days_in_milk, calving_date from lactations where deleted_at is null',
     ),
     pg.query<Record<string, unknown> & { animal_id: string; test_date: unknown; cell_count: unknown }>(
-      `select animal_id, test_date, cell_count, calving_date, lactation_number, milk_kg, fat_pct, protein_pct
+      `select animal_id, test_date, cell_count, calving_date, lactation_number, milk_kg, fat_pct, protein_pct, lactose_pct, urea_mg_dl
        from milk_tests where deleted_at is null order by test_date`,
     ),
     pg.query<Record<string, unknown>>('select * from births where deleted_at is null'),

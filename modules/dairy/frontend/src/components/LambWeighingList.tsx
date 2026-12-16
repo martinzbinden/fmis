@@ -8,6 +8,9 @@ import { damListName, damsOf, weighingDates, weighingsOfDay, sortWeighings, atLe
 import type { Lamb } from '../lib/lambs'
 import { DamTag, LambTag, type DamRef } from './LambTag'
 import LambCurve from './LambCurve'
+import ChartTip from '@fmis/core/ChartTip'
+import { chartTipLabel } from '@fmis/core/chartTip'
+import { lambCurveTip } from '../lib/cardInfo'
 import GainLimitsEditor from './GainLimitsEditor'
 import { gainLevel, LEVEL_CLASS, type GainLimits, type GainSpecies } from '../lib/lambGainLimits'
 import { ActionPanel, LIST_ACTIONS, ToWatchlist, type ListAction } from './ListActions'
@@ -202,10 +205,13 @@ export default function LambWeighingList({
                         type="button"
                         onClick={() => toggleCurve(l.key)}
                         aria-expanded={openCurve.has(l.key)}
-                        aria-label={`Verlauf ${l.title} ${openCurve.has(l.key) ? 'einklappen' : 'aufklappen'}`}
+                        aria-label={`Verlauf ${l.title} ${openCurve.has(l.key) ? 'einklappen' : 'aufklappen'}. ${chartTipLabel(lambCurveTip(l, today))}`}
                         className="flex min-h-11 w-20 shrink-0 items-center rounded-lg"
                       >
-                        <LambCurve lamb={l} limits={limits} compact showGain={false} className="w-full" />
+                        {/* Info nur beim Überfahren mit der Maus: Antippen klappt wie bisher die grosse Grafik auf */}
+                        <ChartTip data={lambCurveTip(l, today)} hoverOnly className="flex w-full items-center">
+                          <LambCurve lamb={l} limits={limits} compact showGain={false} className="w-full" />
+                        </ChartTip>
                       </button>
                       {l.animalId && (
                         <Link to={`../tiere/${l.animalId}`} relative="path" className="flex min-h-11 min-w-9 items-center justify-center text-xl text-brand-700" aria-label="Zum Tier">

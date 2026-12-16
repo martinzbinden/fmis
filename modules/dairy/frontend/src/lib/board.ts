@@ -7,7 +7,7 @@ import type { FieldDef, FilterDef } from '@fmis/core/filters/filterModel'
 import { presetFilter } from '@fmis/core/filters/useSavedFilters'
 import { cullingReasons, reasonScore, type CullingReason, type CullingThresholds } from './culling'
 import type { Species } from './fertility'
-import { cullingInput, type AnimalContext, type SccLevel } from './herdContext'
+import { cullingInput, type AnimalContext, type LactationTest, type SccLevel } from './herdContext'
 import type { LactationLevel, TrendDirection } from './lactationTrend'
 import type { DamMilk } from './lambMilk'
 import type { BreedingEstimate } from './breedingEstimate'
@@ -76,6 +76,8 @@ export interface BoardCard {
   lactationStart?: string | null
   /** Zellzahl der letzten Prüfung dieser Laktation (Tsd./ml) mit Datum; null ohne */
   lastScc?: { value: number; date: string } | null
+  /** letzte Prüfung mit Gehalten (Labor) dieser Laktation; null ohne (Kartenfeld «Gehalte») */
+  lastLabTest?: LactationTest | null
   /** mittlere Tage zwischen zwei Geburten (ab 2 Geburten) */
   intervalDays: number | null
   /** geschätzte Milch der Lämmer des letzten Wurfs (lib/lambMilk.ts); null ohne Lämmer */
@@ -181,6 +183,7 @@ export function buildCards(input: BoardInput): BoardCard[] {
         const t = [...ctx.lactationTests].reverse().find((x) => x.scc != null)
         return t ? { value: t.scc!, date: t.date } : null
       })(),
+      lastLabTest: ctx.lactationTests.filter((t) => t.lab).pop() ?? null,
       intervalDays: birthInterval(ctx),
       lambMilk: input.lambMilk?.get(ref.id) ?? null,
       breedingEstimate: input.breedingEstimates?.get(ref.id) ?? null,

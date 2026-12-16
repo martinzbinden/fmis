@@ -8,6 +8,9 @@ import type { CardFieldKey } from './cardFields'
 import { preselectionLabel, type Preselection } from './lambRecommendation'
 import { CATTLE_BANDS, type MeatValue } from './meatValue'
 import type { MilkFeed, MilkSample } from './milkFeed'
+import type { Lamb } from './lambs'
+import type { DueInfo } from './cardInfo'
+import { buildCurve, lastSegment } from './lambCurve'
 
 /** Was die Karte aus Nebentabellen bekommt (gleiche Quellen wie in Board.tsx) */
 export interface CardExtras {
@@ -15,6 +18,10 @@ export interface CardExtras {
   milkFeed?: MilkFeed | null
   lastMilk?: MilkSample | null
   lambValue?: { francs: number; pct: number } | null
+  /** Jungtier mit Wägungen (Feld «growth») */
+  lamb?: Lamb | null
+  /** erwartete Geburt (Feld «due», lib/cardInfo.ts dueInfo) */
+  due?: DueInfo | null
 }
 
 export interface ExportTable {
@@ -66,8 +73,38 @@ const currentMilk = (c: BoardCard, x: CardExtras) => {
 }
 const meatKind = (m: MeatValue) => (m.basis && CATTLE_BANDS.has(m.band) ? `${m.basis.classLabel}${m.basis.classAssumed ? '?' : ''}` : m.kind)
 
-/** Spalten je Karten-Eigenschaft; die Minigrafik (spark) bekommt keine */
-const FIELD_COLUMNS: Record<Exclude<CardFieldKey, 'spark'>, Col[]> = {
+const lastWeight = (x: CardExtras) => x.lamb?.weights.at(-1) ?? null
+const lambGain = (x: CardExtras) => (x.lamb ? (x.lamb.gainPerDay ?? x.lamb.gainEstimated?.gain ?? null) : null)
+const lastSegmentGain = (x: CardExtras) => {
+  if (!x.lamb) return null
+  const c = buildCurve(x.lamb)
+  return c.segments.length >= 2 ? lastSegment(c) : null
+}
+
+type ExportField = Exclude<CardFieldKey, 'spark' | 'milkCurve'>
+
+/** Spalten je Karten-Eigenschaft; die Minigrafiken (spark, milkCurve) bekommen keine */
+const FIELD_COLUMNS: Record<ExportField, Col[]> = {
+  growth: [
+    { label: 'Gewicht Datum', get: (_c, x) => dateText(lastWeight(x)?.date) },
+    { label: 'Gewicht kg', numeric: true, get: (_c, x) => numText(lastWeight(x)?.kg, 1) },
+    { label: 'Zunahme g/Tag', numeric: true, get: (_c, x) => numText(lambGain(x)) },
+    { label: 'Zunahme geschätzt', get: (_c, x) => (x.lamb && x.lamb.gainPerDay == null && x.lamb.gainEstimated ? 'ja' : '') },
+    { label: 'Zunahme letzter Abschnitt g/Tag', numeric: true, get: (_c, x) => numText(lastSegmentGain(x)?.gain) },
+  ],
+  due: [
+    { label: 'Geburt erwartet', get: (_c, x) => dateText(x.due?.date) },
+    { label: 'Geburt in Tagen', numeric: true, get: (_c, x) => numText(x.due?.days) },
+    { label: 'Geburt Grundlage', get: (c, x) => (x.due?.date ? (c.pregnancy?.result === 'ja' ? 'trächtig untersucht' : 'belegt') : '') },
+  ],
+  contents: [
+    { label: 'Prüfung Datum', get: (c) => dateText(c.lastLabTest?.date) },
+    { label: 'Fett %', numeric: true, get: (c) => numText(c.lastLabTest?.fat, 2) },
+    { label: 'Eiweiss %', numeric: true, get: (c) => numText(c.lastLabTest?.protein, 2) },
+    { label: 'Laktose %', numeric: true, get: (c) => numText(c.lastLabTest?.lactose, 2) },
+    { label: 'Harnstoff mg/dl', numeric: true, get: (c) => numText(c.lastLabTest?.urea) },
+    { label: 'Zellzahl Prüfung (Tsd./ml)', numeric: true, get: (c) => numText(c.lastLabTest?.scc) },
+  ],
   weaned: [
     { label: 'Abgesetzt letzter Wurf', numeric: true, get: (c) => (c.litterAlive == null ? '' : String(weanedOfLastLitter(c))) },
     { label: 'Lebend geboren letzter Wurf', numeric: true, get: (c) => numText(c.litterAlive) },
@@ -141,7 +178,7 @@ const FIELD_COLUMNS: Record<Exclude<CardFieldKey, 'spark'>, Col[]> = {
 }
 
 /** Reihenfolge wie auf der Karte: Abgesetzte im Kopf, dann die Zeilen von CardProps, Zuchtauswahl darunter */
-const FIELD_ORDER: Exclude<CardFieldKey, 'spark'>[] = ['weaned', 'milk', 'scc', 'ltl', 'zw', 'lambValue', 'litter', 'lambing', 'service', 'weighings', 'interval', 'lambMilk', 'meat', 'dailyMilk', 'milkFeed', 'choice']
+const FIELD_ORDER: ExportField[] = ['weaned', 'growth', 'due', 'weighings', 'contents', 'milk', 'scc', 'ltl', 'zw', 'lambValue', 'litter', 'lambing', 'service', 'interval', 'lambMilk', 'meat', 'dailyMilk', 'milkFeed', 'choice']
 
 /** Tabelle (Kopf und Zeilen) aus den Karten einer Spalte, in ihrer Reihenfolge, mit den gewählten Eigenschaften. */
 export function buildExportTable(cards: BoardCard[], fields: readonly CardFieldKey[], extras: (c: BoardCard) => CardExtras): ExportTable {

@@ -55,3 +55,27 @@ describe('viewSync', () => {
   it('anderswo gespeichert, hier unverändert → übernehmen', () => expect(viewSync(cur, view('v', 'x', false, B), viewSignature(A))).toBe('adopt'))
   it('beides geändert', () => expect(viewSync(cur, view('v', 'x', false, B), viewSignature(C))).toBe('conflict'))
 })
+
+describe('Kartenfelder «Nach Tier» in Ansichten', () => {
+  it('Modus und Profile gehören zur Ansicht', () => {
+    const s = memStore({ m_board_card_mode: 'tier', m_board_card_profiles: '{"lamm":{"plus":["zw"],"minus":[]}}' })
+    expect(captureView('m', s)).toEqual({ board_card_mode: 'tier', board_card_profiles: '{"lamm":{"plus":["zw"],"minus":[]}}' })
+  })
+  it('ältere Ansicht ohne die neuen Schlüssel: mit Feldauswahl gilt wie bisher «eigene»', async () => {
+    const { loadCardMode, loadProfileOverrides, answerModeHint, needsModeHint } = await import('./cardProfiles')
+    const s = memStore({ m_board_card_mode: 'tier', m_board_card_profiles: '{"lamm":{"plus":["zw"],"minus":[]}}' })
+    answerModeHint('m', 'tier', s)
+    applyView('m', { board_card_fields: '["milk","scc"]' }, s)
+    expect(loadCardMode('m', s)).toBe('eigene')
+    expect(loadProfileOverrides('m', s)).toEqual({})
+    // der Vorschlag kommt nicht wieder (gehört dem Gerät, nicht der Ansicht)
+    expect(needsModeHint('m', s)).toBe(false)
+  })
+  it('Signatur älterer Ansichten bleibt gleich, solange die neuen Schlüssel fehlen', () => {
+    const old = { board_kinds: 'gruppen', lamb_value: '{}' }
+    // so sah die Signatur vor den neuen Schlüsseln aus (13 Schlüssel)
+    const before = JSON.stringify(['board_card_fields', 'board_hidden_columns', 'board_kinds', 'board_column_order', 'board_collapsed_columns', 'board_totals', 'board_presets', 'board_sort', 'board_sort_auto', 'meat_settings', 'lamb_milk', 'milk_feed_settings', 'lamb_value'].map((k) => (old as Record<string, string>)[k] ?? null))
+    expect(viewSignature(old)).toBe(before)
+    expect(viewSignature({ ...old, board_card_mode: 'tier' })).not.toBe(before)
+  })
+})

@@ -10,7 +10,8 @@ const SCC_MAX = 2000
 /** Mini-Diagramm: Leistungsniveau je Laktation gegen die Herde (Säulen, gestrichelte Linie = Herdenmittel 100 %)
  * und, falls bekannt, die mittlere Zellzahl je Laktation als rote Linie (eigene, logarithmische Skala: höher =
  * mehr Zellen). Die laufende Laktation ist heller mit Rand, Niveaus unter 80 % sind orange.
- * `small`: schmal und niedrig für Tabellenzeilen (Milchwägung), ohne eigenen Tooltip. */
+ * `small`: schmal und niedrig für Tabellenzeilen (Milchwägung). Die Zahlen zeigt der umgebende ChartTip (lib/cardInfo.ts
+ * sparkTip), darum hier kein <title>. */
 export default function LactationSpark({ levels, scc = [], small = false }: { levels: LactationLevel[]; scc?: SccLevel[]; small?: boolean }) {
   const numbers = [...new Set([...levels.map((l) => l.lactation_number), ...scc.map((s) => s.lactation_number)])].sort((a, b) => a - b).slice(-6)
   if (numbers.length === 0) return null
@@ -41,7 +42,6 @@ export default function LactationSpark({ levels, scc = [], small = false }: { le
     .join('\n')
   return (
     <svg role="img" aria-label={`Leistung und Zellzahl je Laktation. ${title.replace(/\n/g, '; ')}`} width={width} height={H + LABEL} viewBox={`0 0 ${width} ${H + LABEL}`} className="shrink-0 overflow-visible">
-      {!small && <title>{title}</title>}
       <line x1={0} x2={width} y1={y(1)} y2={y(1)} stroke="currentColor" strokeDasharray="2 2" className="text-gray-400" />
       {numbers.map((nr, i) => {
         const x = i * (W + GAP)
