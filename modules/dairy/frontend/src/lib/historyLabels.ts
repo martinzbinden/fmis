@@ -72,7 +72,7 @@ export function describeRow(
     case 'milking_slots': {
       const b = snap.bank_id ? lk?.bank.get(String(snap.bank_id)) : undefined
       const where = b ? `Bank ${b.bank_number} vom ${fmtDate(b.session_date)}, Platz ${s(snap.position) ?? '?'}` : `Platz ${s(snap.position) ?? '?'}`
-      return { label: [tier(snap.animal_id, snap.ear_tag), where, kg(snap.milk_kg)].filter(Boolean).join(' · '), link: tierLink(snap.animal_id) }
+      return { label: [tier(snap.animal_id, snap.ear_tag), where, kg(snap.milk_kg), snap.no_weigh ? 'nicht wägen' : null].filter(Boolean).join(' · '), link: tierLink(snap.animal_id) }
     }
     case 'births':
       return { label: `Geburt: ${tier(snap.dam_id)} am ${day(snap.birth_date)}`, link: tierLink(snap.dam_id) }

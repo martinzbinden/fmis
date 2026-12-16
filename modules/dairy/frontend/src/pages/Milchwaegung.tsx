@@ -14,7 +14,7 @@ import { fmtDate, fmtDateTime, isoDate } from '../lib/format'
 import { speciesOf, speciesTerms } from '../lib/species'
 import { usePageSettings } from '@fmis/core/pageSettings'
 import Modal from '@fmis/core/Modal'
-import { readMilkingSettings, saveMilkingSettings, useMilkingSettings, type MilkingNumKey, type MilkingSettings } from '../lib/milkingSettings'
+import { INT_KEYS, readMilkingSettings, saveMilkingSettings, useMilkingSettings, type MilkingNumKey, type MilkingSettings } from '../lib/milkingSettings'
 import { bumpDraft, cancelEntry, confirmEntry, fmtKg, kgOf, pendingSave, setDraft, startEdit as startEntryEdit, syncEntry, tapRow, type MilkEntryState } from '../lib/milkEntry'
 import MilkEntryBar from '../components/MilkEntryBar'
 import type { Animal, MilkingBank, MilkingSlot } from '../types'
@@ -25,7 +25,7 @@ import { notSupersededSql } from '../lib/journal'
 import { MILK_UNTIL_SQL } from '../lib/treatments'
 import NumberInput from '@fmis/core/NumberInput'
 import { activeLists, alertSummary, earTagParts, highlightColors, highlightLegend, highlightMap, lastMilk, loadMilkHistory, newAlerts, type HighlightColor, type MilkDay } from '../lib/milkHighlight'
-import { loadWatchlists, type Watchlist } from '../lib/watchlists'
+import { loadWatchlists, removeEntry, type Watchlist, type WatchlistEntry } from '../lib/watchlists'
 import { isBusy, isUnreachable, quality, readerStatus, type SessionState } from '../lib/milkReader'
 import DeviceGroupsDialog, { ListDownIcon } from '../components/DeviceGroupsDialog'
 import { daySummary, daySummaryText, deleteMilkDay } from '../lib/milkDayDelete'
@@ -34,6 +34,9 @@ import LactationSpark from '../components/LactationSpark'
 import { LitterLambs } from '../components/NursingLambs'
 import { lactationDataStamp, lactationText, litterText, loadLactationBars, loadLitters, type LactationBars, type LitterInfo } from '../lib/milkRowInfo'
 import HoldButton from '../components/HoldButton'
+import { lightText, milkLight, skipsWeighing, type Light, type MilkLight } from '../lib/milkLight'
+import { WatchlistPicker } from '../components/AnimalWarnings'
+import { undoAction } from '@fmis/core/undo'
 import { openPanel } from '@fmis/core/headerPanel'
 import { errorText, notify, notifyError, notifySuccess } from '@fmis/core/toast'
 import { animalProvider, refreshHerdData } from '@fmis/core/animals'
@@ -77,8 +80,10 @@ interface SlotRow extends MilkingSlot {
   animal: Animal | null
   /** Letzter Tag einer offenen Milch-Absetzfrist (Tierjournal, Behandlung). */
   withdrawalUntil: string | null
-  /** letzte Geburt des Tiers (für die Tage in Laktation) */
+  /** letzte Ablammung/Abkalbung bis zum Tag der Wägung (für die Tage in Laktation) */
   lastBirth: string | null
+  /** am Tag der Wägung trockengestellt */
+  dry: boolean
 }
 
 interface BankWithSlots {
@@ -93,15 +98,22 @@ async function loadBanks(pg: PGlite, date: string): Promise<BankWithSlots[]> {
   )
   if (banks.length === 0) return []
   const { rows: slots } = await pg.query<
-    MilkingSlot & { a_id: string | null; a_name: string | null; a_lauf_nr: string | null; a_ear_tag: string | null; withdrawal_until: unknown; last_birth: unknown }
+    MilkingSlot & { a_id: string | null; a_name: string | null; a_lauf_nr: string | null; a_ear_tag: string | null; withdrawal_until: unknown; last_birth: unknown; dry: boolean }
   >(
     `select s.*, a.id as a_id, a.name as a_name, a.lauf_nr as a_lauf_nr, a.ear_tag as a_ear_tag,
        (select max(${MILK_UNTIL_SQL}) from animal_journal j
          where j.animal_id = s.animal_id and j.deleted_at is null and ${notSupersededSql('j')}) as withdrawal_until,
-       (select max(b.birth_date) from births b where b.dam_id = s.animal_id and b.deleted_at is null) as last_birth
+       c.last_birth,
+       exists (select 1 from animal_journal j where j.animal_id = s.animal_id and j.deleted_at is null and j.category = 'trocken' and ${notSupersededSql('j')}
+         and j.entry_date <= $2 and j.entry_date >= coalesce(c.last_birth, date '1900-01-01')) as dry
      from milking_slots s left join animals a on a.id = s.animal_id
+     left join lateral (select greatest(
+         (select max(b.birth_date) from births b where b.dam_id = s.animal_id and b.birth_date <= $2 and b.deleted_at is null),
+         (select max(l.calving_date) from lactations l where l.animal_id = s.animal_id and l.calving_date <= $2 and l.deleted_at is null),
+         (select max(t.calving_date) from milk_tests t where t.animal_id = s.animal_id and t.calving_date <= $2 and t.deleted_at is null)
+       ) as last_birth) c on true
      where s.bank_id = any($1) and s.deleted_at is null order by s.position`,
-    [banks.map((b) => b.id)],
+    [banks.map((b) => b.id), date],
   )
   return banks.map((bank) => ({
     bank,
@@ -112,6 +124,7 @@ async function loadBanks(pg: PGlite, date: string): Promise<BankWithSlots[]> {
         animal: s.a_id ? ({ id: s.a_id, name: s.a_name, lauf_nr: s.a_lauf_nr, ear_tag: s.a_ear_tag } as Animal) : null,
         withdrawalUntil: isoDate(s.withdrawal_until),
         lastBirth: isoDate(s.last_birth),
+        dry: !!s.dry,
       })),
   }))
 }
@@ -252,7 +265,34 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       current = false
     }
   }, [barsDb, lactStamp])
-  const { data: litters } = useQuery((db) => loadLitters(db, bankAnimalIds, shownBank ? (isoDate(shownBank.bank.session_date) ?? date) : date), [bankAnimalIds.join(','), date, shownBank?.bank.session_date])
+  const daySlots = banks.flatMap((b) => b.slots.map((sl) => ({ bank: b.bank.bank_number, slot: sl })))
+  const dayAnimalIds = useMemo(() => [...new Set(daySlots.flatMap((x) => (x.slot.animal_id ? [x.slot.animal_id] : [])))].sort(), [daySlots])
+  const { data: litters } = useQuery((db) => loadLitters(db, dayAnimalIds, date), [dayAnimalIds.join(','), date])
+  // Ampel je Platz (lib/milkLight), für alle Bänke des Tages: auch Zähler und Abschluss lassen rote Tiere weg
+  const lights = useMemo(() => {
+    const out = new Map<string, MilkLight>()
+    for (const { slot } of daySlots) {
+      if (!slot.animal_id && !slot.no_weigh) continue
+      const nursing = slot.animal_id ? (litters?.get(slot.animal_id)?.young.filter((y) => y === 'saugt').length ?? 0) : 0
+      const day = slot.lastBirth ? Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${slot.lastBirth}T00:00:00Z`)) / 86_400_000) : null
+      // bevor die Würfe geladen sind, keine Farbe nach Laktationstag (sonst blinkt gelb vor rot auf)
+      const l = milkLight({ noWeigh: !!slot.no_weigh, dry: slot.dry, day, nursing }, species === 'sheep' && litters ? { from: milking.lightFrom, to: milking.lightTo } : null)
+      if (l) out.set(slot.id, l)
+    }
+    return out
+  }, [daySlots, litters, date, species, milking.lightFrom, milking.lightTo])
+  const skips = (sl: SlotRow) => skipsWeighing(sl.milk_kg, lights.get(sl.id))
+  // Tier markieren (Merkliste): Dialog für diesen Platz
+  const [markFor, setMarkFor] = useState<SlotRow | null>(null)
+  const canMark = useHasPermission(`${moduleKey}:animals:write`)
+  /** Frisch markiertes Tier gleich mit Stern zeigen: Liste hervorheben, aber keine Meldung für Tiere, die schon auf der Bank stehen */
+  function marked(msg: string, listId: string) {
+    for (const x of openBank?.slots ?? []) if (x.animal_id) alertSeen.current.add(`${openBank!.bank.id}|${x.animal_id}`)
+    const cur = readMilkingSettings(moduleKey, species)
+    if (!cur.highlightLists.includes(listId)) saveMilkingSettings(moduleKey, { ...cur, highlightLists: [...cur.highlightLists, listId] })
+    setMarkFor(null)
+    notifySuccess(msg)
+  }
   // Sofortiger Hinweis: nur für Tiere, die in der offenen Bank neu dazukommen (einmal je Tier und Bank). Bänke, die beim
   // Öffnen der Seite schon gefüllt sind, gelten still als bekannt (die Tabelle zeigt sie ohnehin).
   const alertSeen = useRef<Set<string>>(new Set())
@@ -294,11 +334,10 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const dayClosed = banks.length > 0 && !openBank
   const [confirmClose, setConfirmClose] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const daySlots = banks.flatMap((b) => b.slots.map((sl) => ({ bank: b.bank.bank_number, slot: sl })))
   const dayWeighed = daySlots.filter((x) => x.slot.milk_kg != null && Number(x.slot.milk_kg) > 0)
-  const dayMissing = daySlots.filter((x) => !(x.slot.milk_kg != null && Number(x.slot.milk_kg) > 0))
+  const daySkipped = daySlots.filter((x) => skips(x.slot))
+  const dayMissing = daySlots.filter((x) => !(x.slot.milk_kg != null && Number(x.slot.milk_kg) > 0) && !skips(x.slot))
   const dayTotal = Math.round(dayWeighed.reduce((t, x) => t + Number(x.slot.milk_kg), 0) * 10) / 10
-  const dayAnimalIds = useMemo(() => [...new Set(daySlots.flatMap((x) => (x.slot.animal_id ? [x.slot.animal_id] : [])))].sort(), [daySlots])
   const dayLabels = useMemo(() => Object.fromEntries(daySlots.flatMap((x) => (x.slot.animal_id ? [[x.slot.animal_id, x.slot.animal ? animalText(x.slot.animal) : shortEarTag(x.slot.ear_tag ?? '')]] : []))), [daySlots])
 
   useEffect(() => {
@@ -454,7 +493,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       setFetchNote(
         r.found === 0
           ? 'Im Gerät ist keine Gruppe mit Lesungen.'
-          : `${r.added} neu aufgenommen, ${r.already_there} schon vorhanden (aus Gruppe «${r.group ?? '?'}», letzte ${r.found} Lesungen).`,
+          : `${r.added} neu aufgenommen, ${r.already_there} schon vorhanden oder entfernt (aus Gruppe «${r.group ?? '?'}», letzte ${r.found} Lesungen).`,
       )
     })
 
@@ -790,7 +829,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         Hervorheben
         <span className="font-normal text-gray-600 no-underline">{activeHl.length > 0 ? `(${activeHl.length} Liste${activeHl.length === 1 ? '' : 'n'} gewählt)` : '(aus)'}</span>
       </button>
-      {showGuide && <MilkingGuide plural={terms.plural} onClose={() => setShowGuide(false)} />}
+      {showGuide && <MilkingGuide plural={terms.plural} rules={species === 'sheep' ? { from: milking.lightFrom, to: milking.lightTo } : null} onClose={() => setShowGuide(false)} />}
 
       {/* Leser: eine schmale Zeile (Ampel + Status, Umlaufzeit als Link auf die Details, Verbinden/Trennen, Ohrmarken holen) */}
       <div className="rounded-lg bg-white px-2 py-1 shadow-sm">
@@ -974,7 +1013,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         {shownBank?.bank.closed_at && (locked ? <span className="rounded bg-gray-200 px-1.5 py-0.5 text-xs font-semibold text-gray-700">🔒 abgeschlossen</span> : <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">✏️ Korrektur</span>)}
         {shownBank && (
           <span className="text-sm text-gray-600">
-            {shownBank.slots.filter((s) => s.milk_kg != null && Number(s.milk_kg) > 0).length}/{shownBank.slots.length} gewogen{shownBank.slots.length !== shownBank.bank.capacity && ` · ${shownBank.bank.capacity} Plätze`}
+            {shownBank.slots.filter((s) => s.milk_kg != null && Number(s.milk_kg) > 0).length}/{shownBank.slots.filter((s) => !skips(s)).length} gewogen{shownBank.slots.some(skips) && ` · ${shownBank.slots.filter(skips).length} nicht`}{shownBank.slots.length !== shownBank.bank.capacity && ` · ${shownBank.bank.capacity} Plätze`}
           </span>
         )}
         {shownBank?.bank.closed_at && canWrite && (
@@ -995,7 +1034,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         </button>
       )}
             {shownBank ? (
-        <BankTable key={shownBank.bank.id} moduleKey={moduleKey} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} history={milkHistory ?? undefined} bars={bars} litters={litters ?? undefined} />
+        <BankTable key={shownBank.bank.id} moduleKey={moduleKey} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} history={milkHistory ?? undefined} bars={bars} litters={litters ?? undefined} lights={lights} onMark={canMark ? setMarkFor : undefined} />
       ) : (
         <p className="text-center text-sm text-gray-500">
           {session?.active ? 'Warte auf die erste Lesung…' : 'Leser verbinden, Ohrmarken holen oder unten manuell aufnehmen.'}
@@ -1016,7 +1055,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       {!bankFull && manualForm}
 
       {/* Laufender Stand des Tages (alle Bänke): gewogen, Schnitt, Verteilung der Milchmengen */}
-      {daySlots.length > 0 && <MilkDayStats kgs={daySlots.map((x) => x.slot.milk_kg)} singular={terms.singular} plural={terms.plural} />}
+      {daySlots.length > 0 && <MilkDayStats kgs={daySlots.filter((x) => !skips(x.slot)).map((x) => x.slot.milk_kg)} singular={terms.singular} plural={terms.plural} />}
 
       {bankFull && manualForm}
 
@@ -1054,13 +1093,18 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
               <div className="space-y-2 rounded-xl border-2 border-green-700 bg-white p-3">
                 <p className="font-semibold text-gray-900">Wägung vom {fmtDate(date)} abschliessen?</p>
                 <p className="text-sm text-gray-700">
-                  {dayWeighed.length} von {daySlots.length} Tieren gewogen, zusammen {dayTotal.toLocaleString('de-CH')} kg.
+                  {dayWeighed.length} von {daySlots.length - daySkipped.length} Tieren gewogen, zusammen {dayTotal.toLocaleString('de-CH')} kg.
                   {session?.active ? ' Der Leser wird getrennt.' : ''} Danach sind alle Bänke gesperrt.
                 </p>
                 <GroupCheck moduleKey={moduleKey} date={date} animalIds={dayAnimalIds} labels={dayLabels} />
                 {dayMissing.length > 0 && (
                   <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">
                     Ohne kg: {dayMissing.map((x) => `Bank ${x.bank} Platz ${x.slot.position} (${x.slot.animal ? animalText(x.slot.animal) : (x.slot.ear_tag ?? '?')})`).join(', ')}
+                  </p>
+                )}
+                {daySkipped.length > 0 && (
+                  <p className="rounded bg-gray-50 p-2 text-sm text-gray-700">
+                    Nicht zu wägen (rot): {daySkipped.map((x) => `Bank ${x.bank} Platz ${x.slot.position} (${x.slot.animal ? animalText(x.slot.animal) : (x.slot.ear_tag ?? '?')}, ${lights.get(x.slot.id)?.reason})`).join('; ')}
                   </p>
                 )}
                 <div className="flex gap-2">
@@ -1076,9 +1120,41 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
           </section>
         )
       )}
+      {markFor?.animal_id && (
+        <Modal title={`${slotLabel(markFor)} markieren`} icon="merkliste" onClose={() => setMarkFor(null)} dirty={false}>
+          <MarkPanel animalId={markFor.animal_id} lists={watch?.lists ?? []} entries={watch?.entries ?? []} onDone={marked} />
+        </Modal>
+      )}
       {confirmDelete && canWrite && (
         <DeleteDayDialog date={date} summary={daySummary(banks)} readerActive={!!session?.active} busy={busy} onConfirm={() => void deleteDay()} onClose={() => setConfirmDelete(false)} />
       )}
+    </div>
+  )
+}
+
+/** Tier auf eine Merkliste setzen (Vorschlag «Galtstellen») oder von einer nehmen. */
+function MarkPanel({ animalId, lists, entries, onDone }: { animalId: string; lists: Watchlist[]; entries: WatchlistEntry[]; onDone: (msg: string, listId: string) => void }) {
+  const pg = useDb()
+  const on = entries.filter((e) => e.animal_id === animalId && !e.done_at).flatMap((e) => {
+    const l = lists.find((x) => x.id === e.list_id && !x.archived_at)
+    return l ? [{ entry: e, name: l.name }] : []
+  })
+  return (
+    <div className="space-y-3">
+      {on.length > 0 && (
+        <ul className="space-y-1">
+          {on.map(({ entry, name }) => (
+            <li key={entry.id} className="flex min-h-11 items-center gap-2 rounded-lg bg-brand-50 pl-3 text-base font-semibold text-gray-900">
+              <span className="min-w-0 flex-1">✓ {name}</span>
+              <button type="button" onClick={() => void removeEntry(pg, entry.id).catch((e) => notifyError(errorText(e)))} aria-label={`Von «${name}» nehmen`} className="grid h-11 w-11 place-items-center text-xl text-red-700">
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-sm text-gray-700">Auf eine Merkliste setzen. Die Liste wird danach auf der Bank mit ★ hervorgehoben.</p>
+      <WatchlistPicker animalIds={[animalId]} reason={null} suggest="Galtstellen" onDone={onDone} />
     </div>
   )
 }
@@ -1115,7 +1191,10 @@ function DeleteDayDialog({ date, summary, readerActive, busy, onConfirm, onClose
  * neue, leere Bank (die offene wird abgeschlossen). */
 function BankPager({ banks, selectedId, onSelect, onNew, busy }: { banks: { id: string; number: number }[]; selectedId: string | null; onSelect: (id: string) => void; onNew?: () => void; busy?: boolean }) {
   const idx = Math.max(0, banks.findIndex((b) => b.id === selectedId))
-  const show = (i: number) => banks.length <= 7 || i === 0 || i === banks.length - 1 || Math.abs(i - idx) <= 1
+  // am Handy (351 px) haben neben « » + nur vier Zahlen Platz, oder drei mit zwei Lücken: erste, gewählte, letzte
+  const last = banks.length - 1
+  const near = idx <= 1 ? 1 : idx >= last - 1 ? last - 1 : idx
+  const show = (i: number) => banks.length <= 4 || i === 0 || i === last || i === idx || i === near
   const items: (number | 'gap')[] = []
   banks.forEach((_, i) => {
     if (show(i)) items.push(i)
@@ -1132,7 +1211,7 @@ function BankPager({ banks, selectedId, onSelect, onNew, busy }: { banks: { id: 
         )}
         {items.map((it, k) =>
           it === 'gap' ? (
-            <span key={`g${k}`} className={`${cell} text-gray-500`}>
+            <span key={`g${k}`} className="grid min-h-12 w-5 place-items-center border-r border-gray-300 text-gray-500">
               …
             </span>
           ) : (
@@ -1180,7 +1259,7 @@ function MilkingSettingsPanel({ moduleKey, species, lists }: { moduleKey: string
         value={s[k]}
         onChange={(e) => {
           const v = Number(e.target.value)
-          if (Number.isFinite(v) && v > 0) saveMilkingSettings(moduleKey, { ...readMilkingSettings(moduleKey, species), [k]: k === 'capacity' ? Math.round(v) : v })
+          if (Number.isFinite(v) && v > 0) saveMilkingSettings(moduleKey, { ...readMilkingSettings(moduleKey, species), [k]: INT_KEYS.includes(k) ? Math.round(v) : v })
         }}
         className="h-11 w-20 rounded border border-gray-300 px-2 text-right text-base"
       />
@@ -1191,6 +1270,8 @@ function MilkingSettingsPanel({ moduleKey, species, lists }: { moduleKey: string
       {field('step', 'Schritt + / − (kg)', 0.05)}
       {field('holdStep', 'Gedrückt halten: Sprung (kg)', 0.1)}
       {field('capacity', 'Plätze je Bank', 1)}
+      {species === 'sheep' && field('lightFrom', 'Ampel grün ab Laktationstag', 1)}
+      {species === 'sheep' && field('lightTo', 'Ampel grün bis Laktationstag', 1)}
       <fieldset className="pt-2">
         <legend className="text-sm font-semibold text-gray-800">Hervorheben</legend>
         <p className="text-xs text-gray-600">Tiere dieser Merklisten werden in der Tabelle der Plätze farbig markiert (z.B. Mütter nach dem Absetzen).</p>
@@ -1208,16 +1289,20 @@ function MilkingSettingsPanel({ moduleKey, species, lists }: { moduleKey: string
 }
 
 /** Anleitung Schritt für Schritt (Knopf ⓘ). */
-function MilkingGuide({ plural, onClose }: { plural: string; onClose: () => void }) {
+function MilkingGuide({ plural, rules, onClose }: { plural: string; rules: { from: number; to: number } | null; onClose: () => void }) {
   const steps: [string, string, string][] = [
     ['📡', 'Leser verbinden', 'In der schmalen Zeile oben «Verbinden» (der Pfeil nach unten holt die letzten Lesungen, der Knopf mit der Liste daneben lässt Lesungen auf dem Gerät auswählen; die ms-Angabe klappt die Verbindungsdetails auf). Jede gelesene Ohrmarke kommt der Reihe nach in die offene Bank.'],
     ['⬇', 'Oder: Ohrmarken holen', `Wurde ohne Verbindung gelesen, holt «Neu gelesene Ohrmarken holen» die letzten (höchstens 12) ${plural} aus dem Gerät.`],
     ['⚖️', 'Milch eintragen', 'Zeile antippen. Darunter erscheinen grosse Knöpfe. Mit + und − die Milch einstellen (antippen: kleiner Schritt, gedrückt halten: grosser Sprung) oder die Zahl antippen und tippen. Mit ✓ speichern, mit ✕ abbrechen. Hat die Zeile schon Milch, fragt sie zuerst «ändern?». Grün = gewogen.'],
+    ['🚦', 'Ampel (Platznummer)', rules
+      ? `Grün = wägen (Laktationstag ${rules.from} bis ${rules.to}). Gelb = evtl. wägen (ausserhalb). Rot = nicht wägen: galt, oder es saugen noch Lämmer vor Tag ${rules.from}. Antippen zeigt den Grund, eine Menge eintragen geht immer.`
+      : 'Rot = nicht wägen: galt oder von Hand so gesetzt. Antippen zeigt den Grund.'],
+    ['👆', 'Aktionen zum Tier', 'Zeile antippen. Unter den Knöpfen für die Milch: «Nicht wägen» (Ampel rot), «Markieren» (Merkliste, z.B. Galtstellen), «Notiz» (kommt ins Journal des Tiers) und «Entfernen» (falsch gelesen, die folgenden rücken nach).'],
     ['📊', 'Laktationen und Wurf', `Säulen: Milch je Laktation gegen die Herde, rote Linie: Zellzahl (wie auf den Karten). Darunter die Jungen des letzten Wurfs: kräftig = saugt noch, blass = abgesetzt, rot durchgestrichen = tot. Antippen zeigt die Zahlen.`],
     ['✍️', 'Fehlt ein Tier?', 'Unter dem Seitenwähler Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach. Ist die Bank voll, steht das Feld weiter unten, nach «Stand der Wägung» (Überbelegung).'],
     ['➕', 'Nächste Bank', 'Im Seitenwähler unter der Tabelle «+»: schliesst die Bank und öffnet eine neue, leere. Mit den Zahlen davor springst du zu früheren Bänken des Tages.'],
     ['✎', 'Korrigieren', 'Stift «Bearbeiten» über der Bank: Reihenfolge ändern, Notiz, Zeile löschen.'],
-    ['⚙️', 'Einstellungen', 'Profil-Menü (👤) → «Einstellungen Milchwägung»: Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank.'],
+    ['⚙️', 'Einstellungen', 'Profil-Menü (👤) → «Einstellungen Milchwägung»: Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank, Grenzen der Ampel.'],
     ['📅', 'Datum', 'Gilt für alle Bänke dieser Wägung. Ändern nur mit dem Stift (z.B. Nachtrag).'],
   ]
   return (
@@ -1242,12 +1327,14 @@ function MilkingGuide({ plural, onClose }: { plural: string; onClose: () => void
 
 /** Milch-Zelle einer Zeile: Wert im Feld (grün = gewogen). Mit Schreibrecht ein Knopf, der die Zeile wählt;
  * eingegeben wird in der Bedienzeile darunter (MilkEntryBar), gespeichert erst mit ✓. */
-function MilkValue({ kg, canWrite, selected, label, onTap }: { kg: number | null; canWrite: boolean; selected: boolean; label: string; onTap: () => void }) {
+function MilkValue({ kg, canWrite, selected, label, light, onTap }: { kg: number | null; canWrite: boolean; selected: boolean; label: string; light?: Light; onTap: () => void }) {
   const done = kg != null && kg > 0
   const look = `grid h-11 w-16 [@media(max-height:700px)]:h-10 place-items-center rounded-xl border-2 px-1 text-xl font-bold tabular-nums ${
     selected ? 'border-brand-600 bg-white text-gray-900' : done ? 'border-green-600 bg-green-50 text-green-900' : 'border-gray-300 bg-white text-gray-900'
   }`
-  const shown = kg == null ? <span className="text-base font-normal text-gray-400">kg</span> : fmtKg(kg)
+  // leer: die Ampel steht auch als Wort im Feld (nicht nur als Farbe)
+  const empty = light === 'rot' ? <span className="text-sm font-semibold text-red-700">nicht</span> : light === 'gelb' ? <span className="text-sm font-medium text-amber-800">evtl.</span> : <span className="text-base font-normal text-gray-400">kg</span>
+  const shown = kg == null ? empty : fmtKg(kg)
   return (
     <div className="flex justify-end">
       {canWrite ? (
@@ -1263,6 +1350,32 @@ function MilkValue({ kg, canWrite, selected, label, onTap }: { kg: number | null
   )
 }
 
+/** Platznummer in der Farbe der Ampel; rot zusätzlich eckig (nicht nur an der Farbe erkennbar) */
+const LIGHT_LOOK: Record<Light, string> = {
+  gruen: 'rounded-full bg-green-700 text-white',
+  gelb: 'rounded-full bg-amber-300 text-gray-900',
+  rot: 'rounded-sm bg-red-700 text-white',
+}
+
+/** Knopf der Aktionszeile unter der gewählten Zeile */
+function RowAction({ icon, label, onClick, pressed, danger }: { icon: string; label: string; onClick: () => void; pressed?: boolean; danger?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={pressed}
+      className={`flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border-2 px-0.5 text-xs font-semibold leading-tight ${
+        danger ? 'border-red-300 bg-white text-red-700 active:bg-red-50' : pressed ? 'border-red-700 bg-red-50 text-red-800' : 'border-gray-300 bg-white text-gray-800 active:bg-gray-100'
+      }`}
+    >
+      <span aria-hidden className="text-lg leading-none">
+        {icon}
+      </span>
+      {label}
+    </button>
+  )
+}
+
 function BankTable({
   moduleKey,
   bank,
@@ -1275,6 +1388,8 @@ function BankTable({
   history,
   bars,
   litters,
+  lights,
+  onMark,
 }: {
   moduleKey: string
   highlight: Map<string, string[]>
@@ -1282,6 +1397,9 @@ function BankTable({
   history?: Map<string, MilkDay[]>
   bars?: Map<string, LactationBars>
   litters?: Map<string, LitterInfo>
+  lights: Map<string, MilkLight>
+  /** Tier auf eine Merkliste setzen; fehlt ohne Schreibrecht */
+  onMark?: (s: SlotRow) => void
   bank: BankWithSlots
   terms: ReturnType<typeof speciesTerms>
   canWrite: boolean
@@ -1350,6 +1468,9 @@ function BankTable({
   useEffect(() => {
     entryBarRef.current?.scrollIntoView({ block: 'nearest' })
     entryRowRef.current?.scrollIntoView({ block: 'nearest' })
+    // nicht hinter der Rückgängig-Leiste und dem Menü unten (≈ 6.5 rem) enden
+    const below = entryBarRef.current ? entryBarRef.current.getBoundingClientRect().bottom - (window.innerHeight - 104) : 0
+    if (below > 0) window.scrollBy({ top: below })
   }, [entry?.slotId, entry?.phase])
 
   function tapSlot(s: SlotRow) {
@@ -1453,7 +1574,9 @@ function BankTable({
 
   // ohne Rückfrage: «↶ Rückgängig» holt die Zeile samt Notiz zurück
   async function removeSlot(s: SlotRow) {
-    await inTransaction(pg, async (tx) => {
+    setEntry((e) => (e?.slotId === s.id ? null : e))
+    if (noteFor === s.id) setNoteFor(null)
+    await undoAction(`${label(s)} von der Bank entfernt`, () => inTransaction(pg, async (tx) => {
       await softDeleteRow(tx, 'milking_slots', s.id)
       // die ins Tierjournal kopierte Notiz gehört zur Zeile
       const { rows } = await tx.query<{ id: string }>('select id from animal_journal where ref_id = $1 and deleted_at is null', [s.id])
@@ -1466,8 +1589,18 @@ function BankTable({
           await upsertRow(tx, 'milking_slots', { ...row, position: i + 1 })
         }
       }
-    })
+    }))
     if (editing) setOrder((o) => o.filter((x) => x.id !== s.id))
+    onChanged()
+    // gleich senden, nicht erst nach 2 s: sonst zählt der Server die Zeile bei der nächsten Lesung noch mit (Lücke bei den Plätzen)
+    void getDairySyncClient(moduleKey).syncNow()
+  }
+
+  /** Ampel von Hand auf rot (oder zurück auf die Regeln) */
+  async function toggleNoWeigh(s: SlotRow) {
+    const { animal: _a, ...row } = s
+    setEntry(null)
+    await undoAction(`${label(s)}: ${s.no_weigh ? 'doch wägen' : 'nicht wägen'}`, () => upsertRow(pg, 'milking_slots', { ...row, no_weigh: s.no_weigh ? null : true }))
     onChanged()
   }
 
@@ -1552,7 +1685,6 @@ function BankTable({
                   Wurf
                 </th>
               )}
-              {!editing && <th className="w-6 px-0 py-1" aria-label="Merkliste" />}
               {!editing && (
                 <th className="px-1 py-0.5 text-right">
                   <span className="flex items-center justify-end gap-1">
@@ -1587,6 +1719,7 @@ function BankTable({
                 // offene Zeile verändert: andere Zeilen abgeblendet und taub, ein Fehltipp tut nichts
                 const muted = !!entry?.dirty && !selected
                 const milkLabel = s.animal?.lauf_nr ?? tvd
+                const light = lights.get(s.id)
                 return (
                   <Fragment key={s.id}>
                     <tr
@@ -1599,9 +1732,28 @@ function BankTable({
                       className={`scroll-mt-12 ${selected ? 'border-t-2 border-brand-600 bg-brand-50' : `border-b ${done ? 'bg-green-50/60' : ''}`} ${muted ? 'pointer-events-none opacity-50' : ''} ${canWrite && !selected ? 'cursor-pointer' : ''}`}
                     >
                       <td className={`px-1.5 py-0 align-middle ${selected ? 'shadow-[inset_4px_0_0_var(--brand-600)]' : ''}`}>
-                        <div className="text-[11px] leading-tight text-gray-500">{s.position}.</div>
+                        {/* Platz in der Farbe der Ampel, daneben die Sterne der Merklisten */}
+                        <div className="flex items-center gap-1.5">
+                          {light ? (
+                            <MilkTip text={lightText(light)} className="-m-1 block p-1">
+                              <span className={`grid h-[18px] min-w-[18px] place-items-center px-1 text-xs font-bold leading-none ${LIGHT_LOOK[light.light]}`}>{s.position}</span>
+                            </MilkTip>
+                          ) : (
+                            <span className="text-[11px] leading-tight text-gray-500">{s.position}.</span>
+                          )}
+                          {hl && (
+                            <MilkTip text={`Merkliste: ${hl.join(' / ')}`} className="-m-1 flex p-1 text-lg leading-[18px]">
+                              {hl.map((name) => (
+                                <span key={name} className={colors.get(name)?.text ?? 'text-amber-500'}>
+                                  ★
+                                </span>
+                              ))}
+                            </MilkTip>
+                          )}
+                        </div>
                         <div className="flex items-baseline gap-1">
-                          <span className={`${selected ? 'text-3xl' : 'text-2xl'} font-bold leading-none text-gray-900`} title={s.animal?.name ?? undefined}>
+                          {/* gewählt grösser, vierstellige Nummern nicht: sonst wird die Tabelle am Handy zu breit */}
+                          <span className={`${selected && (s.animal?.lauf_nr ?? '').length < 4 ? 'text-3xl' : 'text-2xl'} font-bold leading-none text-gray-900`} title={s.animal?.name ?? undefined}>
                             {s.animal?.lauf_nr ?? (s.animal ? '–' : <span className="text-base text-amber-700">unbekannt</span>)}
                           </span>
                           {s.withdrawalUntil && s.withdrawalUntil >= sessionDate && (
@@ -1609,19 +1761,23 @@ function BankTable({
                               ⚠
                             </MilkTip>
                           )}
-                          {s.notes && <span className="text-xs text-brand-700" title={`Notiz: ${s.notes}`}>✎</span>}
+                          {s.notes && (
+                            <MilkTip text={`Notiz: ${s.notes}`} className="-m-1 p-1 text-xs text-brand-700">
+                              ✎
+                            </MilkTip>
+                          )}
                         </div>
                       </td>
                       <td className="px-1 py-0.5 text-center align-middle tabular-nums">
                         {s.animal_id ? (
                           <Link to={tierInfoPath(moduleKey, s.animal_id)} title={`${label(s)} – Tier-Info`} aria-label={`${label(s)}, Tier-Info öffnen`} className="block underline underline-offset-2">
                             <div className="text-[11px] leading-tight text-gray-500">{tag.head || '\u00a0'}</div>
-                            <div className={`${selected ? 'text-2xl' : 'text-xl'} font-semibold leading-none text-gray-800`}>{tvd || '–'}</div>
+                            <div className="text-xl font-semibold leading-none text-gray-800">{tvd || '–'}</div>
                           </Link>
                         ) : (
                           <>
                             <div className="text-[11px] leading-tight text-gray-500">{tag.head || '\u00a0'}</div>
-                            <div className={`${selected ? 'text-2xl' : 'text-xl'} font-semibold leading-none text-gray-800`}>{tvd || '–'}</div>
+                            <div className="text-xl font-semibold leading-none text-gray-800">{tvd || '–'}</div>
                           </>
                         )}
                       </td>
@@ -1639,24 +1795,13 @@ function BankTable({
                           </MilkTip>
                         )}
                       </td>
-                      <td className="px-0 py-0.5 text-center align-middle">
-                        {hl && (
-                          <MilkTip text={`Merkliste: ${hl.join(' / ')}`} className="flex w-6 flex-col items-center text-xl leading-none">
-                            {hl.map((name) => (
-                              <span key={name} className={colors.get(name)?.text ?? 'text-amber-500'}>
-                                ★
-                              </span>
-                            ))}
-                          </MilkTip>
-                        )}
-                      </td>
                       <td className="px-1 py-0 align-middle">
-                        <MilkValue kg={selected && entry ? entry.draft : kgOf(s.milk_kg)} canWrite={canWrite} selected={selected} label={milkLabel} onTap={() => tapSlot(s)} />
+                        <MilkValue kg={selected && entry ? entry.draft : kgOf(s.milk_kg)} canWrite={canWrite} selected={selected} label={milkLabel} light={lights.get(s.id)?.light} onTap={() => tapSlot(s)} />
                       </td>
                     </tr>
                     {selected && entry && (
                       <tr ref={entryBarRef} className="border-b-2 border-brand-600 bg-brand-50">
-                        <td colSpan={6} className="px-1 pb-2 pt-1 shadow-[inset_4px_0_0_var(--brand-600)]">
+                        <td colSpan={5} className="px-1 pb-2 pt-1 shadow-[inset_4px_0_0_var(--brand-600)]">
                           <MilkEntryBar
                             entry={entry}
                             label={milkLabel}
@@ -1668,12 +1813,26 @@ function BankTable({
                             onConfirm={confirmMilk}
                             onCancel={() => setEntry((e) => cancelEntry(e))}
                           />
+                          {light && <p className="px-1 pt-1.5 text-sm leading-tight text-gray-800">{lightText(light)}</p>}
+                          <div className="mt-1.5 flex gap-1.5">
+                            <RowAction icon="⛔" label={s.no_weigh ? 'Doch wägen' : 'Nicht wägen'} pressed={!!s.no_weigh} onClick={() => void toggleNoWeigh(s)} />
+                            {onMark && s.animal_id && <RowAction icon="★" label="Markieren" onClick={() => onMark(s)} />}
+                            <RowAction
+                              icon="✎"
+                              label="Notiz"
+                              onClick={() => {
+                                if (!entry.dirty) setEntry(null)
+                                openNote(s)
+                              }}
+                            />
+                            <RowAction icon="🗑" label="Entfernen" danger onClick={() => void removeSlot(s)} />
+                          </div>
                         </td>
                       </tr>
                     )}
                     {noteFor === s.id && (
                       <tr className="border-b bg-gray-50">
-                        <td colSpan={6} className="px-2 py-2">
+                        <td colSpan={5} className="px-2 py-2">
                           <form
                             className="flex gap-2"
                             onSubmit={(e) => {
@@ -1681,7 +1840,10 @@ function BankTable({
                               void saveNote(s)
                             }}
                           >
-                            <input type="text" value={noteText} onChange={(e) => setNoteText(e.target.value)} autoFocus placeholder="Notiz" className="min-h-11 min-w-0 flex-1 rounded-lg border-2 border-gray-300 px-3 text-base" />
+                            <input type="text" value={noteText} onChange={(e) => setNoteText(e.target.value)} autoFocus placeholder="Notiz" aria-label={`Notiz zu ${label(s)}`} className="min-h-11 min-w-0 flex-1 rounded-lg border-2 border-gray-300 px-3 text-base" />
+                            <button type="button" onClick={() => setNoteFor(null)} aria-label="Notiz abbrechen" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-gray-300 bg-white text-lg text-gray-700">
+                              ✕
+                            </button>
                             <button type="submit" className="min-h-11 rounded-lg bg-brand-700 px-4 font-semibold text-white">
                               OK
                             </button>
@@ -1821,7 +1983,7 @@ function BankTable({
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-3 py-4 text-center text-gray-500">
+                <td colSpan={5} className="px-3 py-4 text-center text-gray-500">
                   Noch keine Lesung.
                 </td>
               </tr>

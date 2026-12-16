@@ -24,6 +24,7 @@ export const DAIRY_FIELD_LABELS: Record<string, Record<string, string>> = {
     died_on: 'gestorben am', loss_cause: 'Abgangsursache', defects: 'Missbildungen', loss_note: 'Notiz zum Abgang', tvd_reported_on: 'TVD gemeldet am',
     color: 'Farbe', tail_length_cm: 'Schwanzlänge (cm)',
   },
+  milking_slots: { animal_id: 'Tier', milk_kg: 'Milch (kg)', weighed: 'gewogen', position: 'Platz', no_weigh: 'nicht wägen' },
   animal_weights: { animal_id: 'Tier', weigh_date: 'Wägedatum' },
   pedigree: { animal_key: 'Tiernummer', sire_key: 'Vater', dam_key: 'Mutter', breed_code: 'Rasse' },
   weanings: { animal_id: 'Tier', wean_date: 'Absetzdatum', herd_group: 'Gruppe' },

@@ -11,16 +11,22 @@ export interface MilkingSettings {
   holdStep: number
   /** Plätze je Bank */
   capacity: number
+  /** Ampel (nur Schafe): grün ab diesem Laktationstag; mit saugenden Lämmern vorher rot */
+  lightFrom: number
+  /** Ampel (nur Schafe): grün bis zu diesem Laktationstag */
+  lightTo: number
   /** Merklisten, deren Tiere in der Tabelle hervorgehoben werden (IDs; leer = keine) */
   highlightLists: string[]
 }
 
-export type MilkingNumKey = 'step' | 'holdStep' | 'capacity'
-const NUM_KEYS: MilkingNumKey[] = ['step', 'holdStep', 'capacity']
+export type MilkingNumKey = 'step' | 'holdStep' | 'capacity' | 'lightFrom' | 'lightTo'
+const NUM_KEYS: MilkingNumKey[] = ['step', 'holdStep', 'capacity', 'lightFrom', 'lightTo']
+/** ganze Zahlen */
+export const INT_KEYS: MilkingNumKey[] = ['capacity', 'lightFrom', 'lightTo']
 
 export const DEFAULT_MILKING: Record<Species, MilkingSettings> = {
-  sheep: { step: 0.1, holdStep: 0.2, capacity: 12, highlightLists: [] },
-  cattle: { step: 0.1, holdStep: 1, capacity: 12, highlightLists: [] },
+  sheep: { step: 0.1, holdStep: 0.2, capacity: 12, lightFrom: 40, lightTo: 187, highlightLists: [] },
+  cattle: { step: 0.1, holdStep: 1, capacity: 12, lightFrom: 40, lightTo: 187, highlightLists: [] },
 }
 
 const listeners = new Set<() => void>()
@@ -36,7 +42,7 @@ export function readMilkingSettings(moduleKey: string, species: Species): Milkin
     if (raw) {
       for (const k of NUM_KEYS) {
         const v = Number(raw[k])
-        if (raw[k] != null && Number.isFinite(v) && v > 0) out[k] = k === 'capacity' ? Math.min(60, Math.round(v)) : v
+        if (raw[k] != null && Number.isFinite(v) && v > 0) out[k] = k === 'capacity' ? Math.min(60, Math.round(v)) : INT_KEYS.includes(k) ? Math.round(v) : v
       }
       if (Array.isArray(raw.highlightLists)) out.highlightLists = raw.highlightLists.filter((x): x is string => typeof x === 'string')
     }

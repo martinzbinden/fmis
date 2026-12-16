@@ -105,23 +105,27 @@ function WarningRow({
 }
 
 /** Merkliste wählen oder neu anlegen und die Tiere daraufsetzen. */
-export function WatchlistPicker({ animalIds, reason, suggest, onDone }: { animalIds: string[]; reason: string | null; suggest?: string; onDone: (msg: string) => void }) {
+export function WatchlistPicker({ animalIds, reason, suggest, onDone }: { animalIds: string[]; reason: string | null; suggest?: string; onDone: (msg: string, listId: string) => void }) {
   const db = useDb()
   const base = `/${useLocation().pathname.split('/')[1]}`
   const { data } = useQuery(loadWatchlists)
   const lists = (data?.lists ?? []).filter((l) => !l.archived_at)
-  const [name, setName] = useState(() => (suggest && !lists.some((l) => l.name === suggest) ? suggest : ''))
+  const [typed, setName] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const sorted = [...lists].sort((a, b) => Number(b.name === suggest) - Number(a.name === suggest))
   const suggestMissing = suggest && data && !lists.some((l) => l.name.toLowerCase() === suggest.toLowerCase())
+
+  // Vorschlag als neuer Name nur, wenn es die Liste noch nicht gibt (erst nach dem Laden bekannt)
+  const name = typed ?? (suggestMissing ? suggest : '')
 
   async function add(listId: string | null, listName: string) {
     if (busy) return
     setBusy(true)
     try {
-      const id = listId ?? (await createWatchlist(db, listName))
+      // gleicher Name wie eine bestehende Liste: diese nehmen, keine zweite anlegen
+      const id = listId ?? lists.find((l) => l.name.toLowerCase() === listName.toLowerCase())?.id ?? (await createWatchlist(db, listName))
       const n = await addToWatchlist(db, id, animalIds, reason)
-      onDone(n > 0 ? `Auf «${listName}» gesetzt` : `Stand schon auf «${listName}»`)
+      onDone(n > 0 ? `Auf «${listName}» gesetzt` : `Stand schon auf «${listName}»`, id)
     } catch (e) {
       notifyError(errorText(e))
     } finally {

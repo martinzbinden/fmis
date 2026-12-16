@@ -266,6 +266,21 @@ def build_reader_router(key: str) -> APIRouter:
         sess.bank_id = None
         sess.bump()
 
+    async def _sync_bank(conn, sess: _Session) -> int:  # type: ignore[no-untyped-def]
+        """Offene Bank der Sitzung mit der Datenbank abgleichen: von Hand aufgenommene Plätze zählen, entfernte nicht
+        mehr, eine inzwischen geschlossene Bank ist keine offene mehr. Gibt den nächsten freien Platz zurück."""
+        if sess.bank_id is None:
+            return 1
+        row = await (await conn.execute(
+            "select b.closed_at is null and b.deleted_at is null, count(s.id), coalesce(max(s.position), 0) from milking_banks b "
+            "left join milking_slots s on s.bank_id = b.id and s.deleted_at is null where b.id = %s group by b.id",
+            (sess.bank_id,))).fetchone()
+        if row and row[0]:
+            sess.slots_in_bank = int(row[1])
+            return int(row[2]) + 1
+        sess.bank_id, sess.slots_in_bank = None, 0
+        return 1
+
     async def _record_read(sess: _Session, long_tag: str) -> None:
         # Zuordnung: Kurzform (CH + 8 Ziffern) oder Langform (CH113 + 8 Ziffern + Prüfziffer)
         candidate, core = reader_tag_candidates(long_tag)
@@ -276,8 +291,10 @@ def build_reader_router(key: str) -> APIRouter:
                 "order by status = 'aktiv' desc limit 1",
                 (candidate, long_tag, core, core),
             )).fetchone()
+            position = await _sync_bank(conn, sess)
         if sess.bank_id is None or sess.slots_in_bank >= sess.capacity:
             await _open_bank(sess)
+            position = 1
         # Immer die Serverzeit: die Uhr des Lesegeräts geht oft falsch (am 15.11.2026 rund 1 h vor). Mit ihr als
         # updated_at galten geholte Zeilen als «neuer» als jede Eingabe, und der Abgleich verwarf die Milchmengen.
         now = datetime.now(timezone.utc)
@@ -290,14 +307,14 @@ def build_reader_router(key: str) -> APIRouter:
             await conn.execute(
                 "insert into milking_slots (id, bank_id, position, original_position, transponder, ear_tag, animal_id, "
                 "weighed, notes, read_at, updated_at, deleted_at) values (%s, %s, %s, %s, %s, %s, %s, false, null, %s, %s, null)",
-                (slot_id, sess.bank_id, sess.slots_in_bank, sess.slots_in_bank, long_tag,
+                (slot_id, sess.bank_id, position, position, long_tag,
                  animal[1] if animal else candidate, animal[0] if animal else None, now, now),
             )
             await _history(conn, "milking_slots", slot_id, "insert", _actor(sess))
             await conn.commit()
         sess.push_event("milking_slots", {
-            "id": str(slot_id), "bank_id": str(sess.bank_id), "position": sess.slots_in_bank,
-            "original_position": sess.slots_in_bank, "transponder": long_tag,
+            "id": str(slot_id), "bank_id": str(sess.bank_id), "position": position,
+            "original_position": position, "transponder": long_tag,
             "ear_tag": animal[1] if animal else candidate, "animal_id": str(animal[0]) if animal else None,
             "weighed": False, "notes": None, "read_at": now.isoformat(), "updated_at": now.isoformat(), "deleted_at": None,
         })
@@ -418,25 +435,19 @@ def build_reader_router(key: str) -> APIRouter:
                 sess.task = asyncio.create_task(_run(sess))
 
     async def _seen_and_sync_bank(sess: _Session) -> set[str]:
-        """Transponder, die in den letzten FETCH_SAME_READ_HOURS schon in eine Bank aufgenommen wurden («schon da»), und
+        """Transponder, die in den letzten FETCH_SAME_READ_HOURS schon in eine Bank aufgenommen wurden («schon da», auch wenn
+        die Zeile seither von Hand entfernt wurde: sonst holte der fortlaufende Abruf ein falsch gelesenes Tier nach
+        wenigen Sekunden zurück; nach «Wägung löschen» sind die Bänke weg und alles lässt sich neu holen), und
         die offene Bank der Sitzung mit der Datenbank abgleichen: auch manuell aufgenommene Plätze zählen, eine inzwischen
         geschlossene Bank zählt nicht mehr."""
         since = datetime.now(timezone.utc) - timedelta(hours=FETCH_SAME_READ_HOURS)
         async with pool.connection() as conn:
             rows = await (await conn.execute(
                 "select distinct s.transponder from milking_slots s join milking_banks b on b.id = s.bank_id "
-                "where b.deleted_at is null and s.deleted_at is null and s.transponder is not null and s.read_at >= %s",
+                "where b.deleted_at is null and s.transponder is not null and s.read_at >= %s",
                 (since,),
             )).fetchall()
-            # Plätze der offenen Bank aus der Datenbank (auch manuell aufgenommene zählen)
-            if sess.bank_id is not None:
-                row = await (await conn.execute(
-                    "select b.closed_at is null, (select count(*) from milking_slots s where s.bank_id = b.id and s.deleted_at is null) "
-                    "from milking_banks b where b.id = %s", (sess.bank_id,))).fetchone()
-                if row and row[0]:
-                    sess.slots_in_bank = int(row[1])
-                else:
-                    sess.bank_id, sess.slots_in_bank = None, 0
+            await _sync_bank(conn, sess)
         return {r[0] for r in rows}
 
     @router.post("/reader/session/fetch-recent", response_model=FetchResult)

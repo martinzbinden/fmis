@@ -48,6 +48,8 @@ export interface MilkingSlot {
   deleted_at: string | null
   /** gewogene Milchmenge in kg (Milchwägung) */
   milk_kg?: number | string | null
+  /** von Hand «nicht wägen» (rote Ampel, lib/milkLight.ts) */
+  no_weigh?: boolean | null
 }
 
 export type JournalCategory = 'notiz' | 'beobachtung' | 'krankheit' | 'behandlung' | 'brunst' | 'klauen' | 'trocken' | 'fuetterung'
