@@ -20,7 +20,8 @@ import GroupEditModal from '../components/GroupEditModal'
 import ExportSplitButton from '../components/ExportSplitButton'
 import { buildBoardPdf, buildExportTable, exportFileName, tableCsv, tvdCsv, tvdList, type ExportKind } from '../lib/boardExport'
 import { CSV_TYPE, downloadFile, PDF_TYPE } from '../lib/download'
-import { RECORDER_LEGEND, recorderInfo, recorderList, type RecorderRules } from '../lib/milkRecorderList'
+import { dropDeviceRecorderRules, RECORDER_LEGEND, recorderInfo, recorderList, type RecorderCard } from '../lib/milkRecorderList'
+import { DEFAULT_MILK_RULES, groupMilkRules, milkRulesText, type MilkRules } from '@fmis/tiere/lib/milkRules'
 import WeanOffer, { useWeanOffer } from '@fmis/tiere/components/WeanOffer'
 import MilkRecorderBox, { type SucklingLamb } from '../components/MilkRecorderBox'
 import { useQuery } from '../hooks/useQuery'
@@ -129,6 +130,9 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
 
   // «Rückgängig» schreibt in die Ablage des Moduls Tiere: Gruppen neu lesen
   useOnUndo(() => void loadHerdData().then(setHerd))
+  // Regeln für den Milchwäger lagen bis 12.2026 je Gerät; jetzt je Tiergruppe (lib/milkRecorderList.ts)
+  useEffect(() => dropDeviceRecorderRules(moduleKey), [moduleKey])
+  const canEditHerds = useHasPermission('tiere:herden:write')
 
   const groups = useMemo(
     () => (herd?.groups ?? []).filter((g) => g.active && g.species === herdSpecies).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'de')),
@@ -580,16 +584,22 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     return [...tagged, ...Array.from({ length: e.untagged }, () => ({ tag: 'ohne Ohrmarke', otherGroup: null }))]
   }
 
+  /** Wägeregeln je Tier: die seiner Gruppe (mit Entwurf, wie die Spalten), ohne Gruppe die Vorgaben (lib/milkRules.ts) */
+  const recorderRulesOf = useCallback((c: RecorderCard): MilkRules => {
+    const g = groupOf(c.id)
+    return g ? groupMilkRules(groups.find((x) => x.id === g)) : DEFAULT_MILK_RULES
+  }, [groupOf, groups])
+
   /** Eigene Liste für den Milchwäger: nur Tiere mit Ablammung, immer nach Laufnummer (lib/milkRecorderList.ts) */
-  async function exportRecorder(col: BoardColumn, date: string, rules: RecorderRules) {
+  async function exportRecorder(col: BoardColumn, date: string, rulesOf: (c: RecorderCard) => MilkRules) {
     try {
-      const rec = recorderList(columnCards(col), date, rules, (id) => sucklingLambs(id).map((x) => x.tag))
+      const rec = recorderList(columnCards(col), date, rulesOf, (id) => sucklingLambs(id).map((x) => x.tag))
       if (rec.table.rows.length === 0) {
         notifyError(`In dieser Spalte steht kein Tier mit einer ${terms.calving}.`)
         return
       }
       const titleOf = col.kind === 'list' ? `Merkliste ${col.title}` : col.id ? `Gruppe ${col.title}` : col.title
-      const bytes = await buildBoardPdf({ title: `Milchwägung: ${titleOf}`, table: rec.table, date: today, info: recorderInfo(rec, date, rules), legend: RECORDER_LEGEND })
+      const bytes = await buildBoardPdf({ title: `Milchwägung: ${titleOf}`, table: rec.table, date: today, info: recorderInfo(rec, date), legend: RECORDER_LEGEND })
       downloadFile(exportFileName(col.kind === 'list' ? 'merkliste' : 'gruppe', col.title, date, 'milchwaeger'), bytes, PDF_TYPE)
       notifySuccess(`${rec.table.rows.length} ${rec.table.rows.length === 1 ? 'Tier' : 'Tiere'} für den Milchwäger: ${rec.yes} wägen, ${rec.no} nicht${rec.skipped ? ` (${rec.skipped} ohne ${terms.calving} weggelassen)` : ''}`)
     } catch (e) {
@@ -617,12 +627,20 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         <p className="mt-1 text-xs text-gray-600">{n} {n === 1 ? 'Tier' : 'Tiere'}, wie in der Spalte angezeigt</p>
         {recorderFor === col.key && (
           <MilkRecorderBox
-            moduleKey={moduleKey}
+            group={col.kind === 'group' && col.id ? (groups.find((g) => g.id === col.id) ?? null) : null}
+            canEdit={canEditHerds}
+            onSaved={() => void loadHerdData().then(setHerd)}
+            rulesOf={recorderRulesOf}
+            rulesHint={
+              col.kind === 'list'
+                ? 'Je Tier gelten die Wägeregeln seiner Tiergruppe (zu ändern in der Spalte der Gruppe oder in den Einstellungen der Milchwägung). Tiere ohne Gruppe: Vorgaben.'
+                : `Tiere ohne Gruppe: es gelten die Vorgaben (${milkRulesText(DEFAULT_MILK_RULES)}). Eigene Regeln gibt es je Tiergruppe.`
+            }
             cards={columnCards(col)}
             today={today}
             lambsOf={sucklingLambs}
             damText={(c) => animalText({ lauf_nr: c.laufNr, ear_tag: c.earTag, name: null })}
-            onDownload={(date, rules) => exportRecorder(col, date, rules)}
+            onDownload={(date, rulesOf) => exportRecorder(col, date, rulesOf)}
           />
         )}
       </>

@@ -1,5 +1,6 @@
 // Einstellungen der Milchwägung (Profil-Menü → Einstellungen, pages/Milchwaegung.tsx): Schrittweite der Knöpfe + und −, Sprung beim
-// Gedrückthalten, Plätze je Bank. Je Gerät gemerkt (localStorage).
+// Gedrückthalten, Plätze je Bank, Hervorheben. Je Gerät gemerkt (localStorage). Die Grenzen der Ampel sind Wägeregeln je
+// Tiergruppe (Modul tiere, lib/milkRules.ts), auf allen Geräten gleich; ältere Werte lightFrom/lightTo hier gelten nicht mehr.
 
 import { useSyncExternalStore } from 'react'
 import type { Species } from './fertility'
@@ -11,22 +12,18 @@ export interface MilkingSettings {
   holdStep: number
   /** Plätze je Bank */
   capacity: number
-  /** Ampel (nur Schafe): grün ab diesem Laktationstag; mit saugenden Lämmern vorher rot */
-  lightFrom: number
-  /** Ampel (nur Schafe): grün bis zu diesem Laktationstag */
-  lightTo: number
   /** Merklisten, deren Tiere in der Tabelle hervorgehoben werden (IDs; leer = keine) */
   highlightLists: string[]
 }
 
-export type MilkingNumKey = 'step' | 'holdStep' | 'capacity' | 'lightFrom' | 'lightTo'
-const NUM_KEYS: MilkingNumKey[] = ['step', 'holdStep', 'capacity', 'lightFrom', 'lightTo']
+export type MilkingNumKey = 'step' | 'holdStep' | 'capacity'
+const NUM_KEYS: MilkingNumKey[] = ['step', 'holdStep', 'capacity']
 /** ganze Zahlen */
-export const INT_KEYS: MilkingNumKey[] = ['capacity', 'lightFrom', 'lightTo']
+export const INT_KEYS: MilkingNumKey[] = ['capacity']
 
 export const DEFAULT_MILKING: Record<Species, MilkingSettings> = {
-  sheep: { step: 0.1, holdStep: 0.2, capacity: 12, lightFrom: 40, lightTo: 187, highlightLists: [] },
-  cattle: { step: 0.1, holdStep: 1, capacity: 12, lightFrom: 40, lightTo: 187, highlightLists: [] },
+  sheep: { step: 0.1, holdStep: 0.2, capacity: 12, highlightLists: [] },
+  cattle: { step: 0.1, holdStep: 1, capacity: 12, highlightLists: [] },
 }
 
 const listeners = new Set<() => void>()

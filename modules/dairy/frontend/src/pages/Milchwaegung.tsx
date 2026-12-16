@@ -36,9 +36,11 @@ import { sparkTip } from '../lib/cardInfo'
 import { LitterLambs } from '../components/NursingLambs'
 import { lactationDataStamp, litterText, loadLactationBars, loadLitters, type LactationBars, type LitterInfo } from '../lib/milkRowInfo'
 import HoldButton from '../components/HoldButton'
-import { lightText, milkLight, skipsWeighing, type Light, type MilkLight } from '../lib/milkLight'
+import { lightText, milkLight, skipsWeighing, type Light, type LightRules, type MilkLight } from '../lib/milkLight'
+import { DEFAULT_MILK_RULES, groupMilkRules, sameMilkRules, type MilkRules } from '@fmis/tiere/lib/milkRules'
+import MilkRulesEditor from '../components/MilkRulesEditor'
 import { WatchlistPicker } from '../components/AnimalWarnings'
-import { undoAction } from '@fmis/core/undo'
+import { undoAction, useOnUndo } from '@fmis/core/undo'
 import { openPanel } from '@fmis/core/headerPanel'
 import { errorText, notify, notifyError, notifySuccess } from '@fmis/core/toast'
 import { animalProvider, refreshHerdData } from '@fmis/core/animals'
@@ -194,7 +196,46 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   // Merklisten nur lesen (Hervorheben der Mütter, z.B. nach dem Absetzen)
   const { data: watch } = useQuery(loadWatchlists, [])
   const watchLists = watch?.lists
-  usePageSettings({ title: 'Milchwägung', render: () => <MilkingSettingsPanel moduleKey={moduleKey} species={species} lists={watchLists ?? []} /> }, [moduleKey, species, watchLists])
+  // Tiergruppen (Modul tiere) für die Wägeregeln je Gruppe (lib/milkRules.ts, Ampel): undefined = lädt noch,
+  // null = nicht lesbar oder Laden gescheitert → Vorgaben, die Seite läuft normal weiter
+  const canReadHerds = useHasPermission('tiere:herden:read')
+  const [herd, setHerd] = useState<HerdData | null | undefined>(undefined)
+  const reloadHerd = useCallback(() => {
+    if (!canReadHerds) return Promise.resolve(setHerd(null))
+    return loadHerdData(undefined, false)
+      .then(setHerd)
+      .catch((e) => {
+        console.error('Tiergruppen', e)
+        setHerd(null)
+      })
+  }, [canReadHerds])
+  useEffect(() => {
+    if (!canReadHerds) {
+      setHerd(null)
+      return
+    }
+    let live = true
+    const load = () =>
+      loadHerdData(undefined, false)
+        .then((d) => live && setHerd(d))
+        .catch((e) => {
+          console.error('Tiergruppen', e)
+          if (live) setHerd(null)
+        })
+    void load()
+      .then(() => refreshHerdData())
+      .then((fresh) => fresh && live && load())
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [canReadHerds])
+  // «Rückgängig» kann Gruppen oder ihre Regeln zurücknehmen: neu lesen
+  useOnUndo(() => void reloadHerd())
+  usePageSettings(
+    { title: 'Milchwägung', render: () => <MilkingSettingsPanel moduleKey={moduleKey} species={species} lists={watchLists ?? []} herd={herd} onRulesSaved={() => void reloadHerd()} /> },
+    [moduleKey, species, watchLists, herd, reloadHerd],
+  )
   const [editDate, setEditDate] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
   const bankRef = useRef<HTMLElement | null>(null)
@@ -270,6 +311,21 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const daySlots = banks.flatMap((b) => b.slots.map((sl) => ({ bank: b.bank.bank_number, slot: sl })))
   const dayAnimalIds = useMemo(() => [...new Set(daySlots.flatMap((x) => (x.slot.animal_id ? [x.slot.animal_id] : [])))].sort(), [daySlots])
   const { data: litters } = useQuery((db) => loadLitters(db, dayAnimalIds, date), [dayAnimalIds.join(','), date])
+  // Wägeregeln je Tier: die seiner Tiergruppe am Tag der Wägung, ohne Gruppe (oder Gruppen nicht lesbar) die Vorgaben
+  const rulesOf = useCallback(
+    (animalId: string | null): MilkRules => {
+      if (!herd || !animalId) return DEFAULT_MILK_RULES
+      const m = memberAt(herd, animalId, date)
+      return m ? groupMilkRules(herd.groups.find((g) => g.id === m.group_id)) : DEFAULT_MILK_RULES
+    },
+    [herd, date],
+  )
+  // Für die Anleitung: dieselben Regeln für alle Tiere des Tages? null = verschieden (oder noch keine Tiere)
+  const dayRules = useMemo((): LightRules | null => {
+    if (herd === undefined || dayAnimalIds.length === 0) return null
+    const all = dayAnimalIds.map(rulesOf)
+    return all.every((r) => sameMilkRules(r, all[0])) ? all[0] : null
+  }, [herd, dayAnimalIds, rulesOf])
   // Ampel je Platz (lib/milkLight), für alle Bänke des Tages: auch Zähler und Abschluss lassen rote Tiere weg
   const lights = useMemo(() => {
     const out = new Map<string, MilkLight>()
@@ -277,12 +333,13 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       if (!slot.animal_id && !slot.no_weigh) continue
       const nursing = slot.animal_id ? (litters?.get(slot.animal_id)?.young.filter((y) => y === 'saugt').length ?? 0) : 0
       const day = slot.lastBirth ? Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${slot.lastBirth}T00:00:00Z`)) / 86_400_000) : null
-      // bevor die Würfe geladen sind, keine Farbe nach Laktationstag (sonst blinkt gelb vor rot auf)
-      const l = milkLight({ noWeigh: !!slot.no_weigh, dry: slot.dry, day, nursing }, species === 'sheep' && litters ? { from: milking.lightFrom, to: milking.lightTo } : null)
+      // bevor Würfe und Tiergruppen geladen sind, keine Farbe nach Laktationstag (sonst blinkt gelb vor rot auf)
+      const ready = species === 'sheep' && !!litters && herd !== undefined
+      const l = milkLight({ noWeigh: !!slot.no_weigh, dry: slot.dry, day, nursing }, ready ? rulesOf(slot.animal_id) : null)
       if (l) out.set(slot.id, l)
     }
     return out
-  }, [daySlots, litters, date, species, milking.lightFrom, milking.lightTo])
+  }, [daySlots, litters, date, species, herd, rulesOf])
   const skips = (sl: SlotRow) => skipsWeighing(sl.milk_kg, lights.get(sl.id))
   // Tier markieren (Merkliste): Dialog für diesen Platz
   const [markFor, setMarkFor] = useState<SlotRow | null>(null)
@@ -831,7 +888,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         Hervorheben
         <span className="font-normal text-gray-600 no-underline">{activeHl.length > 0 ? `(${activeHl.length} Liste${activeHl.length === 1 ? '' : 'n'} gewählt)` : '(aus)'}</span>
       </button>
-      {showGuide && <MilkingGuide plural={terms.plural} rules={species === 'sheep' ? { from: milking.lightFrom, to: milking.lightTo } : null} onClose={() => setShowGuide(false)} />}
+      {showGuide && <MilkingGuide plural={terms.plural} rules={species === 'sheep' ? (dayRules ?? 'gruppen') : null} onClose={() => setShowGuide(false)} />}
 
       {/* Leser: eine schmale Zeile (Ampel + Status, Umlaufzeit als Link auf die Details, Verbinden/Trennen, Ohrmarken holen) */}
       <div className="rounded-lg bg-white px-2 py-1 shadow-sm">
@@ -1066,7 +1123,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         <section className="space-y-2 rounded-xl border-2 border-green-600 bg-green-50 p-3">
           <p className="font-semibold text-green-900">✓ Milchwägung vom {fmtDate(date)} abgeschlossen</p>
           <p className="text-sm text-green-900">Alle Bänke sind gesperrt; einzelne lassen sich mit «✏️ Korrigieren» freigeben.</p>
-          <GroupCheck moduleKey={moduleKey} date={date} animalIds={dayAnimalIds} labels={dayLabels} />
+          <GroupCheck moduleKey={moduleKey} date={date} animalIds={dayAnimalIds} labels={dayLabels} onMoved={() => void reloadHerd()} />
           {canWrite && (
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy} onClick={() => void reopenDay()} className="min-h-11 rounded-lg border border-gray-400 bg-white px-3 text-sm font-medium text-gray-800 disabled:opacity-50">
@@ -1098,7 +1155,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
                   {dayWeighed.length} von {daySlots.length - daySkipped.length} Tieren gewogen, zusammen {dayTotal.toLocaleString('de-CH')} kg.
                   {session?.active ? ' Der Leser wird getrennt.' : ''} Danach sind alle Bänke gesperrt.
                 </p>
-                <GroupCheck moduleKey={moduleKey} date={date} animalIds={dayAnimalIds} labels={dayLabels} />
+                <GroupCheck moduleKey={moduleKey} date={date} animalIds={dayAnimalIds} labels={dayLabels} onMoved={() => void reloadHerd()} />
                 {dayMissing.length > 0 && (
                   <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">
                     Ohne kg: {dayMissing.map((x) => `Bank ${x.bank} Platz ${x.slot.position} (${x.slot.animal ? animalText(x.slot.animal) : (x.slot.ear_tag ?? '?')})`).join(', ')}
@@ -1245,8 +1302,22 @@ function BankPager({ banks, selectedId, onSelect, onNew, busy }: { banks: { id: 
   )
 }
 
-/** Einstellungen im Profil-Menü, Eintrag «Einstellungen» (core/pageSettings.ts): Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank. */
-function MilkingSettingsPanel({ moduleKey, species, lists }: { moduleKey: string; species: 'sheep' | 'cattle'; lists: Watchlist[] }) {
+/** Einstellungen im Profil-Menü, Eintrag «Einstellungen» (core/pageSettings.ts): Schrittweite, Sprung beim Gedrückthalten,
+ * Plätze je Bank, Hervorheben (je Gerät); bei Schafen dazu die Wägeregeln je Tiergruppe (auf allen Geräten). */
+function MilkingSettingsPanel({
+  moduleKey,
+  species,
+  lists,
+  herd,
+  onRulesSaved,
+}: {
+  moduleKey: string
+  species: 'sheep' | 'cattle'
+  lists: Watchlist[]
+  /** undefined = lädt noch, null = nicht lesbar */
+  herd: HerdData | null | undefined
+  onRulesSaved: () => void
+}) {
   const s = useMilkingSettings(moduleKey, species)
   const toggleList = (id: string) => {
     const cur = readMilkingSettings(moduleKey, species).highlightLists
@@ -1272,8 +1343,7 @@ function MilkingSettingsPanel({ moduleKey, species, lists }: { moduleKey: string
       {field('step', 'Schritt + / − (kg)', 0.05)}
       {field('holdStep', 'Gedrückt halten: Sprung (kg)', 0.1)}
       {field('capacity', 'Plätze je Bank', 1)}
-      {species === 'sheep' && field('lightFrom', 'Ampel grün ab Laktationstag', 1)}
-      {species === 'sheep' && field('lightTo', 'Ampel grün bis Laktationstag', 1)}
+      {species === 'sheep' && <GroupRulesSection herd={herd} onSaved={onRulesSaved} />}
       <fieldset className="pt-2">
         <legend className="text-sm font-semibold text-gray-800">Hervorheben</legend>
         <p className="text-xs text-gray-600">Tiere dieser Merklisten werden in der Tabelle der Plätze farbig markiert (z.B. Mütter nach dem Absetzen).</p>
@@ -1290,21 +1360,62 @@ function MilkingSettingsPanel({ moduleKey, species, lists }: { moduleKey: string
   )
 }
 
-/** Anleitung Schritt für Schritt (Knopf ⓘ). */
-function MilkingGuide({ plural, rules, onClose }: { plural: string; rules: { from: number; to: number } | null; onClose: () => void }) {
+/** Einstellungen: Wägeregeln je Tiergruppe (Modul tiere, lib/milkRules.ts) für die aktiven Schafgruppen, Melkgruppen zuerst.
+ * Eine Gruppe steht offen, mehrere sind zuklappbar. Ohne Schreibrecht nur lesen. */
+function GroupRulesSection({ herd, onSaved }: { herd: HerdData | null | undefined; onSaved: () => void }) {
+  const canEdit = useHasPermission('tiere:herden:write')
+  const groups = (herd?.groups ?? [])
+    .filter((g) => g.active && g.species === 'schafe')
+    .sort((a, b) => Number(b.milking) - Number(a.milking) || a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'de'))
+  return (
+    <section className="space-y-2 border-t border-gray-200 pt-2" aria-label="Wägeregeln je Tiergruppe">
+      <h3 className="text-sm font-semibold text-gray-800">Wägeregeln je Tiergruppe</h3>
+      <p className="text-xs text-gray-600">
+        Gelten auf allen Geräten, für die Ampel und die Liste des Milchwägers. Massgebend ist die Gruppe des Tiers am Tag der Wägung; Tiere ohne Gruppe: Vorgaben (ohne saugendes Lamm ab Tag {DEFAULT_MILK_RULES.fromDay}, mit saugendem Lamm ab Tag {DEFAULT_MILK_RULES.fromDayNursing}, grün bis Tag {DEFAULT_MILK_RULES.lightTo}).
+      </p>
+      {herd === undefined ? (
+        <p className="py-2 text-sm text-gray-500">Tiergruppen laden …</p>
+      ) : groups.length === 0 ? (
+        <p className="py-2 text-sm text-gray-500">{herd ? 'Keine aktive Schafgruppe.' : 'Tiergruppen nicht lesbar.'} Es gelten die Vorgaben.</p>
+      ) : groups.length === 1 ? (
+        <MilkRulesEditor group={groups[0]} canEdit={canEdit} onSaved={onSaved} />
+      ) : (
+        groups.map((g) => (
+          <details key={g.id} className="group rounded-lg border border-gray-200 px-2">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-gray-800 [&::-webkit-details-marker]:hidden">
+              <span aria-hidden className="text-gray-500 transition-transform group-open:rotate-90">▸</span>
+              <span className="min-w-0 flex-1 truncate">{g.name}</span>
+              {g.milking && <span className="shrink-0 rounded bg-brand-50 px-1.5 text-xs text-brand-800">Melkgruppe</span>}
+              {g.milk_rules == null && <span className="shrink-0 text-xs text-gray-500">Vorgaben</span>}
+            </summary>
+            <div className="pb-2">
+              <MilkRulesEditor group={g} canEdit={canEdit} onSaved={onSaved} />
+            </div>
+          </details>
+        ))
+      )}
+    </section>
+  )
+}
+
+/** Anleitung Schritt für Schritt (Knopf ⓘ). `rules`: Wägeregeln, wenn für alle Tiere des Tages dieselben gelten;
+ * 'gruppen' = verschieden je Tiergruppe; null = keine Regeln nach Laktationstag (Kühe). */
+function MilkingGuide({ plural, rules, onClose }: { plural: string; rules: LightRules | 'gruppen' | null; onClose: () => void }) {
   const steps: [string, string, string][] = [
     ['📡', 'Leser verbinden', 'In der schmalen Zeile oben «Verbinden» (der Pfeil nach unten holt die letzten Lesungen, der Knopf mit der Liste daneben lässt Lesungen auf dem Gerät auswählen; die ms-Angabe klappt die Verbindungsdetails auf). Jede gelesene Ohrmarke kommt der Reihe nach in die offene Bank.'],
     ['⬇', 'Oder: Ohrmarken holen', `Wurde ohne Verbindung gelesen, holt «Neu gelesene Ohrmarken holen» die letzten (höchstens 12) ${plural} aus dem Gerät.`],
     ['⚖️', 'Milch eintragen', 'Zeile antippen. Darunter erscheinen grosse Knöpfe. Mit + und − die Milch einstellen (antippen: kleiner Schritt, gedrückt halten: grosser Sprung) oder die Zahl antippen und tippen. Mit ✓ speichern, mit ✕ abbrechen. Hat die Zeile schon Milch, fragt sie zuerst «ändern?». Grün = gewogen.'],
-    ['🚦', 'Ampel (Platznummer)', rules
-      ? `Grün = wägen (Laktationstag ${rules.from} bis ${rules.to}). Gelb = evtl. wägen (ausserhalb). Rot = nicht wägen: galt, oder es saugen noch Lämmer vor Tag ${rules.from}. Antippen zeigt den Grund, eine Menge eintragen geht immer.`
-      : 'Rot = nicht wägen: galt oder von Hand so gesetzt. Antippen zeigt den Grund.'],
+    ['🚦', 'Ampel (Platznummer)', rules === 'gruppen'
+      ? 'Grün = wägen, gelb = evtl. wägen, rot = nicht wägen: galt, oder es saugen noch Lämmer zu früh nach der Ablammung. Die Grenzen sind je Tiergruppe festgelegt (Wägeregeln, dieselben wie für die Liste des Milchwägers). Antippen zeigt den Grund, eine Menge eintragen geht immer.'
+      : rules
+        ? `Grün = wägen (Laktationstag ${rules.fromDayNursing} bis ${rules.lightTo}${rules.fromDay > rules.fromDayNursing ? `, ohne saugendes Lamm erst ab Tag ${rules.fromDay}` : ''}). Gelb = evtl. wägen (ausserhalb). Rot = nicht wägen: galt, oder es saugen noch Lämmer vor Tag ${rules.fromDayNursing}. Die Grenzen sind Wägeregeln der Tiergruppe. Antippen zeigt den Grund, eine Menge eintragen geht immer.`
+        : 'Rot = nicht wägen: galt oder von Hand so gesetzt. Antippen zeigt den Grund.'],
     ['👆', 'Aktionen zum Tier', 'Zeile antippen. Unter den Knöpfen für die Milch: «Nicht wägen» (Ampel rot), «Markieren» (Merkliste, z.B. Galtstellen), «Notiz» (kommt ins Journal des Tiers) und «Entfernen» (falsch gelesen, die folgenden rücken nach).'],
     ['📊', 'Laktationen und Wurf', `Säulen: Milch je Laktation gegen die Herde, rote Linie: Zellzahl (wie auf den Karten). Darunter die Jungen des letzten Wurfs: kräftig = saugt noch, blass = abgesetzt, rot durchgestrichen = tot. Antippen zeigt die Zahlen.`],
     ['✍️', 'Fehlt ein Tier?', 'Unter dem Seitenwähler Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach. Ist die Bank voll, steht das Feld weiter unten, nach «Stand der Wägung» (Überbelegung).'],
     ['➕', 'Nächste Bank', 'Im Seitenwähler unter der Tabelle «+»: schliesst die Bank und öffnet eine neue, leere. Mit den Zahlen davor springst du zu früheren Bänken des Tages.'],
     ['✎', 'Korrigieren', 'Stift «Bearbeiten» über der Bank: Reihenfolge ändern, Notiz, Zeile löschen.'],
-    ['⚙️', 'Einstellungen', 'Profil-Menü (👤) → «Einstellungen Milchwägung»: Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank, Grenzen der Ampel.'],
+    ['⚙️', 'Einstellungen', `Profil-Menü (👤) → «Einstellungen Milchwägung»: Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank, Hervorheben (auf diesem Gerät)${rules ? ', Wägeregeln je Tiergruppe (auf allen Geräten)' : ''}.`],
     ['📅', 'Datum', 'Gilt für alle Bänke dieser Wägung. Ändern nur mit dem Stift (z.B. Nachtrag).'],
   ]
   return (
@@ -2018,7 +2129,7 @@ function BankTable({
 /** Abschluss der Wägung: in welchen Tiergruppen (Modul Tiere) die gewogenen Tiere stehen. Die Melkgruppe ist die
  * gemolkene Gruppe mit den meisten dieser Tiere (sonst die häufigste). Wer woanders oder in keiner Gruppe steht, wird
  * genannt; mit einem Knopf kommen diese Tiere ab dem Wägetag in die Melkgruppe. */
-function GroupCheck({ moduleKey, date, animalIds, labels }: { moduleKey: string; date: string; animalIds: string[]; labels: Record<string, string> }) {
+function GroupCheck({ moduleKey, date, animalIds, labels, onMoved }: { moduleKey: string; date: string; animalIds: string[]; labels: Record<string, string>; onMoved: () => void }) {
   const canMove = useHasPermission('tiere:herden:write') && !!animalProvider(moduleKey)
   const [herd, setHerd] = useState<HerdData | null>(null)
   const [busy, setBusy] = useState(false)
@@ -2048,6 +2159,8 @@ function GroupCheck({ moduleKey, date, animalIds, labels }: { moduleKey: string;
       const { companions } = await moveAnimals(herd!, { toGroup: target!, fromGroup: null, date, animals: refs, counts: {}, dryOff: false })
       await refreshHerdData()
       await load()
+      // andere Gruppe = evtl. andere Wägeregeln für die Ampel
+      onMoved()
       notifySuccess(`${refs.length}${andYoung(companions)} nach «${target!.name}» verschoben`)
     } catch (e) {
       notifyError(errorText(e))

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { lightText, milkLight, skipsWeighing, type LightInput } from './milkLight'
 
-const rules = { from: 40, to: 187 }
+const rules = { fromDay: 5, fromDayNursing: 40, lightTo: 187 }
 const run = (x: Partial<LightInput>) => milkLight({ noWeigh: false, dry: false, day: 85, nursing: 0, ...x }, rules)
 
 describe('Ampel der Milchwägung', () => {
@@ -16,6 +16,11 @@ describe('Ampel der Milchwägung', () => {
     expect(run({ dry: true })).toMatchObject({ light: 'rot', reason: 'galt', manual: false })
     expect(run({ dry: true, noWeigh: true })).toMatchObject({ light: 'rot', manual: true })
     expect(run({ noWeigh: true })?.light).toBe('rot')
+  })
+  it('ohne saugendes Lamm nicht grün vor «wägen ab Tag», wenn dieser später liegt', () => {
+    const late = { fromDay: 50, fromDayNursing: 40, lightTo: 187 }
+    expect([45, 50].map((day) => milkLight({ noWeigh: false, dry: false, day, nursing: 0 }, late)?.light)).toEqual(['gelb', 'gruen'])
+    expect(milkLight({ noWeigh: false, dry: false, day: 45, nursing: 1 }, late)?.light).toBe('gruen')
   })
   it('ohne bekannte Ablammung: gelb', () => {
     expect(run({ day: null })?.light).toBe('gelb')

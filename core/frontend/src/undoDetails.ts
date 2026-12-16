@@ -85,6 +85,7 @@ export const FIELD_LABELS: Record<string, string> = {
   quantity: 'Menge', price: 'Preis', kind: 'Art', category: 'Kategorie', color: 'Farbe', description: 'Beschreibung', reason: 'Grund',
   source: 'Quelle', area_m2: 'Fläche (m²)', area_ha: 'Fläche (ha)', comment: 'Bemerkung', caption: 'Bildtext', archived_at: 'archiviert',
   sort_order: 'Reihenfolge', shared: 'für alle', position: 'Platz', milk_kg: 'Milch (kg)',
+  wean_on_entry: 'Absetzen vorschlagen', milk_rules: 'Wägeregeln',
 }
 
 function pad2(n: number): string {

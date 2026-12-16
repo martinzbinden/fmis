@@ -22,6 +22,7 @@ import { planCompanions, type CompanionPlan } from './companions'
 import { planSave } from './groupScan'
 import type { FlockEvent, HerdCount, HerdGroup, HerdLaufhof, HerdLocation, HerdMember, HerdStay, StaySlot } from '../types'
 import { derivedCounts } from './flock'
+import { serializeMilkRules, type MilkRules } from './milkRules'
 
 const dates = <T extends { from_date: unknown; to_date: unknown }>(r: T) => ({
   ...r,
@@ -397,6 +398,13 @@ export async function saveGroupColor(group: HerdGroup, color: string | null): Pr
 export async function saveGroupWean(group: HerdGroup, on: boolean): Promise<void> {
   if (!!group.wean_on_entry === on) return
   await undoAction(`Absetzen vorschlagen «${group.name}»`, () => writeBatch((w) => w.upsert('herd_groups', { id: group.id, wean_on_entry: on } as never)))
+}
+
+/** Wägeregeln der Milchschafe setzen (lib/milkRules.ts); nur diese Spalte, mit «Rückgängig». Vorgaben werden als null gespeichert. */
+export async function saveGroupMilkRules(group: HerdGroup, rules: MilkRules): Promise<void> {
+  const milk_rules = serializeMilkRules(rules)
+  if ((group.milk_rules ?? null) === milk_rules) return
+  await undoAction(`Wägeregeln «${group.name}»`, () => writeBatch((w) => w.upsert('herd_groups', { id: group.id, milk_rules } as never)))
 }
 
 /** Laufhofgänge an den Tagen `dates` nachtragen — nur wo noch keiner steht, bestehende bleiben

@@ -52,6 +52,8 @@ export interface HerdGroup {
   color?: string | null
   /** Absetzgruppe (schema/0009): beim Zügeln saugender Jungtiere hierher das Absetzen vorschlagen */
   wean_on_entry?: boolean | null
+  /** Wägeregeln der Milchschafe (schema/0010, lib/milkRules.ts): JSON; null = Vorgaben */
+  milk_rules?: string | null
 }
 
 export type StaySlot = 'stall' | 'weide'

@@ -1,8 +1,14 @@
 // Ampel der Milchwägung (pages/Milchwaegung.tsx): soll dieses Tier gewogen werden? Rein, testbar.
-//   rot   = nicht wägen: von Hand so gesetzt, galt, oder noch saugende Lämmer vor dem Tag `from`
-//   grün  = wägen: Laktationstag zwischen `from` und `to` (beide eingeschlossen)
-//   gelb  = evtl. wägen: alle anderen (zu früh ohne saugende Lämmer, später als `to`, keine Ablammung bekannt)
+// Die Grenzen sind die Wägeregeln der Tiergruppe (Modul tiere, lib/milkRules.ts), dieselben wie für die Liste des
+// Milchwägers (lib/milkRecorderList.ts). Darum gilt: rot = Liste «nein», grün = Liste «ja» (bis die Laktationstage
+// des Standardabschlusses geprüft sind; das weiss nur die Liste).
+//   rot   = nicht wägen: von Hand so gesetzt, galt, oder noch saugende Lämmer vor dem Tag `fromDayNursing`
+//   grün  = wägen: Laktationstag zwischen `fromDayNursing` und `lightTo` (beide eingeschlossen), ohne saugendes Lamm
+//           ausserdem nicht vor `fromDay`
+//   gelb  = evtl. wägen: alle anderen (zu früh ohne saugende Lämmer, später als `lightTo`, keine Ablammung bekannt)
 // Die Ampel rät nur, eine Milchmenge lässt sich immer eintragen. Kühe: nur rot (galt, von Hand), sonst keine Farbe.
+
+import type { MilkRules } from '@fmis/tiere/lib/milkRules'
 
 export type Light = 'gruen' | 'gelb' | 'rot'
 
@@ -23,16 +29,19 @@ export interface LightInput {
   nursing: number
 }
 
+export type LightRules = Pick<MilkRules, 'fromDay' | 'fromDayNursing' | 'lightTo'>
+
 /** `rules` null = keine Regeln nach Laktationstag (Kühe) */
-export function milkLight(x: LightInput, rules: { from: number; to: number } | null): MilkLight | null {
+export function milkLight(x: LightInput, rules: LightRules | null): MilkLight | null {
   if (x.noWeigh) return { light: 'rot', reason: 'von Hand gesetzt', manual: true }
   if (x.dry) return { light: 'rot', reason: 'galt', manual: false }
   if (!rules) return null
   if (x.day == null || x.day < 0) return { light: 'gelb', reason: 'keine Ablammung bekannt', manual: false }
   const lambs = x.nursing > 0 ? `, ${x.nursing} ${x.nursing === 1 ? 'Lamm saugt' : 'Lämmer saugen'}` : ''
   const reason = `Tag ${x.day}${lambs}`
-  if (x.day < rules.from) return { light: x.nursing > 0 ? 'rot' : 'gelb', reason: `${reason}, noch vor Tag ${rules.from}`, manual: false }
-  if (x.day > rules.to) return { light: 'gelb', reason: `${reason}, nach Tag ${rules.to}`, manual: false }
+  const from = x.nursing > 0 ? rules.fromDayNursing : Math.max(rules.fromDay, rules.fromDayNursing)
+  if (x.day < from) return { light: x.nursing > 0 ? 'rot' : 'gelb', reason: `${reason}, noch vor Tag ${from}`, manual: false }
+  if (x.day > rules.lightTo) return { light: 'gelb', reason: `${reason}, nach Tag ${rules.lightTo}`, manual: false }
   return { light: 'gruen', reason, manual: false }
 }
 

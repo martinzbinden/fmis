@@ -1680,6 +1680,7 @@ laufhof_extra_days = "behalten"
 laufhof_checked_until = "behalten"
 color = "behalten"
 wean_on_entry = "behalten"
+milk_rules = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
 

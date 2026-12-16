@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RECORDER_RULES, parseRecorderRules, RECORDER_LEGEND, recorderCode, recorderInfo, recorderList, weighDecision, type RecorderCard } from './milkRecorderList'
+import { DEFAULT_MILK_RULES, type MilkRules } from '@fmis/tiere/lib/milkRules'
+import { RECORDER_LEGEND, recorderCode, recorderInfo, recorderList, weighDecision, type RecorderCard } from './milkRecorderList'
+import { milkLight } from './milkLight'
 
 const TODAY = '2026-12-09'
 const ewe = (over: Partial<RecorderCard> = {}): RecorderCard => ({ id: over.laufNr ?? '9501', laufNr: '9501', earTag: '99000001', lastBirth: '2026-09-01', lactationStart: '2026-09-01', lastOfficialTest: null, dry: false, nursing: 0, ...over })
@@ -11,16 +13,16 @@ describe('weighDecision', () => {
     expect(weighDecision(ewe({ lastBirth: '2026-12-08' }), TODAY).reason).toBe('1 Tag seit Ablammung')
   })
 
-  it('wägt mit saugendem Lamm erst ab dem 36. Tag', () => {
-    // 9.12. − 36 Tage = 3.11., − 35 Tage = 4.11.
-    expect(weighDecision(ewe({ lastBirth: '2026-11-03', nursing: 1 }), TODAY).weigh).toBe(true)
-    expect(weighDecision(ewe({ lastBirth: '2026-11-04', nursing: 2 }), TODAY)).toEqual({ weigh: false, reason: '35 Tage seit Ablammung, Lamm saugt' })
+  it('wägt mit saugendem Lamm erst ab dem 40. Tag', () => {
+    // 9.12. − 40 Tage = 30.10., − 39 Tage = 31.10.
+    expect(weighDecision(ewe({ lastBirth: '2026-10-30', nursing: 1 }), TODAY).weigh).toBe(true)
+    expect(weighDecision(ewe({ lastBirth: '2026-10-31', nursing: 2 }), TODAY)).toEqual({ weigh: false, reason: '39 Tage seit Ablammung, Lamm saugt' })
     // gerechnet wird auf den Tag der Wägung
-    expect(weighDecision(ewe({ lastBirth: '2026-11-04', nursing: 2 }), '2026-12-10').weigh).toBe(true)
+    expect(weighDecision(ewe({ lastBirth: '2026-10-31', nursing: 2 }), '2026-12-10').weigh).toBe(true)
   })
 
   it('richtet sich nach angepassten Regeln', () => {
-    const rules = { ...DEFAULT_RECORDER_RULES, fromDay: 36, fromDayNursing: 41, standardDays: 0 }
+    const rules = { ...DEFAULT_MILK_RULES, fromDay: 36, fromDayNursing: 41, standardDays: 0 }
     expect(weighDecision(ewe({ lastBirth: '2026-11-04' }), TODAY, rules).weigh).toBe(false)
     expect(weighDecision(ewe({ lastBirth: '2026-10-30', nursing: 1 }), TODAY, rules).weigh).toBe(false)
     expect(weighDecision(ewe({ lastBirth: '2026-10-29', nursing: 1 }), TODAY, rules).weigh).toBe(true)
@@ -70,13 +72,14 @@ describe('recorderList', () => {
   it('fasst in der Erklärzeile zusammen', () => {
     const info = recorderInfo(recorderList(cards, TODAY), TODAY)
     expect(info).toMatch(/^Wägung am 09\.12\.2026: 1 ja, 2 nein · /)
-    expect(info).toContain('ab Tag 5 nach Ablammung, mit saugendem Lamm ab Tag 36')
+    expect(info).toContain('ab Tag 5 nach Ablammung, mit saugendem Lamm ab Tag 40, bis 200 Tage geprüft sind')
+    expect(info).not.toContain('je nach Tiergruppe')
   })
 
   it('führt saugende Lämmer gewogener Schafe zum Entfernen auf', () => {
     const list = [...cards, ewe({ laufNr: '9520', earTag: '99000020', lastBirth: '2026-10-20', nursing: 2 }), ewe({ laufNr: '9521', earTag: '99000021', lastBirth: '2026-10-20', nursing: 1 })]
     const lambsOf = (id: string) => (id === '9520' ? ['9900.0031', '9900.0032'] : [])
-    const l = recorderList(list, TODAY, DEFAULT_RECORDER_RULES, lambsOf)
+    const l = recorderList(list, TODAY, DEFAULT_MILK_RULES, lambsOf)
     expect(l.table.head.at(-1)).toBe('Lämmer vorher entfernen')
     expect(l.table.rows.map((r) => [r[0], r[4], r[5]])).toEqual([
       ['992', '', ''],
@@ -87,9 +90,25 @@ describe('recorderList', () => {
     ])
     expect(l.remove.map((c) => c.laufNr)).toEqual(['9520', '9521'])
     // ausgeschaltet: keine Spalte, dafür Code 6
-    const off = recorderList(list, TODAY, { ...DEFAULT_RECORDER_RULES, removeLambs: false }, lambsOf)
+    const off = recorderList(list, TODAY, { ...DEFAULT_MILK_RULES, removeLambs: false }, lambsOf)
     expect(off.remove).toEqual([])
     expect(off.table.rows.find((r) => r[0] === '9520')).toEqual(['9520', '99000020', '20.10.2026', 'ja', '6'])
+  })
+
+  it('wendet je Tier die Regeln seiner Gruppe an', () => {
+    const early = { ...DEFAULT_MILK_RULES, fromDayNursing: 30, removeLambs: false }
+    const list = [ewe({ laufNr: '9530', earTag: '99000030', lastBirth: '2026-11-04', nursing: 1 }), ewe({ laufNr: '9531', earTag: '99000031', lastBirth: '2026-11-04', nursing: 1 })]
+    const l = recorderList(list, TODAY, (c) => (c.laufNr === '9530' ? early : DEFAULT_MILK_RULES))
+    expect(l.table.rows.map((r) => [r[0], r[3], r[4]])).toEqual([
+      ['9530', 'ja', '6'],
+      ['9531', 'nein (35 Tage seit Ablammung, Lamm saugt)', ''],
+    ])
+    expect(l.rules).toHaveLength(2)
+    // Erklärzeile: keine Zahl, die nicht für alle gilt
+    const info = recorderInfo(l, TODAY)
+    expect(info).toContain('ab Tag 5 nach Ablammung, mit saugendem Lamm ab Tag 30–40, bis 200 Tage geprüft sind (je nach Tiergruppe)')
+    const open = recorderInfo({ ...l, rules: [DEFAULT_MILK_RULES, { ...DEFAULT_MILK_RULES, standardDays: 0 }] }, TODAY)
+    expect(open).toContain('bis 200 Tage geprüft sind (teils ohne Grenze) (je nach Tiergruppe)')
   })
 })
 
@@ -102,8 +121,8 @@ describe('recorderCode', () => {
   })
 
   it('setzt 6 nur, wenn mit saugendem Lamm gewogen wird und es nicht vorher wegkommt', () => {
-    const keep = { ...DEFAULT_RECORDER_RULES, removeLambs: false }
-    const c = ewe({ lastBirth: '2026-10-29', nursing: 1 })
+    const keep = { ...DEFAULT_MILK_RULES, removeLambs: false }
+    const c = ewe({ lastBirth: '2026-10-20', nursing: 1 })
     expect(recorderCode(c, weighDecision(c, TODAY, keep), keep)).toBe('6')
     expect(code(c)).toBe('')
     // noch nicht gewogen: kein Code
@@ -122,10 +141,25 @@ describe('recorderCode', () => {
   })
 })
 
-describe('parseRecorderRules', () => {
-  it('liest gespeicherte Regeln und ersetzt Unbrauchbares durch die Vorgaben', () => {
-    expect(parseRecorderRules(null)).toEqual(DEFAULT_RECORDER_RULES)
-    expect(parseRecorderRules('kaputt')).toEqual(DEFAULT_RECORDER_RULES)
-    expect(parseRecorderRules('{"fromDay":10,"fromDayNursing":-3,"removeLambs":false,"standardDays":0}')).toEqual({ fromDay: 10, fromDayNursing: 36, removeLambs: false, standardDays: 0 })
+describe('Ampel und Liste stimmen überein', () => {
+  // Alle Laktationstage 0–260, mit und ohne saugendes Lamm, trocken, mehrere Regelsätze
+  const sets: MilkRules[] = [
+    DEFAULT_MILK_RULES,
+    { ...DEFAULT_MILK_RULES, fromDay: 10, fromDayNursing: 36, lightTo: 150 },
+    { ...DEFAULT_MILK_RULES, fromDay: 50, fromDayNursing: 40, standardDays: 0 },
+  ]
+  const dayBefore = (n: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10)
+
+  it('rot heisst «nein», grün heisst «ja» (solange die Laktationstage des Abschlusses nicht geprüft sind)', () => {
+    for (const rules of sets)
+      for (let day = 0; day <= 260; day++)
+        for (const nursing of [0, 1, 2])
+          for (const dry of [false, true]) {
+            const c = ewe({ lastBirth: dayBefore(day), lactationStart: null, nursing, dry })
+            const light = milkLight({ noWeigh: false, dry, day, nursing }, rules)!
+            const d = weighDecision(c, TODAY, rules)
+            if (light.light === 'rot') expect(d.weigh, `Tag ${day}, ${nursing} Lämmer, trocken ${dry}`).toBe(false)
+            if (light.light === 'gruen') expect(d.weigh, `Tag ${day}, ${nursing} Lämmer`).toBe(true)
+          }
   })
 })
