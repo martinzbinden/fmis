@@ -6,6 +6,7 @@ import { closePanel, useOpenPanel } from './headerPanel'
 import { markNotificationsRead, refreshNotifications, setNotifyEmail, useNotifications } from './notifications'
 import { errorText, notifyError } from './toast'
 import AppIcon from './AppIcon'
+import { useIsSharedSession } from './deviceSession'
 
 const when = (iso: string) => {
   const d = new Date(iso)
@@ -16,6 +17,9 @@ const when = (iso: string) => {
 export default function NotificationBell() {
   const n = useNotifications()
   const unread = n?.unread ?? 0
+  // auf einem freigegebenen Gerät gibt es keine persönlichen Meldungen
+  const shared = useIsSharedSession()
+  if (shared) return null
   return (
     <PanelButton
       panel="benachrichtigungen"

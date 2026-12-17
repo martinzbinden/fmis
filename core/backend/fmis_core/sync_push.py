@@ -89,7 +89,17 @@ async def push_rows(
     filters = frist_filters or {}
     watched = set(watch) if after_write else set()
 
+    # fehlendes Recht: dazu gehört auch kein Verlauf
+    refused: set[tuple[str, str]] = set()
+    # Freigegebenes Gerät (device_sessions.py): Dort können Eingaben einer anderen Person liegen, die vorher freigegeben
+    # hat. Fehlt der jetzigen das Recht, bleiben sie auf dem Gerät, statt verworfen zu werden.
+    keep_on_device = user.device is not None
+
     def reject(table: str, row: Mapping[str, Any], reason: str, detail: str, current: dict[str, Any] | None = None, revert: bool = False) -> None:
+        if revert:
+            refused.add((table, str(row.get("id"))))
+            if keep_on_device:
+                revert, current = False, None
         entry: dict[str, Any] = {"table": table, "id": str(row.get("id")), "reason": reason, "detail": detail}
         if current is not None or revert:
             entry["current"] = current
@@ -133,7 +143,6 @@ async def push_rows(
                     for row in rows:
                         reject(table, row, "forbidden", "Keine Schreibrechte in diesem Modul", revert=True)
                     continue
-                refused = {(r["table"], r["id"]) for r in rejected if r.get("revert")}
                 kept = []
                 for row in rows:
                     if (str(row.get("table_name")), str(row.get("row_id"))) in refused:

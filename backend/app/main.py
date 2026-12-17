@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from core.backend.fmis_core import admin as core_admin
 from core.backend.fmis_core import auth as core_auth
+from core.backend.fmis_core import device_sessions as core_device_sessions
 from core.backend.fmis_core import modules_admin
 from core.backend.fmis_core import notifications as core_notifications
 from core.backend.fmis_core import user_links as core_user_links
@@ -126,6 +127,7 @@ app.add_middleware(
 )
 
 app.include_router(core_auth.router)
+app.include_router(core_device_sessions.router)
 app.include_router(core_admin.router)
 app.include_router(modules_admin.router)
 app.include_router(core_notifications.router)

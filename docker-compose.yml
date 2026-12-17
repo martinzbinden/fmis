@@ -55,6 +55,9 @@ services:
       SSO_ENABLED: ${SSO_ENABLED:-}
       # Frist der Portal-Prüfung für die Verwaltung in Stunden (auth.py), 0 = keine
       SSO_MAX_AGE_HOURS: ${SSO_MAX_AGE_HOURS:-24}
+      # Gerätefreigabe per QR-Code (fmis_core/device_sessions.py): "false" schaltet sie ab und beendet
+      # alle laufenden Freigaben
+      DEVICE_LOGIN_ENABLED: ${DEVICE_LOGIN_ENABLED:-true}
       # NUR für Test-/Entwicklungsumgebungen setzen — leer lassen in Produktion!
       # Aktiviert POST /auth/password-login (Admin-Login ohne Magic-Link).
       TEST_LOGIN_PASSWORD: ${TEST_LOGIN_PASSWORD:-}

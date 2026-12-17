@@ -30,7 +30,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core.backend.fmis_core.auth import CurrentUser, require_auth
+from core.backend.fmis_core.auth import CurrentUser, require_personal
 from core.backend.fmis_core.db import get_pool
 from core.backend.fmis_core.notifications import notify, office_emails
 from .duty_requests import DIENSTE_WRITE, _dm, _history
@@ -267,7 +267,7 @@ class SyncRequest(BaseModel):
 
 
 @router.post("/duty/school-sync")
-async def school_sync(body: SyncRequest, user: CurrentUser = Depends(require_auth)) -> list[dict[str, Any]]:
+async def school_sync(body: SyncRequest, user: CurrentUser = Depends(require_personal)) -> list[dict[str, Any]]:
     if DIENSTE_WRITE not in user.permissions:
         raise HTTPException(status_code=403, detail="Den Stundenplan abrufen kann das Büro")
     return await sync_all(f"{user.email} (Stundenplan)", body.person_id)

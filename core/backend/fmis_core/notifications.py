@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from . import email as mail
-from .auth import CurrentUser, require_auth
+from .auth import CurrentUser, require_auth, require_personal
 from .db import get_pool
 
 log = logging.getLogger(__name__)
@@ -117,6 +117,9 @@ class NotificationList(BaseModel):
 
 @router.get("/core/notifications", response_model=NotificationList)
 async def list_notifications(user: CurrentUser = Depends(require_auth)) -> NotificationList:
+    if user.device is not None:
+        # gemeinsames Gerät: persönliche Meldungen der freigebenden Person gehören nicht dorthin
+        return NotificationList(unread=0, items=[], notify_email=False)
     async with pool.connection() as conn:
         rows = await (
             await conn.execute(
@@ -139,7 +142,7 @@ class ReadBody(BaseModel):
 
 
 @router.post("/core/notifications/read")
-async def mark_read(body: ReadBody, user: CurrentUser = Depends(require_auth)) -> dict[str, int]:
+async def mark_read(body: ReadBody, user: CurrentUser = Depends(require_personal)) -> dict[str, int]:
     async with pool.connection() as conn:
         if body.all:
             res = await conn.execute("update notifications set read_at = now() where lower(recipient) = lower(%s) and read_at is null", (user.email,))
@@ -157,7 +160,7 @@ class ProfileBody(BaseModel):
 
 
 @router.put("/core/profile/notifications")
-async def set_profile(body: ProfileBody, user: CurrentUser = Depends(require_auth)) -> dict[str, bool]:
+async def set_profile(body: ProfileBody, user: CurrentUser = Depends(require_personal)) -> dict[str, bool]:
     async with pool.connection() as conn:
         await conn.execute("update users set notify_email = %s where lower(email) = lower(%s)", (body.notify_email, user.email))
         await conn.commit()

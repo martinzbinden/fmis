@@ -21,6 +21,7 @@ import { recordRecent, type FunctionEntry } from './search'
 import AppIcon from './AppIcon'
 import { HIDE_HEADER_EVENT } from './useSoftSnap'
 import SessionRenewalBar from './SessionRenewalBar'
+import DeviceBar from './DeviceBar'
 import ModuleTabs, { useModuleTabTracking } from './ModuleTabs'
 
 export default function Layout({
@@ -188,6 +189,7 @@ export default function Layout({
       </header>
       {/* «Anmeldung läuft in N Tagen ab» (auth.ts sessionRenewal), im Fluss unter der Kopfzeile */}
       <SessionRenewalBar sidebar />
+      <DeviceBar sidebar />
       {canViewHistory && history && (
         <SidePanel panel="verlauf" title="Verlauf" icon="verlauf">
           {/* die Verlaufsseite bringt ihren eigenen Titel und Rand mit: hier trägt das Fenster den Titel */}

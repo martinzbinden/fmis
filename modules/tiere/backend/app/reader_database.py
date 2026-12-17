@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core.backend.fmis_core.agrident import ReaderBusyError, ReaderError, acquire_reader
-from core.backend.fmis_core.auth import CurrentUser, require_auth
+from core.backend.fmis_core.auth import CurrentUser, require_personal
 from core.backend.fmis_core.reader_scan import resolve_reader
 from modules.tiere.backend.app import reader_pools
 from modules.tiere.backend.app.reader_lists import device_eid, hex_eid, hex_from_device
@@ -180,7 +180,7 @@ class DatabaseBody(BaseModel):
 
 
 @router.post("/reader/database")
-async def send_database(body: DatabaseBody, user: CurrentUser = Depends(require_auth)) -> dict[str, Any]:
+async def send_database(body: DatabaseBody, user: CurrentUser = Depends(require_personal)) -> dict[str, Any]:
     if WRITE not in user.permissions:
         raise HTTPException(status_code=403, detail="Das Lesegerät beschreiben braucht das Recht Tiergruppen")
     try:

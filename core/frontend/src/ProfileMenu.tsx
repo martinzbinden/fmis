@@ -4,10 +4,11 @@ import AdminMenuEntries from './AdminMenu'
 import SidePanel from './SidePanel'
 import Switch from './Switch'
 import { logout } from './auth'
+import { clockText, endDevice, extendDevice, hardLimit, isReadonlyLevel, openReapproval, useDeviceState, useIsSharedSession } from './deviceSession'
 import { openPanel } from './headerPanel'
 import { cachedModules } from './modulesApi'
 import { setNotifyEmail, useNotifications } from './notifications'
-import { errorText, notifyError } from './toast'
+import { errorText, notifyError, notifyInfo } from './toast'
 import { useViewAs } from './viewAs'
 import { useEffect, useState } from 'react'
 import { addMyLink, refreshMyLinks, removeMyLink, useMyLinks } from './myLinks'
@@ -17,6 +18,14 @@ import SettingsEditor from './SettingsEditor'
 import { openSessionUndoList } from './UndoBar'
 import { useUndoSteps } from './undo'
 import { AWAKE_OPTIONS, setAwakeSetting, useAwakeSetting } from './wakeLock'
+
+/** Nur lesend verlängern, nach Rückfrage (device_sessions.py extend). */
+async function extendReadonly(): Promise<void> {
+  if (!window.confirm('Nur lesend verlängern?\n\nDas Gerät bleibt länger freigegeben (bis 7 Tage nach dem Scan), aber nur zum Ansehen. Eingeben und Ändern geht danach erst nach einem neuen Scan.')) return
+  const r = await extendDevice()
+  if (r.ok) notifyInfo('Verlängert, nur lesend.')
+  else notifyError(r.message)
+}
 
 /** Anfangsbuchstabe der E-Mail im runden Symbol (ohne Namen im Konto) */
 function initial(email: string | undefined): string {
@@ -31,6 +40,8 @@ export default function ProfileMenu({ onLoggedOut, onHistory }: { onLoggedOut: (
   const unread = useNotifications()?.unread ?? 0
   const undoCount = useUndoSteps().length
   const historyEntry = onHistory ?? (undoCount > 0 ? openSessionUndoList : undefined)
+  const shared = useIsSharedSession()
+  const device = useDeviceState()
   return (
     <HeaderMenu
       panel="profilmenue"
@@ -46,17 +57,25 @@ export default function ProfileMenu({ onLoggedOut, onHistory }: { onLoggedOut: (
     >
       {(close) => (
         <>
-          {user && (
+          {shared && device ? (
             <div className="border-b px-3 pb-2 pt-1.5">
-              <div className="truncate text-sm font-semibold text-gray-900">{user.email}</div>
-              {user.role && <div className="text-xs text-gray-600">{user.role}</div>}
+              <div className="truncate text-sm font-semibold text-gray-900">{device.name}</div>
+              <div className="text-xs text-gray-600">Freigegeben bis {clockText(isReadonlyLevel(device.level, device.readonly) ? device.local_until : Math.min(device.local_until, hardLimit(Date.parse(device.approved_at), device.level, device.readonly)))}</div>
+              <div className="truncate text-xs text-gray-600">von {user?.email ?? '…'}</div>
             </div>
+          ) : (
+            user && (
+              <div className="border-b px-3 pb-2 pt-1.5">
+                <div className="truncate text-sm font-semibold text-gray-900">{user.email}</div>
+                {user.role && <div className="text-xs text-gray-600">{user.role}</div>}
+              </div>
+            )
           )}
           <MenuItem onSelect={() => setStallMode(!stall)}>
             <span aria-hidden>🧤</span> Stallmodus: {stall ? 'an' : 'aus'}
             <span className="ml-auto text-xs text-gray-600">{stall ? 'ausschalten' : 'grösser, schlanker'}</span>
           </MenuItem>
-          {stall && (
+          {stall && !shared && (
             <MenuItem onSelect={() => (close(), openPanel('benachrichtigungen'))}>
               <span aria-hidden>🔔</span> Benachrichtigungen{unread > 0 ? ` (${unread})` : ''}
             </MenuItem>
@@ -75,16 +94,45 @@ export default function ProfileMenu({ onLoggedOut, onHistory }: { onLoggedOut: (
           </MenuItem>
           <AdminMenuEntries close={close} stall={stall} />
           <div className="my-1 border-t" />
-          <MenuItem
-            danger
-            onSelect={() => {
-              close()
-              logout({ forgetDrafts: true })
-              onLoggedOut()
-            }}
-          >
-            <span aria-hidden>🚪</span> Abmelden
-          </MenuItem>
+          {shared ? (
+            <>
+              {device && !isReadonlyLevel(device.level, device.readonly) && (
+                <MenuItem onSelect={() => (close(), void extendReadonly())}>
+                  <span aria-hidden>⏱️</span> Nur lesend verlängern
+                </MenuItem>
+              )}
+              <MenuItem onSelect={() => (close(), openReapproval())}>
+                <span aria-hidden>📷</span> Neu freigeben (QR)
+              </MenuItem>
+              <MenuItem
+                danger
+                onSelect={() => {
+                  close()
+                  void endDevice().then((ended) => {
+                    if (!ended) notifyInfo('Gesperrt. Die Freigabe auf dem Server läuft von selbst ab (kein Netz).')
+                  })
+                }}
+              >
+                <span aria-hidden>🔒</span> Sperren / Person wechseln
+              </MenuItem>
+            </>
+          ) : (
+            <>
+              <MenuItem onSelect={() => (close(), openPanel('geraete'))}>
+                <span aria-hidden>🔑</span> Gerät freigeben
+              </MenuItem>
+              <MenuItem
+                danger
+                onSelect={() => {
+                  close()
+                  logout({ forgetDrafts: true })
+                  onLoggedOut()
+                }}
+              >
+                <span aria-hidden>🚪</span> Abmelden
+              </MenuItem>
+            </>
+          )}
         </>
       )}
     </HeaderMenu>
@@ -107,6 +155,7 @@ export function ProfilePanel() {
   const real = useRealUser()
   const view = useViewAs()
   const n = useNotifications()
+  const shared = useIsSharedSession()
   const titles: Record<string, string> = Object.fromEntries((cachedModules() ?? []).map((m) => [m.key, m.title]))
   // Bereich → Recht → Stufen (ansehen, ändern)
   const byArea = new Map<string, Map<string, Set<string>>>()
@@ -146,8 +195,8 @@ export function ProfilePanel() {
           </dl>
           {view && <p className="mt-2 rounded bg-red-50 p-2 text-sm text-red-800">Du siehst die App gerade als {view.email}. Zurück über den roten Balken.</p>}
 
-          <h3 className={h}>Benachrichtigungen</h3>
-          {n ? (
+          {!shared && <h3 className={h}>Benachrichtigungen</h3>}
+          {shared ? null : n ? (
             <div className="flex items-center justify-between gap-2 text-sm">
               <span className="text-gray-700">Auch per E-Mail</span>
               <Switch checked={n.notifyEmail} onChange={(v) => void setNotifyEmail(v).catch((e) => notifyError(errorText(e)))} label="Benachrichtigungen auch per E-Mail" />
@@ -158,7 +207,7 @@ export function ProfilePanel() {
 
           <AwakeSettings />
 
-          <MyLinksEditor />
+          {!shared && <MyLinksEditor />}
 
           <h3 className={h}>Rechte{view ? ' (in dieser Ansicht)' : ''}</h3>
           <ul className="space-y-1.5 text-sm">

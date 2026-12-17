@@ -11,6 +11,7 @@ import { refreshMyLinks, useMyLinks } from '@fmis/core/myLinks'
 import type { ModuleDescriptor, ModuleGroup, QuickLink } from '@fmis/core/ModuleDescriptor'
 import AppIcon from '@fmis/core/AppIcon'
 import SessionRenewalBar from '@fmis/core/SessionRenewalBar'
+import DeviceBar from '@fmis/core/DeviceBar'
 import { PanelButton } from '@fmis/core/SidePanel'
 import { usePanelBesideContent } from '@fmis/core/panelMode'
 import ModuleTabs from '@fmis/core/ModuleTabs'
@@ -77,6 +78,7 @@ export default function Dashboard({
         </div>
       </header>
       <SessionRenewalBar />
+      <DeviceBar />
 
       <main className="mx-auto w-full max-w-md flex-1 p-4">
         <div className="mb-4">

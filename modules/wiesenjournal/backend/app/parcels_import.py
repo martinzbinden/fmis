@@ -19,7 +19,7 @@ alles gleich darstellt.
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core.backend.fmis_core.auth import CurrentUser, require_auth
+from core.backend.fmis_core.auth import CurrentUser, require_personal
 from core.backend.fmis_core.db import get_pool
 from .tables import TABLE_AREA
 
@@ -132,7 +132,7 @@ from parcels p where p.id = any(%(ids)s::uuid[])
 async def import_from_fields(
     year: int,
     include_andere: bool = False,
-    user: CurrentUser = Depends(require_auth),
+    user: CurrentUser = Depends(require_personal),
 ) -> ImportResult:
     area = TABLE_AREA["parcels"]
     if f"{area}:write" not in user.permissions:

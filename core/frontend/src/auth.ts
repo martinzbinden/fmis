@@ -16,6 +16,11 @@ export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)
 }
 
+/** Token neu setzen (Gerätefreigabe, deviceSession.ts). */
+export function setToken(token: string): void {
+  localStorage.setItem(TOKEN_KEY, token)
+}
+
 export function isLoggedIn(): boolean {
   return !!getToken()
 }
@@ -75,6 +80,19 @@ export type AuthConfig = {
   sso: boolean
   /** So viele Stunden darf die letzte Portal-Prüfung (Claim sso_at) für die Verwaltung zurückliegen; 0 = keine Frist. */
   ssoMaxAgeHours: number
+  /** Gerätefreigabe per QR-Code (device_sessions.py) ist eingeschaltet. */
+  deviceLogin: boolean
+}
+
+/** Stand der Gerätefreigabe, unter der ein Token läuft (Server: auth.DeviceState). */
+export interface DeviceState {
+  id: string
+  name: string
+  level: string
+  readonly: boolean
+  idle_hours: number
+  approved_at: string
+  active_until: string
 }
 
 /**
@@ -87,12 +105,13 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
   if (!res.ok) {
     throw new Error(`Konfiguration nicht abrufbar (${res.status})`)
   }
-  const data = (await res.json()) as { password_login?: boolean; sso?: boolean; sso_max_age_hours?: number }
+  const data = (await res.json()) as { password_login?: boolean; sso?: boolean; sso_max_age_hours?: number; device_login?: boolean }
   const hours = Number(data.sso_max_age_hours)
   return {
     passwordLogin: data.password_login === true,
     sso: data.sso === true,
     ssoMaxAgeHours: Number.isFinite(hours) && hours > 0 ? hours : 0,
+    deviceLogin: data.device_login === true,
   }
 }
 
@@ -164,7 +183,7 @@ export function ssoRecheckDue(checkedAt: number | null, triedAt: number | null, 
 }
 
 /** Nutzdaten eines JWT, ohne Prüfung der Signatur. */
-function jwtPayload(token: string | null): Record<string, unknown> | null {
+export function jwtPayload(token: string | null): Record<string, unknown> | null {
   try {
     const part = token?.split('.')[1]
     if (!part) return null
@@ -174,6 +193,11 @@ function jwtPayload(token: string | null): Record<string, unknown> | null {
   } catch {
     return null
   }
+}
+
+/** Gehört das Token zu einer Gerätefreigabe (QR-Code)? Claim `dev` = Freigabe-ID, nur der Server setzt ihn. */
+export function isDeviceToken(token: string | null): boolean {
+  return typeof jwtPayload(token)?.dev === 'string'
 }
 
 /** Nutzer-ID (sub) aus einem JWT, ohne Prüfung — nur um «dieselbe Person» zu erkennen. */
@@ -209,6 +233,8 @@ const DAY_MS = 86_400_000
 
 /** Ist die Erinnerung fällig, und wie viele ganze Tage gilt das Token noch? (rein, getestet) */
 export function sessionRenewal(token: string | null, now = Date.now()): { due: boolean; daysLeft: number | null } {
+  // Gerätetoken: endet nach der Freigabe (DeviceBar), nie «Anmeldung erneuern»
+  if (isDeviceToken(token)) return { due: false, daysLeft: null }
   const data = jwtPayload(token)
   const exp = typeof data?.exp === 'number' && Number.isFinite(data.exp) ? data.exp * 1000 : null
   if (exp == null) return { due: false, daysLeft: null }
@@ -225,6 +251,8 @@ export function sessionRenewal(token: string | null, now = Date.now()): { due: b
  * Fehler nur zurück, meldet hier nie ab.
  */
 export async function renewSession(): Promise<'renewed' | 'portal' | 'mail' | 'failed'> {
+  // eine Portal-Sitzung ersetzte sonst das befristete Gerätetoken durch ein dauerhaftes
+  if (isDeviceToken(getToken())) return 'failed'
   try {
     const config = await fetchAuthConfig()
     if (config.sso) {
@@ -265,7 +293,7 @@ const num = (key: string): number | null => {
 
 /** Portal-Prüfung im Hintergrund, wenn fällig. Gibt zurück, was passiert ist. */
 export async function recheckSso(now = Date.now()): Promise<'skipped' | 'refreshed' | 'none' | 'denied'> {
-  if (!isLoggedIn() || !ssoRecheckDue(num(SSO_CHECKED_KEY), num(SSO_TRIED_KEY), now)) return 'skipped'
+  if (!isLoggedIn() || isDeviceToken(getToken()) || !ssoRecheckDue(num(SSO_CHECKED_KEY), num(SSO_TRIED_KEY), now)) return 'skipped'
   try {
     localStorage.setItem(SSO_TRIED_KEY, String(now))
   } catch {
@@ -337,6 +365,8 @@ export interface CurrentUser {
   email: string
   role: string | null
   permissions: string[]
+  /** nur auf einem per QR-Code freigegebenen Gerät */
+  device?: DeviceState | null
 }
 
 /** Zuletzt bekannte Rechte dieses Geräts. Ohne diesen Zwischenspeicher fehlen
@@ -347,7 +377,8 @@ export function cachedMe(): CurrentUser | null {
   try {
     const v = JSON.parse(localStorage.getItem(ME_KEY) ?? 'null') as Partial<CurrentUser> | null
     if (!v || typeof v.email !== 'string' || !Array.isArray(v.permissions)) return null
-    return { email: v.email, role: typeof v.role === 'string' ? v.role : null, permissions: v.permissions.filter((p) => typeof p === 'string') }
+    const device = v.device && typeof v.device === 'object' && typeof v.device.id === 'string' ? v.device : null
+    return { email: v.email, role: typeof v.role === 'string' ? v.role : null, permissions: v.permissions.filter((p) => typeof p === 'string'), ...(device ? { device } : {}) }
   } catch {
     return null
   }

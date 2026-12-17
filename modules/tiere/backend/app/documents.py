@@ -22,7 +22,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 
-from core.backend.fmis_core.auth import CurrentUser, require_auth
+from core.backend.fmis_core.auth import CurrentUser, require_auth, require_personal
 from core.backend.fmis_core.db import get_pool
 
 router = APIRouter()
@@ -186,7 +186,7 @@ async def upload_document(
     kind: str | None = Query(None, max_length=20),
     form_key: str | None = Query(None, max_length=60),
     edition: str | None = Query(None, max_length=60),
-    user: CurrentUser = Depends(require_auth),
+    user: CurrentUser = Depends(require_personal),
 ) -> dict:
     _need(user, WRITE)
     meta = _validate({"filename": filename, "title": title.strip(), "source": _clean(source), "topic": _clean(topic), "url": _clean(url), "kind": _clean(kind), "form_key": _clean(form_key), "edition": _clean(edition)})
@@ -202,7 +202,7 @@ async def upload_document(
 
 
 @router.post("/documents/fetch")
-async def fetch_from_url(url: str = Query(..., min_length=8, max_length=1000), user: CurrentUser = Depends(require_auth)) -> Response:
+async def fetch_from_url(url: str = Query(..., min_length=8, max_length=1000), user: CurrentUser = Depends(require_personal)) -> Response:
     """Datei hinter einem Link holen (für die Vorschau beim Hochladen; der Browser darf fremde Seiten nicht lesen)."""
     _need(user, WRITE)
     data, content_type, name = await _download(url)
@@ -210,7 +210,7 @@ async def fetch_from_url(url: str = Query(..., min_length=8, max_length=1000), u
 
 
 @router.patch("/documents/{doc_id}")
-async def update_document(doc_id: UUID, body: dict = Body(...), user: CurrentUser = Depends(require_auth)) -> dict:
+async def update_document(doc_id: UUID, body: dict = Body(...), user: CurrentUser = Depends(require_personal)) -> dict:
     _need(user, WRITE)
     allowed = {"title", "source", "topic", "url", "kind", "form_key", "edition"}
     meta = {k: (_clean(v) if isinstance(v, str) or v is None else v) for k, v in body.items() if k in allowed}
@@ -230,7 +230,7 @@ async def update_document(doc_id: UUID, body: dict = Body(...), user: CurrentUse
 
 
 @router.post("/documents/{doc_id}/check")
-async def check_document(doc_id: UUID, user: CurrentUser = Depends(require_auth)) -> dict:
+async def check_document(doc_id: UUID, user: CurrentUser = Depends(require_personal)) -> dict:
     """Liegt unter dem Link noch dieselbe Datei? Vergleicht die Prüfsumme."""
     _need(user, WRITE)
     async with pool.connection() as conn:
@@ -249,7 +249,7 @@ async def check_document(doc_id: UUID, user: CurrentUser = Depends(require_auth)
 
 
 @router.post("/documents/{doc_id}/update")
-async def update_from_url(doc_id: UUID, user: CurrentUser = Depends(require_auth)) -> dict:
+async def update_from_url(doc_id: UUID, user: CurrentUser = Depends(require_personal)) -> dict:
     """Neue Version vom Link übernehmen: neue Zeile mit denselben Angaben, die alte bleibt gelöscht stehen."""
     _need(user, WRITE)
     async with pool.connection() as conn:
@@ -282,7 +282,7 @@ async def get_document(doc_id: UUID, user: CurrentUser = Depends(require_auth)) 
 
 
 @router.delete("/documents/{doc_id}", status_code=204)
-async def delete_document(doc_id: UUID, user: CurrentUser = Depends(require_auth)) -> None:
+async def delete_document(doc_id: UUID, user: CurrentUser = Depends(require_personal)) -> None:
     _need(user, WRITE)
     async with pool.connection() as conn:
         await conn.execute("update documents set deleted_at = now() where id = %s and deleted_at is null", (doc_id,))

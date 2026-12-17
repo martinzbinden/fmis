@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .auth import CurrentUser, require_auth
+from .auth import CurrentUser, require_auth, require_personal
 from .db import get_pool
 
 router = APIRouter()
@@ -35,6 +35,8 @@ def check_url(url: str) -> str:
 
 @router.get("/core/my-links")
 async def list_links(user: CurrentUser = Depends(require_auth)) -> list[dict[str, Any]]:
+    if user.device is not None:
+        return []  # gemeinsames Gerät: persönliche Links bleiben persönlich
     async with pool.connection() as conn:
         rows = await (
             await conn.execute(
@@ -46,7 +48,7 @@ async def list_links(user: CurrentUser = Depends(require_auth)) -> list[dict[str
 
 
 @router.post("/core/my-links")
-async def add_link(body: LinkIn, user: CurrentUser = Depends(require_auth)) -> dict[str, Any]:
+async def add_link(body: LinkIn, user: CurrentUser = Depends(require_personal)) -> dict[str, Any]:
     url = check_url(body.url)
     async with pool.connection() as conn:
         n = await (await conn.execute("select count(*) from user_links where lower(owner) = lower(%s) and deleted_at is null", (user.email,))).fetchone()
@@ -62,7 +64,7 @@ async def add_link(body: LinkIn, user: CurrentUser = Depends(require_auth)) -> d
 
 
 @router.delete("/core/my-links/{link_id}")
-async def delete_link(link_id: str, user: CurrentUser = Depends(require_auth)) -> dict[str, int]:
+async def delete_link(link_id: str, user: CurrentUser = Depends(require_personal)) -> dict[str, int]:
     try:
         uuidlib.UUID(link_id)
     except ValueError as exc:

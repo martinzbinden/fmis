@@ -7,6 +7,8 @@ import {
   ssoLogin,
 } from './auth'
 import { errorText } from './toast'
+import { Link } from 'react-router-dom'
+import { AFTER_PORTAL_KEY } from './PortalGate'
 
 // Der Sprung ins Portal darf sich nicht wiederholen: käme man von dort ohne
 // brauchbare Anmeldung zurück, liefe die Seite sonst im Kreis. Einmal pro
@@ -49,6 +51,8 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   // wir das Formular noch nicht — sonst blitzt es auf und verschwindet wieder.
   const [ssoPending, setSsoPending] = useState(true)
   const [ssoError, setSsoError] = useState<string | null>(null)
+  // Gerätefreigabe per QR-Code gibt es nur, wo der Server sie anbietet
+  const [deviceLogin, setDeviceLogin] = useState(false)
 
   // Über eine Ref, damit der Effekt einmal läuft: App reicht onLoggedIn als
   // frische Arrow-Funktion herein, als Abhängigkeit gäbe das bei jedem
@@ -69,6 +73,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
       }
       if (!active) return
       setPasswordLoginEnabled(config.passwordLogin)
+      setDeviceLogin(config.deviceLogin)
 
       if (config.sso) {
         try {
@@ -82,6 +87,14 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
           // geht nie ins Netz. Also einmal aktiv hinschicken.
           if (!portalAlreadyTried()) {
             rememberPortalAttempt()
+            // vom Scan einer Gerätefreigabe: nach dem Portal wieder dorthin (App.tsx AppShell)
+            if (window.location.pathname === '/freigabe') {
+              try {
+                sessionStorage.setItem(AFTER_PORTAL_KEY, `/freigabe${window.location.hash}`)
+              } catch {
+                // dann landet man auf der Übersicht
+              }
+            }
             window.location.assign(PORTAL_ENTRY_PATH)
             return // Seite navigiert weg, Formular bleibt verborgen
           }
@@ -119,6 +132,11 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
           <EmailLogin />
         ) : (
           <PasswordLogin onLoggedIn={onLoggedIn} />
+        )}
+        {!ssoPending && deviceLogin && window.location.pathname !== '/freigabe' && (
+          <Link to="/geraet" className="mt-4 flex min-h-11 w-full items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-800 active:bg-gray-100">
+            Mit dem Handy freigeben (QR-Code)
+          </Link>
         )}
         {!ssoPending && passwordLoginEnabled && (
           <button

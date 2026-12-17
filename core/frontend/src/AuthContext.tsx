@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { cachedMe, fetchMe, setCurrentUserEmail, type CurrentUser } from './auth'
+import { saveDeviceState } from './deviceSession'
 import { useViewAs } from './viewAs'
 
 /**
@@ -21,6 +22,7 @@ export function AuthUserProvider({ children }: { children: ReactNode }) {
       fetchMe()
         .then((u) => {
           setUser(u)
+          saveDeviceState(u.device)
           setCurrentUserEmail(u.email)
         })
         .catch((err) => console.error('auth/me fehlgeschlagen', err))

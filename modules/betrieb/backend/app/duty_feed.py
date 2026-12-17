@@ -26,7 +26,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from core.backend.fmis_core.auth import CurrentUser, require_auth
+from core.backend.fmis_core.auth import CurrentUser, require_personal
 from core.backend.fmis_core.db import get_pool
 
 pool = get_pool("betrieb")
@@ -52,7 +52,7 @@ class RevokeRequest(BaseModel):
 
 
 @router.post("/duty/feed-token")
-async def create_token(body: TokenRequest, user: CurrentUser = Depends(require_auth)) -> dict[str, Any]:
+async def create_token(body: TokenRequest, user: CurrentUser = Depends(require_personal)) -> dict[str, Any]:
     _need(user, "write")
     token = secrets.token_urlsafe(24)
     async with pool.connection() as conn:
@@ -65,7 +65,7 @@ async def create_token(body: TokenRequest, user: CurrentUser = Depends(require_a
 
 
 @router.get("/duty/feed-tokens")
-async def list_tokens(user: CurrentUser = Depends(require_auth)) -> list[dict[str, Any]]:
+async def list_tokens(user: CurrentUser = Depends(require_personal)) -> list[dict[str, Any]]:
     _need(user, "write")
     async with pool.connection() as conn:
         rows = await (
@@ -80,7 +80,7 @@ async def list_tokens(user: CurrentUser = Depends(require_auth)) -> list[dict[st
 
 
 @router.post("/duty/feed-token/revoke")
-async def revoke_token(body: RevokeRequest, user: CurrentUser = Depends(require_auth)) -> dict[str, bool]:
+async def revoke_token(body: RevokeRequest, user: CurrentUser = Depends(require_personal)) -> dict[str, bool]:
     _need(user, "write")
     async with pool.connection() as conn:
         await conn.execute("update duty_feed_tokens set revoked_at = now() where token = %s", (body.token,))

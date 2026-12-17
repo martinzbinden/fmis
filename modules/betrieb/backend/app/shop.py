@@ -28,7 +28,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core.backend.fmis_core.auth import CurrentUser, require_auth
+from core.backend.fmis_core.auth import CurrentUser, require_auth, require_personal
 from core.backend.fmis_core.db import get_pool
 from .duty_requests import _history
 
@@ -263,7 +263,7 @@ class Settings(BaseModel):
 
 
 @router.get("/shop/settings")
-async def get_settings(user: CurrentUser = Depends(require_auth)) -> dict[str, Any]:
+async def get_settings(user: CurrentUser = Depends(require_personal)) -> dict[str, Any]:
     _need(user, ADMIN)
     async with pool.connection() as conn:
         row = await (
@@ -278,7 +278,7 @@ async def get_settings(user: CurrentUser = Depends(require_auth)) -> dict[str, A
 
 
 @router.put("/shop/settings")
-async def put_settings(body: Settings, user: CurrentUser = Depends(require_auth)) -> dict[str, Any]:
+async def put_settings(body: Settings, user: CurrentUser = Depends(require_personal)) -> dict[str, Any]:
     _need(user, ADMIN)
     base = body.base_url.strip()
     if base and not base.startswith(("http://", "https://")):
@@ -295,7 +295,7 @@ async def put_settings(body: Settings, user: CurrentUser = Depends(require_auth)
 
 
 @router.delete("/shop/settings/token", status_code=204)
-async def delete_token(user: CurrentUser = Depends(require_auth)) -> None:
+async def delete_token(user: CurrentUser = Depends(require_personal)) -> None:
     _need(user, ADMIN)
     async with pool.connection() as conn:
         await conn.execute("update shop_link set token = null, updated_by = %s, updated_at = now() where id", (user.email,))

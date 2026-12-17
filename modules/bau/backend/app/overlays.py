@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from core.backend.fmis_core.auth import CurrentUser, require_auth
+from core.backend.fmis_core.auth import CurrentUser, require_auth, require_personal
 from core.backend.fmis_core.db import get_pool
 from .tables import TABLE_AREA
 
@@ -53,7 +53,7 @@ def _bounds(v: object) -> tuple[float, float, float, float]:
 
 
 @router.post("/sync/overlays")
-async def upload_overlays(request: Request, user: CurrentUser = Depends(require_auth)) -> dict:
+async def upload_overlays(request: Request, user: CurrentUser = Depends(require_personal)) -> dict:
     _check(user, "write")
     data = await request.body()
     if len(data) > MAX_BYTES:

@@ -18,6 +18,8 @@ export type PanelKey =
   | 'profilmenue'
   /** Tracking & Fahrhilfe am PC (Modul Betrieb, components/TrackingPanel.tsx); am Handy die ganze Ansicht */
   | 'tracking'
+  /** Gerät freigeben + freigegebene Geräte (DeviceApproval.tsx), aus dem Profil-Menü */
+  | 'geraete'
 
 let open: PanelKey | null = null
 /** nächster Seitenwechsel schliesst nicht (z.B. /import öffnet und springt zurück) */

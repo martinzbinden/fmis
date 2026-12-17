@@ -136,3 +136,32 @@ describe('portalFresh', () => {
     expect(portalFresh(jwt({ sub: 'u1', sso_at: s + 60 }), portal, now)).toBe(false)
   })
 })
+
+describe('Gerätetoken (QR-Freigabe)', () => {
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
+  const device = `${b64({ alg: 'none' })}.${b64({ sub: 'u1', dev: 'a1', exp: 4_000_000_000, renew_at: 1 })}.x`
+
+  it('sessionRenewal mahnt bei einem Gerätetoken nie', async () => {
+    const { sessionRenewal } = await import('./auth')
+    expect(sessionRenewal(device, 2_000_000_000_000)).toEqual({ due: false, daysLeft: null })
+  })
+
+  it('recheckSso tauscht ein Gerätetoken nicht gegen ein Portal-Token', async () => {
+    const { recheckSso } = await import('./auth')
+    store.set('fmis_token', device)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await recheckSso(Date.now())).toBe('skipped')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(store.get('fmis_token')).toBe(device)
+  })
+
+  it('renewSession tut bei einem Gerätetoken nichts', async () => {
+    const { renewSession } = await import('./auth')
+    store.set('fmis_token', device)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await renewSession()).toBe('failed')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

@@ -4,6 +4,7 @@ import { API_URL, getToken, logout } from './auth'
 import { clearSent, describeRejected, readOutbox, revertRejected, type RejectedRow } from './outbox'
 import { notifyError, notifyInfo, errorText } from './toast'
 import { isDbHandedOff, onDbHandedOff } from './dbLock'
+import { handleDeviceUnauthorized } from './deviceSession'
 
 export type SyncStatus = 'offline' | 'synced' | 'syncing' | 'error'
 
@@ -76,12 +77,17 @@ function authHeaders(): Record<string, string> {
  * echtem Neuladen statt React-State: dieser Code liegt ausserhalb des
  * Komponentenbaums und hat kein onLoggedOut() zur Hand.
  */
-function handleUnauthorized(res: Response): void {
-  if (res.status === 401) {
-    logout()
-    window.location.reload()
-  }
+function handleUnauthorized(res: Response, sentToken: string | null): void {
+  if (res.status !== 401) return
+  // Gerät mit Gerätefreigabe (QR): sperren statt abmelden, die Daten bleiben (deviceSession.ts)
+  if (handleDeviceUnauthorized(sentToken)) return
+  logout()
+  window.location.reload()
 }
+
+/** Nur-Lesen-Gerät: der Server weist Schreiben als Ganzes ab (Antwort 423, device_policy.blocks_request). */
+export const readonlyDeviceText = (n: number): string =>
+  `Dieses Gerät darf nur lesen — ${n} ${n === 1 ? 'Eingabe bleibt' : 'Eingaben bleiben'} hier, bis es wieder freigegeben wird.`
 
 const UNREACHABLE = 'Server nicht erreichbar — Änderungen bleiben auf dem Gerät und werden später gesendet.'
 
@@ -171,6 +177,8 @@ export function createSyncClient(
   let pending = 0
   const stats: SyncStats = { moduleKey, lastOkAt: null, lastDurationMs: null, runs: 0, failures: 0, bytesDown: 0, bytesUp: 0, rowsDown: 0, rowsUp: 0 }
   const listeners = new Set<() => void>()
+  // Anzahl Einträge, die der letzte push() wegen «nur lesen» (423) behalten hat; null = nicht blockiert
+  let readonlyBlocked: number | null = null
 
   function setStatus(next: SyncStatus, error?: string) {
     status = next
@@ -206,6 +214,7 @@ export function createSyncClient(
    * Der Server quittiert zeilenweise: akzeptierte Zeilen verlassen die Outbox,
    * abgelehnte bleiben (und werden zurückgemeldet), ohne den Rest zu blockieren. */
   async function push(): Promise<RejectedRow[]> {
+    readonlyBlocked = null
     const pg = await getDb()
     await ensureOutbox(pg)
 
@@ -240,13 +249,19 @@ export function createSyncClient(
     }
 
     const pushBody = JSON.stringify({ tables: payload })
+    const sentToken = getToken()
     const res = await fetchWithin(PUSH_TIMEOUT_MS, `${base}/push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: pushBody,
     })
+    if (res.status === 423) {
+      // nur lesen: nichts wurde gespeichert, die Outbox bleibt unberührt, der Pull darf trotzdem laufen
+      readonlyBlocked = outbox.filter((e) => e.table !== 'data_history').length
+      return []
+    }
     if (!res.ok) {
-      handleUnauthorized(res)
+      handleUnauthorized(res, sentToken)
       throw new Error(failureText('Push', res.status))
     }
     // Nur eine echte Push-Antwort (JSON mit "accepted") gilt als Quittung. Eine
@@ -282,9 +297,10 @@ export function createSyncClient(
     const url = new URL(`${base}/pull`, window.location.origin)
     if (since) url.searchParams.set('since', since)
 
+    const sentToken = getToken()
     const res = await fetchWithin(PULL_TIMEOUT_MS, url.toString(), { headers: authHeaders() })
     if (!res.ok) {
-      handleUnauthorized(res)
+      handleUnauthorized(res, sentToken)
       throw new Error(failureText('Pull', res.status))
     }
     const pullText = await res.text().catch(() => '')
@@ -389,7 +405,8 @@ export function createSyncClient(
       await pull()
       stats.lastOkAt = Date.now()
       stats.lastDurationMs = stats.lastOkAt - startedAt
-      if (rejected.length > 0) setStatus('error', describeRejected(rejected))
+      if (readonlyBlocked != null && readonlyBlocked > 0) setStatus('error', readonlyDeviceText(readonlyBlocked))
+      else if (rejected.length > 0) setStatus('error', describeRejected(rejected))
       else setStatus('synced')
       return rejected
     } catch (err) {

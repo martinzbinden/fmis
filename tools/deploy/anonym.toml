@@ -44,6 +44,9 @@ notify_email = "behalten"
 [tabelle."public.login_tokens"]   # Anmelde-Links (Hash): Zugang
 leeren = true
 
+[tabelle."public.device_sessions"] # freigegebene Geräte (Hash, Netzadresse, Person): Zugang
+leeren = true
+
 [tabelle."public.roles".spalten]
 id = "behalten"
 name = "behalten"
@@ -1039,6 +1042,7 @@ transponder = "behalten"
 ear_tag = "behalten"
 animal_id = "behalten"
 weighed = "behalten"
+no_weigh = "behalten"
 notes = "bereinigen"
 read_at = "behalten"
 updated_at = "behalten"

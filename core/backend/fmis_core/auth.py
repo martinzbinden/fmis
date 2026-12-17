@@ -14,6 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr
 
 from .db import get_pool
+from .device_policy import blocks_request, device_permissions, is_active, is_readonly
 from .email import send_magic_link
 from .session_claims import portal_fresh, session_claims
 
@@ -29,6 +30,10 @@ MAGIC_LINK_TTL_DAYS = SESSION_TTL_DAYS
 INITIAL_ADMIN_EMAIL = os.environ.get("INITIAL_ADMIN_EMAIL", "").strip().lower()
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:5173").rstrip("/")
 ADMIN_ROLE_ID = "00000000-0000-0000-0000-000000000001"
+# Rolle «Mitarbeit» (schema/0011): ihre Rechte begrenzen freigegebene Geräte der Stufe «alltag»
+EVERYDAY_ROLE_ID = "00000000-0000-0000-0000-000000000004"
+# Gerätefreigabe per QR-Code (device_sessions.py); "false" schaltet sie aus, auch für laufende Freigaben
+DEVICE_LOGIN_ENABLED = os.environ.get("DEVICE_LOGIN_ENABLED", "true").strip().lower() != "false"
 # Nur für Test-/Entwicklungsumgebungen: wenn gesetzt, kann man sich per
 # Passwort direkt als INITIAL_ADMIN_EMAIL einloggen, ohne Magic-Link/E-Mail.
 # In Produktion NIE setzen — leer/unset deaktiviert diesen Weg komplett.
@@ -112,12 +117,28 @@ class AuthConfigResponse(BaseModel):
     sso: bool
     # Frist der Portal-Prüfung für die Verwaltung in Stunden (0 = keine); nur mit sso von Belang
     sso_max_age_hours: int = 0
+    # Gerätefreigabe per QR-Code (device_sessions.py)
+    device_login: bool = False
+
+
+class DeviceState(BaseModel):
+    """Stand der Gerätefreigabe, unter der das Token läuft (device_sessions.py)."""
+
+    id: str
+    name: str
+    level: str
+    readonly: bool
+    idle_hours: int
+    approved_at: datetime
+    active_until: datetime
 
 
 class MeResponse(BaseModel):
     email: str
     role: str | None
     permissions: list[str]
+    # nur auf einem per QR-Code freigegebenen Gerät
+    device: DeviceState | None = None
 
 
 @dataclass
@@ -128,6 +149,8 @@ class CurrentUser:
     permissions: set[str]
     # Letzte Portal-Prüfung des Tokens innerhalb SSO_MAX_AGE_HOURS (ohne Portal immer True)
     portal_fresh: bool = True
+    # gesetzt, wenn die Anfrage von einem per QR-Code freigegebenen Gerät kommt (Rechte sind dann schon gekürzt)
+    device: DeviceState | None = None
 
 
 def _hash_token(token: str) -> str:
@@ -288,6 +311,7 @@ async def auth_config() -> AuthConfigResponse:
         password_login=bool(TEST_LOGIN_PASSWORD),
         sso=SSO_ENABLED,
         sso_max_age_hours=SSO_MAX_AGE_HOURS if SSO_ENABLED else 0,
+        device_login=DEVICE_LOGIN_ENABLED,
     )
 
 
@@ -409,7 +433,32 @@ async def password_login(body: PasswordLoginBody) -> VerifyResponse:
     return VerifyResponse(access_token=_issue_session_jwt(user_id))
 
 
+# Die App erkennt daran «Gerätefreigabe abgelaufen» (statt «Anmeldung ungültig»)
+DEVICE_ENDED_HEADERS = {"X-Fmis-Device": "ended"}
+DEVICE_READONLY_HEADERS = {"X-Fmis-Device": "readonly"}
+
+
+async def _device_state(conn, session_id: str, user_id: str) -> DeviceState:
+    """Freigabe zum Token eines Geräts; 401, sobald sie beendet oder abgelaufen ist."""
+    row = None
+    if DEVICE_LOGIN_ENABLED:
+        row = await (
+            await conn.execute(
+                "select device_name, level, readonly, idle_hours, approved_at, active_until, ended_at "
+                "from device_sessions where id = %s and user_id = %s",
+                (session_id, user_id),
+            )
+        ).fetchone()
+    if row is None or not is_active(datetime.now(timezone.utc), row[4], row[5], row[6], row[1], row[2]):
+        raise HTTPException(status_code=401, detail="Die Freigabe dieses Geräts ist abgelaufen", headers=DEVICE_ENDED_HEADERS)
+    return DeviceState(
+        id=session_id, name=row[0], level=row[1], readonly=is_readonly(row[1], row[2]), idle_hours=row[3],
+        approved_at=row[4], active_until=row[5],
+    )
+
+
 async def require_auth(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
 ) -> CurrentUser:
     try:
@@ -437,14 +486,41 @@ async def require_auth(
                 (user_id,),
             )
         ).fetchone()
-
-    if row is None or row[1] != "active":
-        raise HTTPException(status_code=401, detail="Konto nicht aktiv")
+        if row is None or row[1] != "active":
+            raise HTTPException(status_code=401, detail="Konto nicht aktiv")
+        device = None
+        everyday: set[str] = set()
+        if "dev" in payload:
+            device = await _device_state(conn, str(payload["dev"]), user_id)
+            if device.level == "alltag":
+                role = await (await conn.execute("select permissions from roles where id = %s", (EVERYDAY_ROLE_ID,))).fetchone()
+                everyday = set(role[0] or []) if role else set()
 
     email, _status, role_name, permissions = row
+    own = set(permissions or [])
+    if device is None:
+        return CurrentUser(id=user_id, email=email, role=role_name, permissions=own, portal_fresh=fresh)
+
+    if blocks_request(request.method, request.url.path, device.level, device.readonly):
+        raise HTTPException(status_code=423, detail="Dieses Gerät darf im Moment nur lesen", headers=DEVICE_READONLY_HEADERS)
     return CurrentUser(
-        id=user_id, email=email, role=role_name, permissions=set(permissions or []), portal_fresh=fresh
+        id=user_id, email=email, role=role_name, device=device,
+        permissions=device_permissions(own, everyday, device.level, device.readonly),
+        # nie Verwaltung, auch dort nicht, wo es kein Portal gibt
+        portal_fresh=False,
     )
+
+
+def ensure_personal(user: CurrentUser) -> None:
+    """Nur mit persönlicher Anmeldung, nicht von einem freigegebenen Gerät: weitere Geräte freigeben, dauerhafte
+    Zugänge (Kalender-Link, Schlüssel) und persönliche Einstellungen."""
+    if user.device is not None:
+        raise HTTPException(status_code=403, detail="Das geht nur auf deinem persönlichen Gerät")
+
+
+async def require_personal(user: CurrentUser = Depends(require_auth)) -> CurrentUser:
+    ensure_personal(user)
+    return user
 
 
 def ensure_portal_fresh(user: CurrentUser) -> None:
@@ -471,4 +547,4 @@ def require_permission(permission: str):
 
 @router.get("/auth/me", response_model=MeResponse)
 async def me(user: CurrentUser = Depends(require_auth)) -> MeResponse:
-    return MeResponse(email=user.email, role=user.role, permissions=sorted(user.permissions))
+    return MeResponse(email=user.email, role=user.role, permissions=sorted(user.permissions), device=user.device)

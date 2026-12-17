@@ -71,6 +71,17 @@ class PushKeepsMissingColumnsTest(unittest.TestCase):
             async with pool.connection() as conn:
                 cur = await conn.execute("select sex, color, tail_length_cm from offspring where id = %s", (rid2,))
                 self.assertEqual(await cur.fetchone(), ("w", None, None))
+
+            # fehlendes Recht: persönliches Gerät nimmt die Eingabe zurück, ein freigegebenes behält sie samt Verlauf
+            for device in (None, object()):
+                weak = CurrentUser(id="u2", email="b@example.org", role=None, permissions={"other:write"}, device=device)
+                tables = {"offspring": [{"id": rid, "sex": "w", "updated_at": "2026-12-10T10:00:00Z"}],
+                          "data_history": [{"id": str(uuid.uuid4()), "table_name": "offspring", "row_id": rid}]}
+                areas = {"offspring": "test", "notes": "other", "data_history": "test"}
+                r = await push_rows(pool, tables, weak, {"offspring": COLS, "notes": ["id"], "data_history": ["id", "table_name", "row_id"]}, areas)
+                self.assertEqual([x["reason"] for x in r["rejected"]], ["forbidden", "forbidden"])
+                self.assertEqual([x.get("revert", False) for x in r["rejected"]], [device is None] * 2)
+            self.assertEqual(await stored(), ("m", "schwarz", None))
         finally:
             async with pool.connection() as conn:
                 await conn.execute(f"drop schema if exists {SCHEMA} cascade")

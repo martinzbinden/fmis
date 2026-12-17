@@ -25,7 +25,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core.backend.fmis_core.auth import CurrentUser, require_auth
+from core.backend.fmis_core.auth import CurrentUser, require_auth, require_personal
 from core.backend.fmis_core.db import get_pool
 from .nutrients import compute_nutrients, parse_dilution
 from .tables import TABLE_AREA
@@ -142,7 +142,7 @@ from "{table}" t where t.id = any(%(ids)s::uuid[])
 
 
 @router.post("/fertilization/recompute-shares", response_model=RecomputeResult)
-async def recompute_shares(year: int, user: CurrentUser = Depends(require_auth)) -> RecomputeResult:
+async def recompute_shares(year: int, user: CurrentUser = Depends(require_personal)) -> RecomputeResult:
     area = TABLE_AREA["fertilization_entries"]
     if f"{area}:write" not in user.permissions:
         raise HTTPException(status_code=403, detail="Keine Schreibrechte für Düngung")
