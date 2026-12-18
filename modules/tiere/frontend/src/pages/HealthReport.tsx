@@ -248,7 +248,7 @@ export default function HealthReport() {
         </ul>
       )}
 
-      <div className="sticky bottom-16 sm:bottom-2">
+      <div className="sticky bottom-16 z-[15] sm:bottom-2">
         <button type="button" disabled={busy || problems.length > 0} onClick={() => void print()} className="min-h-12 w-full rounded-lg bg-brand-600 py-2 font-semibold text-white shadow disabled:opacity-50">
           📄 PDF erstellen{canWrite ? ' und Angaben speichern' : ''}
         </button>

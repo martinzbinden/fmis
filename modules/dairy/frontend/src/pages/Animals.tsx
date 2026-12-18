@@ -229,7 +229,7 @@ export default function Animals({ moduleKey }: { moduleKey: string }) {
         </section>
       )}
       {action && (
-        <section className="sticky bottom-16 rounded-lg border border-brand-200 bg-white p-3 shadow-lg">
+        <section className="sticky bottom-16 z-[15] rounded-lg border border-brand-200 bg-white p-3 shadow-lg">
           <ActionPanel moduleKey={moduleKey} action={action} ids={chosen} onDone={() => setSelected(new Set())} />
         </section>
       )}

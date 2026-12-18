@@ -475,7 +475,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
       )}
 
       {action && !weighing && (
-        <section className="sticky bottom-16 space-y-2 rounded-lg border border-brand-200 bg-white p-3 shadow-lg">
+        <section className="sticky bottom-16 z-[15] max-h-[calc(100dvh-11rem)] space-y-2 overflow-y-auto rounded-lg border border-brand-200 bg-white p-3 shadow-lg">
           {chosen.length === 0 ? (
             <p className="text-sm text-gray-700">{word.many} oben antippen, dann hier {ACTIONS.find((a) => a.key === action)?.label}.</p>
           ) : action === 'absetzen' ? (

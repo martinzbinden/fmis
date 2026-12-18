@@ -547,7 +547,7 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
             </table>
           </div>
           {action && (
-            <div className="sticky bottom-16 rounded-lg border border-brand-200 bg-white p-3 shadow-lg">
+            <div className="sticky bottom-16 z-[15] rounded-lg border border-brand-200 bg-white p-3 shadow-lg">
               <ActionPanel moduleKey={moduleKey} action={action} ids={sorted.filter((r) => picked.has(r.a.id)).map((r) => r.a.id)} onDone={() => setPicked(new Set())} />
             </div>
           )}
