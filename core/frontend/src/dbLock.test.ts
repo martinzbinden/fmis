@@ -185,9 +185,15 @@ vi.mock('@electric-sql/pglite', async (importOriginal) => {
 
 describe('db.ts im abgegebenen Tab', () => {
   const g = globalThis as Record<string, unknown>
-  const saved = { navigator: g.navigator, document: g.document, addEventListener: g.addEventListener, indexedDB: g.indexedDB }
+  // navigator hat in Node ab 21 nur einen Getter: Globale per defineProperty setzen und so auch zurückstellen
+  const KEYS = ['navigator', 'document', 'addEventListener', 'indexedDB'] as const
+  const saved = KEYS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)] as const)
+  const setGlobal = (key: string, value: unknown) => Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
   afterEach(() => {
-    Object.assign(g, saved)
+    for (const [k, d] of saved) {
+      if (d) Object.defineProperty(globalThis, k, d)
+      else delete g[k]
+    }
     vi.resetModules()
   })
 
@@ -202,7 +208,7 @@ describe('db.ts im abgegebenen Tab', () => {
     const win = new EventTarget()
     g.addEventListener = win.addEventListener.bind(win)
     g.indexedDB = { databases: async () => [] } // keine alte Datenbank zu übernehmen (migrateLegacyOutbox)
-    g.navigator = { onLine: true, locks: world.client(id) }
+    setGlobal('navigator', { onLine: true, locks: world.client(id) })
     g.__tab = id
     const db = await import('./db')
     const dbLockMod = await import('./dbLock')
@@ -260,7 +266,7 @@ describe('db.ts im abgegebenen Tab', () => {
     g.document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
     g.addEventListener = () => undefined
     g.indexedDB = { databases: async () => [] }
-    g.navigator = { onLine: true }
+    setGlobal('navigator', { onLine: true })
     g.__tab = 'alt'
     const db = await import('./db')
     const pg = await db.getModuleDb({ schema: 'probe3', legacyIdbName: 'gibt-es-nicht', migrations: [], syncTables: {} })
