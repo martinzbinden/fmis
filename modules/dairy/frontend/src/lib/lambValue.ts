@@ -12,6 +12,7 @@
 // Zellzahl, Gehalte und Fitness fliessen nicht ein (die Lämmerauswahl gewichtet sie im Index).
 
 import type { Species } from './fertility'
+import { acceptNumberFrom, normalizeWith, parseDeviceNumbers, type CalcSpec } from './calcSpec'
 
 export interface LambValueSettings {
   /** Erblichkeit der Milchmenge */
@@ -36,29 +37,26 @@ export const LAMB_VALUE_FIELDS: { key: keyof LambValueSettings; label: string; s
   { key: 'lactations', label: 'Erwartete Laktationen als Zuchttier', step: 1 },
 ]
 
-const key = (moduleKey: string) => `${moduleKey}_lamb_value`
+// Einstellungen: auf allen Geräten gleich, nur Grundwert der Tierart (Zuchtziel, nicht je Gruppe; Modul tiere,
+// lib/calcSettings.ts, hooks/useCalcSet.ts).
+const acceptLambValue = acceptNumberFrom(0)
 
-export function loadLambValueSettings(moduleKey: string, species: Species): LambValueSettings {
-  const out = { ...DEFAULT_LAMB_VALUE[species] }
-  try {
-    const raw = JSON.parse(localStorage.getItem(key(moduleKey)) ?? 'null') as Partial<Record<keyof LambValueSettings, unknown>> | null
-    if (raw)
-      for (const k of Object.keys(out) as (keyof LambValueSettings)[]) {
-        const v = Number(raw[k])
-        if (raw[k] != null && Number.isFinite(v) && v >= 0) out[k] = v
-      }
-  } catch {
-    // Vorgaben
-  }
-  return out
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceLambValueKey = (moduleKey: string) => `${moduleKey}_lamb_value`
+
+export function parseDeviceLambValue(raw: string | null, species: Species): LambValueSettings | null {
+  return parseDeviceNumbers(raw, DEFAULT_LAMB_VALUE[species], (v) => v >= 0)
 }
 
-export function saveLambValueSettings(moduleKey: string, s: LambValueSettings): void {
-  try {
-    localStorage.setItem(key(moduleKey), JSON.stringify(s))
-  } catch {
-    // nur bis zum Neuladen
-  }
+export const LAMB_VALUE_SPEC: CalcSpec<LambValueSettings> = {
+  kind: 'lambValue',
+  label: 'Zucht-Mehrwert',
+  defaults: DEFAULT_LAMB_VALUE,
+  accept: acceptLambValue,
+  normalize: normalizeWith<LambValueSettings>(acceptLambValue),
+  baseOnly: true,
+  deviceKey: deviceLambValueKey,
+  parseDevice: parseDeviceLambValue,
 }
 
 export interface LambValueInput {

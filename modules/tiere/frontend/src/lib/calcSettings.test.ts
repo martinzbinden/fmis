@@ -125,3 +125,44 @@ describe('deviceAdoption', () => {
     expect(deviceAdoption({ ...base, canWrite: false })).toEqual({ write: null, done: false })
   })
 })
+
+describe('null als Wert (z.B. «kein Preis»)', () => {
+  const N = { price: null as number | null, weight: 20 as number | null, own: false }
+  const acceptN = (k: keyof typeof N, v: unknown) => (k === 'own' ? typeof v === 'boolean' : v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0))
+  it('ohne accept: null nur, wo die Vorgabe null ist; ein Objekt gilt nie', () => {
+    expect(resolveCalc(N, { price: null, weight: null }, null)).toEqual(N)
+    expect(resolveCalc(N, { price: 5 }, null)).toEqual(N)
+    expect(resolveCalc(N, { price: {} }, null)).toEqual(N)
+  })
+  it('mit accept: Zahl statt null und null statt Zahl, gespeichert und zurückgelesen', () => {
+    const v = { price: 12.5, weight: null, own: true }
+    const diff = diffCalc(v, N)
+    expect(diff).toEqual({ price: 12.5, weight: null, own: true })
+    const raw = setCalcEntry(null, 'k', diff)
+    expect(raw).toBe('{"k":{"own":true,"price":12.5,"weight":null}}')
+    expect(resolveCalc(N, calcEntry(raw, 'k'), null, acceptN)).toEqual(v)
+    expect(diffCalc(N, N)).toEqual({})
+  })
+})
+
+describe('serialQueue', () => {
+  it('führt Aufträge nacheinander aus, auch nach einem Fehler', async () => {
+    const { serialQueue } = await import('./calcSettings')
+    const q = serialQueue()
+    const log: string[] = []
+    const job = (name: string, ms: number, fail = false) => () =>
+      new Promise<string>((res, rej) => {
+        log.push(`${name} an`)
+        setTimeout(() => {
+          log.push(`${name} aus`)
+          if (fail) rej(new Error(name))
+          else res(name)
+        }, ms)
+      })
+    const a = q(job('a', 20, true))
+    const b = q(job('b', 1))
+    await expect(a).rejects.toThrow('a')
+    await expect(b).resolves.toBe('b')
+    expect(log).toEqual(['a an', 'a aus', 'b an', 'b aus'])
+  })
+})

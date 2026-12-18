@@ -18,7 +18,7 @@ describe('captureView / applyView', () => {
     expect(captureView('m', s)).toEqual({ board_kinds: 'gruppen', board_sort: 'nr' })
   })
   it('schreibt die Ansicht und entfernt, was sie nicht enthält', () => {
-    const s = memStore({ m_board_kinds: 'gruppen', m_lamb_milk: '{}', m_other: 'x' })
+    const s = memStore({ m_board_kinds: 'gruppen', m_board_presets: '[]', m_other: 'x' })
     applyView('m', { board_sort: 'zz' }, s)
     expect(Object.fromEntries(s.m)).toEqual({ m_board_sort: 'zz', m_other: 'x' })
   })
@@ -79,8 +79,17 @@ describe('Kartenfelder «Nach Tier» in Ansichten', () => {
     expect(s.m.get('m_milk_feed_settings')).toBe('{"milkPrice":2}')
     expect(viewSignature(settings)).toBe(viewSignature({ board_kinds: 'gruppen' }))
   })
+  it('Rechenwerte (Fleischwert, Milch der Lämmer, Zucht-Mehrwert) gehören nicht mehr zur Ansicht: das Gerät behält seine Schlüssel', () => {
+    const settings = parseSettings(JSON.stringify({ board_kinds: 'gruppen', meat_settings: '{"lambKgOld":19}', lamb_milk: '{"factor":4}', lamb_value: '{"lactations":5}' }))
+    expect(settings).toEqual({ board_kinds: 'gruppen' })
+    const s = memStore({ m_meat_settings: '{"lambKgOld":18}', m_lamb_milk: '{"factor":6}', m_lamb_value: '{}' })
+    expect(captureView('m', s)).toEqual({})
+    applyView('m', settings, s)
+    expect(Object.fromEntries(s.m)).toEqual({ m_board_kinds: 'gruppen', m_meat_settings: '{"lambKgOld":18}', m_lamb_milk: '{"factor":6}', m_lamb_value: '{}' })
+    expect(viewSignature({ board_kinds: 'gruppen', lamb_value: '{}' } as never)).toBe(viewSignature({ board_kinds: 'gruppen' }))
+  })
   it('Signatur älterer Ansichten bleibt gleich, solange die neuen Schlüssel fehlen', () => {
-    const old = { board_kinds: 'gruppen', lamb_value: '{}' }
+    const old = { board_kinds: 'gruppen' }
     // so sah die Signatur vor den neuen Schlüsseln aus (13 Schlüssel)
     const before = JSON.stringify(['board_card_fields', 'board_hidden_columns', 'board_kinds', 'board_column_order', 'board_collapsed_columns', 'board_totals', 'board_presets', 'board_sort', 'board_sort_auto', 'meat_settings', 'lamb_milk', 'milk_feed_settings', 'lamb_value'].map((k) => (old as Record<string, string>)[k] ?? null))
     expect(viewSignature(old)).toBe(before)

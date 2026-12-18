@@ -12,6 +12,7 @@ import ChartTip from '@fmis/core/ChartTip'
 import { chartTipLabel } from '@fmis/core/chartTip'
 import { lambCurveTip } from '../lib/cardInfo'
 import GainLimitsEditor from './GainLimitsEditor'
+import type { HerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
 import { gainLevel, LEVEL_CLASS, type GainLimits, type GainSpecies } from '../lib/lambGainLimits'
 import { ActionPanel, LIST_ACTIONS, ToWatchlist, type ListAction } from './ListActions'
 
@@ -25,8 +26,9 @@ export default function LambWeighingList({
   date,
   onDate,
   limits,
+  limitsOf,
   species,
-  onLimits,
+  calc,
   highlight,
 }: {
   moduleKey: string
@@ -35,10 +37,12 @@ export default function LambWeighingList({
   word: { one: string; many: string }
   date: string
   onDate: (d: string) => void
-  /** Grenzen der Ampel (g/Tag) und ihre Art */
+  /** Grenzen der Ampel (g/Tag): Grundwert der Tierart (Durchschnitt aller) und je Jungtier (Gruppe) */
   limits: GainLimits
+  limitsOf: (l: Lamb) => GainLimits
   species: GainSpecies
-  onLimits: (l: GainLimits) => void
+  /** Quellen der Rechenwerte (Editor der Grenzen) */
+  calc: HerdCalc
   /** eben gespeicherte Tiere (Schlüssel): Zeile kurz hervorgehoben */
   highlight?: ReadonlySet<string>
 }) {
@@ -106,7 +110,7 @@ export default function LambWeighingList({
         </button>
       </div>
 
-      {all.length === 0 && <GainLimitsEditor species={species} limits={limits} onSave={onLimits} />}
+      {all.length === 0 && <GainLimitsEditor species={species} calc={calc} />}
       {all.length === 0 ? (
         <p className="text-sm text-gray-600">
           Keine Wägungen am {fmtDate(date)}.{prev ? ` Letzte davor: ${fmtDate(prev)}.` : ''}
@@ -130,8 +134,8 @@ export default function LambWeighingList({
               'keine Zunahme berechenbar'
             )}
           </p>
+          <GainLimitsEditor species={species} calc={calc} />
           <div className="flex items-center gap-x-2">
-            <GainLimitsEditor species={species} limits={limits} onSave={onLimits} />
             <button type="button" onClick={() => setSortOpen((v) => !v)} aria-expanded={sortOpen} aria-label="Sortieren" className="ml-auto min-h-11 shrink-0 rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-gray-800">
               {({ recent: 'Zuletzt', kg: 'Gewicht', gain: 'Zunahme' } as const)[sort]}
               {minKg.trim() !== '' ? ` · ab ${minKg}` : ''} {sortOpen ? '▴' : '▾'}
@@ -168,7 +172,7 @@ export default function LambWeighingList({
                 const l = r.lamb
                 const tagged = !!l.animalId
                 const g = r.seg
-                const lvl = g ? gainLevel(g.gain, limits) : null
+                const lvl = g ? gainLevel(g.gain, limitsOf(l)) : null
                 const sinceBirth = r.gain && g && r.gain.gain !== g.gain ? r.gain : null
                 const fresh = highlight?.has(l.key)
                 return (
@@ -210,7 +214,7 @@ export default function LambWeighingList({
                       >
                         {/* Info nur beim Überfahren mit der Maus: Antippen klappt wie bisher die grosse Grafik auf */}
                         <ChartTip data={lambCurveTip(l, today)} hoverOnly className="flex w-full items-center">
-                          <LambCurve lamb={l} limits={limits} compact showGain={false} className="w-full" />
+                          <LambCurve lamb={l} limits={limitsOf(l)} compact showGain={false} className="w-full" />
                         </ChartTip>
                       </button>
                       {l.animalId && (
@@ -221,7 +225,7 @@ export default function LambWeighingList({
                     </label>
                     {openCurve.has(l.key) && (
                       <div className="px-3 pb-2">
-                        <LambCurve lamb={l} limits={limits} height={118} />
+                        <LambCurve lamb={l} limits={limitsOf(l)} height={118} />
                       </div>
                     )}
                   </li>

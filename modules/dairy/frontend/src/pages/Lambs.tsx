@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { animalProvider, herdLocator, refreshHerdData, type AnimalRef } from '@fmis/core/animals'
 import { getCurrentUserEmail } from '@fmis/core/auth'
@@ -19,7 +19,9 @@ import { DamTag, LambTag, type DamRef } from '../components/LambTag'
 import LambCurve from '../components/LambCurve'
 import { matchesOwnNumber, ownFirst, ownNumberMatch } from '../lib/lambSearch'
 import { buildCurve, lastSegment } from '../lib/lambCurve'
-import { gainLevel, LEVEL_CLASS, loadGainLimits, saveGainLimits, type GainLimits } from '../lib/lambGainLimits'
+import { GAIN_LIMITS_SPEC, gainLevel, LEVEL_CLASS, type GainLimits } from '../lib/lambGainLimits'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
 import HoldButton from '../components/HoldButton'
 import JournalForm from '../components/JournalForm'
 import BreedingChoiceDialog from '../components/BreedingChoiceDialog'
@@ -185,7 +187,10 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   const [filterOpen, setFilterOpen] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const [focusSignal, setFocusSignal] = useState(0)
-  const [limits, setLimits] = useState<GainLimits>(() => loadGainLimits(sheep ? 'sheep' : 'cattle'))
+  // Ampel der Tageszunahme: je Jungtier die Werte seiner heutigen Gruppe, sonst Grundwert der Tierart (auf allen Geräten gleich)
+  const gainCalc = useHerdCalc({ members: true })
+  const gainSet = useCalcSet(GAIN_LIMITS_SPEC, moduleKey, sheep ? 'sheep' : 'cattle', gainCalc)
+  const limitsOf = useCallback((l: Pick<Lamb, 'animalId'>): GainLimits => gainSet.forAnimal(l.animalId), [gainSet])
   const [justSaved, setJustSaved] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
     if (justSaved.size === 0) return
@@ -464,7 +469,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
           <WeighPanel
             moduleKey={moduleKey}
             lambs={chosen}
-            limits={limits}
+            limitsOf={limitsOf}
             focusSignal={focusSignal}
             onDone={(d, keys) => {
               done()
@@ -484,12 +489,10 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
           word={word}
           date={weighDay}
           onDate={setWeighDay}
-          limits={limits}
+          limits={gainSet.base}
+          limitsOf={limitsOf}
           species={sheep ? 'sheep' : 'cattle'}
-          onLimits={(l) => {
-            saveGainLimits(sheep ? 'sheep' : 'cattle', l)
-            setLimits(l)
-          }}
+          calc={gainCalc}
           highlight={justSaved}
         />
       )}
@@ -779,7 +782,7 @@ function BucketPanel({ lambs: chosenLambs, word, onDone }: { lambs: Row[]; word:
 
 /** Gewicht eingeben: ein Tier (Normalfall) mit Verlaufsgrafik und grossem Feld, oder mehrere mit einer Liste.
  * Enter speichert. `focusSignal` zählt hoch, wenn ein Tier angetippt wurde: dann springt der Fokus ins Gewichtsfeld. */
-function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone }: { moduleKey: string; lambs: Row[]; limits: GainLimits; focusSignal: number; onDone: (date: string, keys: string[]) => void }) {
+function WeighPanel({ moduleKey, lambs: chosenLambs, limitsOf, focusSignal, onDone }: { moduleKey: string; lambs: Row[]; limitsOf: (l: Lamb) => GainLimits; focusSignal: number; onDone: (date: string, keys: string[]) => void }) {
   const db = useDb()
   const today = localTodayIso()
   const [date, setDate] = useState(today)
@@ -801,7 +804,8 @@ function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone
   const previewKg = one ? Number(kg[one.key]) : 0
   const preview = one && previewKg > 0 ? { date, kg: previewKg } : null
   const previewGain = one && preview ? lastSegment(buildCurve(one, preview)) : null
-  const previewLevel = previewGain?.preview ? gainLevel(previewGain.gain, limits) : null
+  const limits = one ? limitsOf(one) : null
+  const previewLevel = previewGain?.preview && limits ? gainLevel(previewGain.gain, limits) : null
 
   async function save(e?: FormEvent) {
     e?.preventDefault()
@@ -894,7 +898,7 @@ function WeighPanel({ moduleKey, lambs: chosenLambs, limits, focusSignal, onDone
               </b>
             </p>
           )}
-          <LambCurve lamb={one} limits={limits} preview={preview} height={118} />
+          <LambCurve lamb={one} limits={limitsOf(one)} preview={preview} height={118} />
         </>
       ) : (
         <>

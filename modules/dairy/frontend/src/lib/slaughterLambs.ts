@@ -2,6 +2,8 @@
 // Lamm zählt (jünger als 420 Tage) und was es als Lamm bzw. später als Schaf
 // bringen würde — gegenübergestellt dem Abstammungsindex aus der Lämmer-Selektion.
 
+import { normalizeWith, parseDeviceObject, type CalcSpec } from './calcSpec'
+
 export interface SlaughterSettings {
   /** Preis Lämmer (LA T3), CHF je kg Schlachtgewicht */
   priceLamb: number
@@ -23,6 +25,37 @@ export const DEFAULT_SLAUGHTER_SETTINGS: SlaughterSettings = {
   carcassKg: 22,
   minAgeMonths: 8,
   lambMaxDays: 420,
+}
+
+/** Rechenwerte (Modul tiere, lib/calcSettings.ts): «eigene Preise» als Feld mit Vorgabe nein. Gleiche Bedeutung wie in
+ * lib/groupCompare.ts (eigener Satz, nicht zusammengelegt): priceLamb ≙ priceYoung, priceSheep ≙ priceAdult, carcassKg ≙
+ * carcassYoung, minAgeMonths, lambMaxDays ≙ youngMaxDays, ownPrices. */
+export type SlaughterCalc = Required<SlaughterSettings>
+export const DEFAULT_SLAUGHTER_CALC: SlaughterCalc = { ...DEFAULT_SLAUGHTER_SETTINGS, ownPrices: false }
+
+const acceptSlaughter = (key: string, v: unknown): boolean => (key === 'ownPrices' ? typeof v === 'boolean' : typeof v === 'number' && Number.isFinite(v) && v >= 0)
+
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceSlaughterKey = (moduleKey: string) => `${moduleKey}_slaughter_lambs`
+
+export function parseDeviceSlaughter(raw: string | null): SlaughterCalc | null {
+  const v = parseDeviceObject(raw)
+  if (!v) return null
+  const out = { ...DEFAULT_SLAUGHTER_CALC }
+  for (const k of Object.keys(out) as (keyof SlaughterCalc)[]) if (acceptSlaughter(k, v[k])) (out as Record<string, unknown>)[k] = v[k]
+  return out
+}
+
+/** Nur Grundwert der Tierart (eine Liste, ein Preis für alle). */
+export const SLAUGHTER_SPEC: CalcSpec<SlaughterCalc> = {
+  kind: 'slaughterLambs',
+  label: 'Preise Schlachtlämmer',
+  defaults: { sheep: DEFAULT_SLAUGHTER_CALC, cattle: DEFAULT_SLAUGHTER_CALC },
+  accept: acceptSlaughter,
+  normalize: normalizeWith<SlaughterCalc>(acceptSlaughter),
+  baseOnly: true,
+  deviceKey: deviceSlaughterKey,
+  parseDevice: parseDeviceSlaughter,
 }
 
 const DAY = 86_400_000

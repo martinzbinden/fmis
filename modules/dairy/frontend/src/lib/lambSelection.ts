@@ -16,6 +16,7 @@
 
 import { indexScale, type PerformanceMetrics } from './herdPerformance'
 import type { LactationTrend } from './lactationTrend'
+import { normalizeWith, parseDeviceObject, type CalcSpec } from './calcSpec'
 
 export type Purpose = 'zucht' | 'mast'
 
@@ -61,6 +62,33 @@ export const DEFAULT_SELECTION_SETTINGS: SelectionSettings = {
   weightTrend: 0.2,
   maxAgeMonths: 8,
   scc12m: false,
+}
+
+// Gewichtung: auf allen Geräten gleich, nur Grundwert der Tierart (Zuchtziel, nicht je Gruppe; Modul tiere,
+// lib/calcSettings.ts, hooks/useCalcSet.ts).
+const acceptSelection = (key: string, v: unknown): boolean => (key === 'scc12m' ? typeof v === 'boolean' : typeof v === 'number' && Number.isFinite(v) && v >= 0)
+
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceSelectionKey = (moduleKey: string) => `${moduleKey}_lamb_selection`
+
+/** Werte des Geräts; unbrauchbare Felder: Vorgabe. null = keine oder unlesbar. */
+export function parseDeviceSelection(raw: string | null): SelectionSettings | null {
+  const v = parseDeviceObject(raw)
+  if (!v) return null
+  const out = { ...DEFAULT_SELECTION_SETTINGS }
+  for (const k of Object.keys(out) as (keyof SelectionSettings)[]) if (acceptSelection(k, v[k])) (out as Record<string, unknown>)[k] = v[k]
+  return out
+}
+
+export const SELECTION_SPEC: CalcSpec<SelectionSettings> = {
+  kind: 'lambSelection',
+  label: 'Gewichtung der Zuchtauswahl',
+  defaults: { sheep: DEFAULT_SELECTION_SETTINGS, cattle: DEFAULT_SELECTION_SETTINGS },
+  accept: acceptSelection,
+  normalize: normalizeWith<SelectionSettings>(acceptSelection),
+  baseOnly: true,
+  deviceKey: deviceSelectionKey,
+  parseDevice: parseDeviceSelection,
 }
 
 export interface LambRow extends LambCandidate {

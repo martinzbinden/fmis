@@ -1,8 +1,9 @@
 // Regeln des Stallkalenders (lib/stallCalendar.ts): ab welchem Alter oder Zeitpunkt welcher Hinweis
-// kommt. Vorgaben je Tierart, je Gerät änderbar (localStorage, gleiches Muster wie cullingSettings.ts).
+// kommt. Auf allen Geräten gleich: Grundwert der Tierart und Abweichung je Tiergruppe (Modul tiere,
+// lib/calcSettings.ts); je Tier gelten die Werte seiner Gruppe, wo bekannt, sonst der Grundwert (hooks/useCalcSet.ts).
 
-import { useCallback, useState } from 'react'
 import type { Species } from './fertility'
+import { parseDeviceNumbers, type CalcSpec } from './calcSpec'
 
 export interface StallRules {
   /** Lämmer: ab diesem Alter fragen, ob auf Eimer umgestellt wird (Tage) */
@@ -46,44 +47,32 @@ export const RULE_FIELDS: Record<Species, { key: keyof StallRules; label: string
   ],
 }
 
-const storageKey = (moduleKey: string) => `${moduleKey}_stall_rules`
+/** Gespeicherte Werte: ganze Zahlen ab 0. */
+const acceptRule = (_key: string, v: unknown): boolean => typeof v === 'number' && Number.isInteger(v) && v >= 0
 
-export function loadRules(moduleKey: string, species: Species): StallRules {
-  const defaults = DEFAULT_STALL_RULES[species]
-  try {
-    const parsed = JSON.parse(localStorage.getItem(storageKey(moduleKey)) ?? 'null') as Partial<Record<keyof StallRules, unknown>> | null
-    if (!parsed) return defaults
-    const merged = { ...defaults }
-    for (const k of Object.keys(defaults) as (keyof StallRules)[]) {
-      const v = Number(parsed[k])
-      if (parsed[k] != null && Number.isFinite(v) && v >= 0) merged[k] = Math.round(v)
-    }
-    return merged
-  } catch {
-    return defaults
+/** Entwurf: gerundet, unbrauchbare Felder aus `fallback`. */
+export function normalizeRules(draft: StallRules, fallback: StallRules): StallRules {
+  const out = { ...draft }
+  for (const k of Object.keys(fallback) as (keyof StallRules)[]) {
+    const v = Number(out[k])
+    out[k] = Number.isFinite(v) && v >= 0 ? Math.round(v) : fallback[k]
   }
+  return out
 }
 
-export function useStallRules(moduleKey: string, species: Species) {
-  const [rules, setRules] = useState(() => loadRules(moduleKey, species))
-  const update = useCallback(
-    (next: StallRules) => {
-      setRules(next)
-      try {
-        localStorage.setItem(storageKey(moduleKey), JSON.stringify(next))
-      } catch {
-        // nur bis zum Neuladen
-      }
-    },
-    [moduleKey],
-  )
-  const reset = useCallback(() => {
-    try {
-      localStorage.removeItem(storageKey(moduleKey))
-    } catch {
-      // egal
-    }
-    setRules(DEFAULT_STALL_RULES[species])
-  }, [moduleKey, species])
-  return { rules, update, reset }
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceStallKey = (moduleKey: string) => `${moduleKey}_stall_rules`
+
+export function parseDeviceStall(raw: string | null, species: Species): StallRules | null {
+  return parseDeviceNumbers(raw, DEFAULT_STALL_RULES[species], (v) => v >= 0, true)
+}
+
+export const STALL_RULES_SPEC: CalcSpec<StallRules> = {
+  kind: 'stallRules',
+  label: 'Stall-Regeln',
+  defaults: DEFAULT_STALL_RULES,
+  accept: acceptRule,
+  normalize: normalizeRules,
+  deviceKey: deviceStallKey,
+  parseDevice: parseDeviceStall,
 }

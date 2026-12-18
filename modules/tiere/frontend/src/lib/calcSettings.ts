@@ -10,7 +10,8 @@
 
 import type { HerdGroup, HerdSpecies } from '../types'
 
-export type CalcValue = number | boolean | string
+/** null: Feld bewusst leer (z.B. «kein Preis»); gilt nur, wo die Vorgabe null ist oder `accept` es erlaubt */
+export type CalcValue = number | boolean | string | null
 /** Ein Satz Rechenwerte: nur einfache Werte (auch als interface) */
 export type CalcFieldsOf<T> = { [K in keyof T]: CalcValue }
 /** Inhalt einer Spalte: je kind die abweichenden Felder (noch ungeprüft) */
@@ -21,6 +22,16 @@ export type CalcAccept<T> = (key: keyof T & string, value: unknown) => boolean
 /** Name eines Satzes für «Rückgängig» und den Verlauf. */
 export const CALC_KIND_LABELS: Record<string, string> = {
   milkFeed: 'Milch gegen Futter',
+  lambMilk: 'Milch der Lämmer',
+  meatValue: 'Fleischwert',
+  cattleValue: 'Schlachtwert',
+  lambValue: 'Zucht-Mehrwert',
+  gainLimits: 'Ampel Tageszunahme',
+  cullingThresholds: 'Schwellen der Ausmerzliste',
+  stallRules: 'Stall-Regeln',
+  lambSelection: 'Gewichtung der Zuchtauswahl',
+  slaughterLambs: 'Preise Schlachtlämmer',
+  groupCompare: 'Preise Gruppen',
 }
 export const calcKindLabel = (kind: string): string => CALC_KIND_LABELS[kind] ?? kind
 
@@ -72,7 +83,9 @@ export function setCalcEntry(raw: string | null | undefined, kind: string, parti
 }
 
 const defaultAccept = <T extends CalcFieldsOf<T>>(defaults: T): CalcAccept<T> => (key, value) =>
-  typeof value === typeof defaults[key] && (typeof value !== 'number' || Number.isFinite(value))
+  value === null || defaults[key] === null
+    ? value === defaults[key]
+    : typeof value === typeof defaults[key] && (typeof value !== 'number' || Number.isFinite(value))
 
 /** Nur bekannte Felder mit brauchbarem Wert. */
 export function cleanCalc<T extends CalcFieldsOf<T>>(defaults: T, entry: Record<string, unknown> | null | undefined, accept?: CalcAccept<T>): Partial<T> {
@@ -190,4 +203,14 @@ export function deviceAdoption<T extends CalcFieldsOf<T>>(o: {
   // ohne Schreibrecht nichts tun: vielleicht meldet sich später jemand mit Recht an
   if (!o.canWrite) return { write: null, done: false }
   return { write: diff, done: true }
+}
+
+/** Aufträge nacheinander ausführen; ein Fehler hält die folgenden nicht auf. */
+export function serialQueue() {
+  let tail: Promise<unknown> = Promise.resolve()
+  return <R>(job: () => Promise<R>): Promise<R> => {
+    const run = tail.then(job, job)
+    tail = run.catch(() => undefined)
+    return run
+  }
 }

@@ -1,6 +1,8 @@
 // Ampel der Tageszunahme (g/Tag) bei Lämmern und Kälbern (Seite Jungtiere, Tätigkeit «Wägen»): grün ab der Grenze
-// «gut», rot unter der Grenze «tief», dazwischen gelb. Einstellung je Art, nur auf diesem Gerät (localStorage), wie die
-// Einstellungen der Mastauswertung (livestock/lib/fattening.ts).
+// «gut», rot unter der Grenze «tief», dazwischen gelb. Auf allen Geräten gleich: Grundwert der Tierart und Abweichung je
+// Tiergruppe (Modul tiere, lib/calcSettings.ts); je Jungtier gelten die Werte seiner Gruppe (hooks/useCalcSet.ts).
+
+import type { CalcSpec } from './calcSpec'
 
 export interface GainLimits {
   /** ab hier grün (g/Tag) */
@@ -37,23 +39,42 @@ export function normalizeLimits(raw: unknown, species: GainSpecies): GainLimits 
   return low <= good ? { good, low } : { ...d }
 }
 
-const key = (species: GainSpecies) => `fmis.dairy.jungtiere.zunahme.${species}`
+/** Gespeicherter Wert einer Grenze: ganze Zahl 0–3000. */
+const acceptLimit = (_key: string, v: unknown): boolean => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 3000
 
-export function loadGainLimits(species: GainSpecies): GainLimits {
+/** Entwurf: gerundet, unbrauchbare Felder aus `fallback`; «tief» über «gut» → `fallback` (der Editor sperrt das schon). */
+export function normalizeGainDraft(draft: GainLimits, fallback: GainLimits): GainLimits {
+  const n = (v: number, f: number) => (Number.isFinite(v) && v >= 0 && v <= 3000 ? Math.round(v) : f)
+  const good = n(draft.good, fallback.good)
+  const low = n(draft.low, fallback.low)
+  return low <= good ? { good, low } : { ...fallback }
+}
+
+export const gainLimitsInvalid = (l: GainLimits): string | null =>
+  !Number.isFinite(l.good) || !Number.isFinite(l.low) ? 'Beide Grenzen ausfüllen.' : l.low > l.good ? '«rot unter» darf nicht höher sein als «grün ab».' : null
+
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel (je Tierart, für beide Module); nur noch für die
+ * einmalige Übernahme gelesen. */
+export const deviceGainKey = (species: GainSpecies) => `fmis.dairy.jungtiere.zunahme.${species}`
+
+export function parseDeviceGain(raw: string | null, species: GainSpecies): GainLimits | null {
+  if (raw == null) return null
   try {
-    const raw = localStorage.getItem(key(species))
-    return normalizeLimits(raw ? JSON.parse(raw) : null, species)
+    return normalizeLimits(JSON.parse(raw), species)
   } catch {
-    return { ...DEFAULT_GAIN_LIMITS[species] }
+    return null
   }
 }
 
-export function saveGainLimits(species: GainSpecies, l: GainLimits): void {
-  try {
-    localStorage.setItem(key(species), JSON.stringify(normalizeLimits(l, species)))
-  } catch {
-    // ohne Speicher (privates Fenster): gilt nur bis zum Neuladen
-  }
+export const GAIN_LIMITS_SPEC: CalcSpec<GainLimits> = {
+  kind: 'gainLimits',
+  label: 'Ampel Tageszunahme',
+  defaults: DEFAULT_GAIN_LIMITS,
+  accept: acceptLimit,
+  normalize: normalizeGainDraft,
+  invalid: gainLimitsInvalid,
+  deviceKey: (_moduleKey, species) => deviceGainKey(species),
+  parseDevice: parseDeviceGain,
 }
 
 export const isDefaultLimits = (l: GainLimits, species: GainSpecies) => l.good === DEFAULT_GAIN_LIMITS[species].good && l.low === DEFAULT_GAIN_LIMITS[species].low

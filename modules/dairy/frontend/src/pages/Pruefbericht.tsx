@@ -7,7 +7,9 @@ import { useQuery } from '../hooks/useQuery'
 import { loadTestReportData } from '../lib/testReportData'
 import { buildReport, summarize, testDates, type ReportRow, type ReportSummary } from '../lib/testReport'
 import { speciesOf, speciesTerms } from '../lib/species'
-import { useCullingThresholds } from '../lib/cullingSettings'
+import { CULLING_SPEC } from '../lib/cullingSettings'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
 import PaperReport, { PAPER_CSS, ddmmyyyy } from '../components/PaperReport'
 import SelectAllBox from '@fmis/core/SelectAllBox'
 
@@ -118,8 +120,8 @@ export default function Pruefbericht({ moduleKey }: { moduleKey: string }) {
   const species = speciesOf(moduleKey)
   const sheep = species === 'sheep'
   // Schalmtest-Kreuz/Warnung: bei Kühen ab 150'000 wie auf dem Papierbericht,
-  // bei Schafen die Zellzahl-Grenze der Ausmerzliste (dort einstellbar).
-  const { thresholds } = useCullingThresholds(moduleKey, species)
+  // bei Schafen die Zellzahl-Grenze der Ausmerzliste (dort einstellbar), Grundwert der Tierart (der Bericht gilt für alle)
+  const thresholds = useCalcSet(CULLING_SPEC, moduleKey, species, useHerdCalc()).base
   const sccLimit = sheep ? thresholds.sccGeo12m : 150
   const terms = speciesTerms(moduleKey)
   const calvingWord = sheep ? 'Ablammdatum' : 'Kalbedatum'

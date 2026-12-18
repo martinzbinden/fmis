@@ -8,7 +8,7 @@ import { animalText } from '@fmis/core/earTag'
 import AnimalTag from '@fmis/core/AnimalTag'
 import { tierInfoPath } from '../lib/animalLinks'
 import NumberInput from '@fmis/core/NumberInput'
-import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
+import { ReadValue } from '@fmis/core/SettingsEditor'
 import { notifyError, errorText } from '@fmis/core/toast'
 import { useQuery } from '../hooks/useQuery'
 import AnimalPicker from '../components/AnimalPicker'
@@ -16,19 +16,22 @@ import { ActionChips, ActionPanel, eligibleFor, type ListAction } from '../compo
 import { loadLambs, nursingByDam } from '../lib/lambs'
 import { useProviandePrices } from '../lib/proviandePrices'
 import { clawStatusByAnimal, loadClawExams } from '../lib/clawHealth'
-import { animalMetrics, bestIndex, DEFAULT_GROUP_SETTINGS, metricDefs, type AnimalMetrics, type GroupSettings } from '../lib/groupCompare'
+import { animalMetrics, bestIndex, DEFAULT_GROUP_SETTINGS, GROUP_COMPARE_SPEC, metricDefs, type AnimalMetrics, type GroupSettings } from '../lib/groupCompare'
 import { rankLambs } from '../lib/lambSelection'
 import { loadLambSelection } from '../lib/lambSelectionData'
 import { fmtAge, fmtDate, localTodayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import { addToWatchlist, createWatchlist, loadWatchlists } from '../lib/watchlists'
-import { loadSettings } from './LambSelection'
+import { useSelectionSettings } from '../hooks/useSelectionSettings'
+import { useCalcSet } from '../hooks/useCalcSet'
+import CalcPanel, { CalcLabel } from '../components/CalcPanel'
+import type { SelectionSettings } from '../lib/lambSelection'
 import ReaderGroupImport from '@fmis/tiere/components/ReaderGroupImport'
 import type { Animal } from '../types'
 import { ViewTabs } from '../components/ViewSwitch'
 import TransportSpace from '../components/TransportSpace'
 
-async function loadData(pg: PGlite, species: 'cattle' | 'sheep', moduleKey: string) {
+async function loadData(pg: PGlite, species: 'cattle' | 'sheep', selection: SelectionSettings) {
   const today = localTodayIso()
   const [sel, claws, lists, young] = await Promise.all([loadLambSelection(pg, species, today), loadClawExams(pg), loadWatchlists(pg), loadLambs(pg, today)])
   const lambs = rankLambs({
@@ -37,7 +40,7 @@ async function loadData(pg: PGlite, species: 'cattle' | 'sheep', moduleKey: stri
     sireValues: sel.sireValues,
     inbreeding: (dam, sire) => sel.inbreeding.offspring(dam, sire),
     decisions: new Map([...sel.decisions].map(([k, d]) => [k, d.purpose])),
-    settings: { ...loadSettings(moduleKey), maxAgeMonths: 24 },
+    settings: { ...selection, maxAgeMonths: 24 },
     today,
   })
   return {
@@ -48,23 +51,6 @@ async function loadData(pg: PGlite, species: 'cattle' | 'sheep', moduleKey: stri
     nursing: nursingByDam(young),
     nursingLambs: young.filter((l) => l.nursing && l.animalId).map((l) => l.animalId!),
     ...lists,
-  }
-}
-
-const settingsKey = (k: string) => `${k}_group_compare`
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? { ...fallback, ...(JSON.parse(raw) as T) } : fallback
-  } catch {
-    return fallback
-  }
-}
-function writeJson(key: string, v: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(v))
-  } catch {
-    // nur bis zum Neuladen
   }
 }
 
@@ -98,8 +84,10 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
   const word = species === 'sheep'
     ? { young: 'Lämmer', mothers: 'Auen mit Ablammung', withYoung: '🍼 Auen mit Lämmern', nursing: '🍼 Saugende Lämmer' }
     : { young: 'Kälber/Rinder', mothers: 'Kühe mit Abkalbung', withYoung: '🍼 Kühe mit Kälbern', nursing: '🍼 Saugende Kälber' }
-  const { data, loading } = useQuery((pg) => loadData(pg, species, moduleKey), [species, moduleKey])
-  const [stored, setSettings] = useState<GroupSettings>(() => readJson(settingsKey(moduleKey), DEFAULT_GROUP_SETTINGS[species]))
+  // Gewichtung der Zuchtauswahl und Preise: nur Grundwert der Tierart, auf allen Geräten gleich; erst laden, wenn gelesen
+  const selection = useSelectionSettings(moduleKey, species)
+  const { data, loading } = useQuery((pg) => (selection.ready ? loadData(pg, species, selection.settings) : Promise.resolve(undefined)), [species, selection.ready, selection.settings])
+  const stored = useCalcSet(GROUP_COMPARE_SPEC, moduleKey, species, selection.calc).base
   // Preise: Proviande-Woche, solange keine eigenen gewählt sind
   const proviande = useProviandePrices(species)
   const settings = useMemo<GroupSettings>(
@@ -135,10 +123,6 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
     }
   }, [])
 
-  function updateSettings(next: GroupSettings) {
-    setSettings(next)
-    writeJson(settingsKey(moduleKey), next)
-  }
   function open(key: string) {
     setAction('')
     setPicked(new Set())
@@ -253,8 +237,8 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
       </div>
 
       {showSettings && (
-        <SettingsEditor value={stored} onSave={updateSettings} onReset={() => DEFAULT_GROUP_SETTINGS[species]} label="Preise" className="space-y-2 rounded-lg bg-white p-3 text-sm shadow-sm" title="Preise und Schlachtgewichte für den Erlös">
-          {({ value, set, editing }) => {
+        <CalcPanel spec={GROUP_COMPARE_SPEC} species={species} calc={selection.calc} label="Preise" className="space-y-2 rounded-lg bg-white p-3 text-sm shadow-sm" title="Preise und Schlachtgewichte für den Erlös">
+          {({ value, set, editing, marked }) => {
             // Anzeige: Proviande-Wochenpreise, solange keine eigenen gewählt sind
             const eff: GroupSettings = !value.ownPrices && proviande ? { ...value, priceYoung: proviande.young ?? value.priceYoung, priceAdult: proviande.adult ?? value.priceAdult } : value
             return (
@@ -266,7 +250,7 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
                     ) : (
                       <span aria-hidden>{value.ownPrices ? '✏️' : '✓'}</span>
                     )}
-                    <span>
+                    <span className={marked('ownPrices') ? 'font-bold' : ''}>
                       Proviande-Wochenpreise Woche {proviande.week} (ab {fmtDate(proviande.validFrom)}): {proviande.youngLabel} {proviande.young?.toFixed(2) ?? '–'}, {proviande.adultLabel} {proviande.adult?.toFixed(2) ?? '–'} CHF/kg SG
                       {!editing && <span className="block text-xs text-gray-600">{value.ownPrices ? 'Es gelten eigene Preise.' : 'Diese Preise gelten.'}</span>}
                     </span>
@@ -284,8 +268,8 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
                     ['youngMaxDays', species === 'sheep' ? 'Lamm bis Alter, Tage' : 'Jungtier bis Alter, Tage', 1],
                   ] as [Exclude<keyof GroupSettings, 'ownPrices'>, string, number][]
                 ).map(([k, l, step]) => (
-                  <label key={k} className="flex items-center justify-between gap-2 text-gray-700">
-                    {l}
+                  <label key={k} className="flex min-h-11 items-center justify-between gap-2 text-gray-700">
+                    <CalcLabel marked={marked(k)}>{l}</CalcLabel>
                     {editing ? (
                       <NumberInput
                         min={0}
@@ -294,7 +278,7 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
                         placeholder="?"
                         disabled={(k === 'priceYoung' || k === 'priceAdult') && !!proviande && !value.ownPrices}
                         onChange={(e) => set({ ...value, [k]: e.target.value === '' ? (k === 'minAgeMonths' || k === 'youngMaxDays' ? DEFAULT_GROUP_SETTINGS[species][k] : null) : Math.max(0, Number(e.target.value) || 0) })}
-                        className="w-24 rounded border border-gray-300 px-2 py-1 text-right disabled:bg-gray-100"
+                        className="min-h-11 w-24 rounded-lg border-2 border-gray-300 px-2 text-right text-base disabled:bg-gray-100"
                       />
                     ) : (
                       <ReadValue>{eff[k] ?? '–'}</ReadValue>
@@ -305,7 +289,7 @@ export default function GroupCompare({ moduleKey }: { moduleKey: string }) {
               </div>
             )
           }}
-        </SettingsEditor>
+        </CalcPanel>
       )}
 
       {!tabGroup && chosen.length === 0 && (

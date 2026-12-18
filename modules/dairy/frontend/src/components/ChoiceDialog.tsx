@@ -10,7 +10,7 @@ import { preselectionLabel, type Preselection } from '../lib/lambRecommendation'
 import { rankLambs } from '../lib/lambSelection'
 import { choiceOfKey, loadLambSelection, recommendationsFor, saveDecision } from '../lib/lambSelectionData'
 import { speciesOf } from '../lib/species'
-import { loadSettings } from '../pages/LambSelection'
+import { useSelectionSettings } from '../hooks/useSelectionSettings'
 import ChoiceScale from './ChoiceScale'
 
 /** Zuchtauswahl eines Tiers als kleiner Dialog (Dashboard-Karte): Empfehlung mit Begründung und die Skala.
@@ -20,10 +20,13 @@ export default function ChoiceDialog({ moduleKey, animalId, earTag, title, onClo
   const species = speciesOf(moduleKey)
   const today = localTodayIso()
   const key = animalKey(earTag) ?? earTag
+  // Gewichtung der Zuchtauswahl (Grundwert der Tierart): erst rechnen, wenn gelesen
+  const selection = useSelectionSettings(moduleKey, species)
   const { data } = useQuery(
     async (pg) => {
+      if (!selection.ready) return undefined
       const sel = await loadLambSelection(pg, species, today)
-      const settings = loadSettings(moduleKey)
+      const settings = selection.settings
       const rows = rankLambs({
         candidates: sel.candidates,
         dams: sel.dams,
@@ -36,7 +39,7 @@ export default function ChoiceDialog({ moduleKey, animalId, earTag, title, onClo
       const row = rows.find((r) => r.animal_id === animalId || r.key === key)
       return { sel, rec: row ? (recommendationsFor([row], sel, settings, species).get(row.key) ?? null) : null }
     },
-    [species, today, animalId, key, moduleKey],
+    [species, today, animalId, key, selection.ready, selection.settings],
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

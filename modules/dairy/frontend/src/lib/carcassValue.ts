@@ -14,6 +14,7 @@
 // Fleischfarbe.
 
 import type { MeatBasis, MeatValue } from './meatValue'
+import { normalizeWith, parseDeviceObject, type CalcSpec } from './calcSpec'
 
 export type Fleshiness = 'C' | 'H' | '+' | 'T' | '-' | 'A' | 'X'
 export const FLESHINESS: Fleshiness[] = ['C', 'H', '+', 'T', '-', 'A', 'X']
@@ -410,28 +411,37 @@ export function asMeatValue(v: CattleValue, boundary?: CattleBoundary | null, ba
   }
 }
 
-export function loadCattleSettings(moduleKey: string): CattleSettings {
-  try {
-    const raw = JSON.parse(localStorage.getItem(`${moduleKey}_cattle_value_settings`) ?? 'null') as Partial<Record<keyof CattleSettings, unknown>> | null
-    if (!raw) return DEFAULT_CATTLE_SETTINGS
-    const out = { ...DEFAULT_CATTLE_SETTINGS }
-    if (typeof raw.slaughterDate === 'string' && /^(\d{4}-\d{2}-\d{2})?$/.test(raw.slaughterDate)) out.slaughterDate = raw.slaughterDate
-    for (const k of ['feePerAnimal', 'transportPerAnimal', 'priceFactor'] as const) {
-      const v = Number(raw[k])
-      if (raw[k] != null && Number.isFinite(v) && v >= 0) out[k] = v
-    }
-    return out
-  } catch {
-    return DEFAULT_CATTLE_SETTINGS
+// Einstellungen: auf allen Geräten gleich, Grundwert der Tierart und Abweichung je Tiergruppe (Modul tiere,
+// lib/calcSettings.ts); je Tier gelten die Werte seiner Gruppe (hooks/useCalcSet.ts).
+
+/** Gespeicherte Werte: Schlachttermin als Datum oder leer, sonst endliche Zahlen ab 0. */
+export const acceptCattleSettings = (key: string, v: unknown): boolean =>
+  key === 'slaughterDate' ? typeof v === 'string' && /^(\d{4}-\d{2}-\d{2})?$/.test(v) : typeof v === 'number' && Number.isFinite(v) && v >= 0
+
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceCattleKey = (moduleKey: string) => `${moduleKey}_cattle_value_settings`
+
+export function parseDeviceCattle(raw: string | null): CattleSettings | null {
+  const v = parseDeviceObject(raw)
+  if (!v) return null
+  const out = { ...DEFAULT_CATTLE_SETTINGS }
+  if (acceptCattleSettings('slaughterDate', v.slaughterDate)) out.slaughterDate = v.slaughterDate as string
+  for (const k of ['feePerAnimal', 'transportPerAnimal', 'priceFactor'] as const) {
+    const n = Number(v[k])
+    if (v[k] != null && Number.isFinite(n) && n >= 0) out[k] = n
   }
+  return out
 }
 
-export function saveCattleSettings(moduleKey: string, s: CattleSettings): void {
-  try {
-    localStorage.setItem(`${moduleKey}_cattle_value_settings`, JSON.stringify(s))
-  } catch {
-    // nur bis zum Neuladen
-  }
+export const CATTLE_VALUE_SPEC: CalcSpec<CattleSettings> = {
+  kind: 'cattleValue',
+  label: 'Schlachtwert',
+  // nur Rindvieh; Schafe rechnen mit lib/meatValue.ts
+  defaults: { sheep: DEFAULT_CATTLE_SETTINGS, cattle: DEFAULT_CATTLE_SETTINGS },
+  accept: acceptCattleSettings,
+  normalize: normalizeWith<CattleSettings>(acceptCattleSettings),
+  deviceKey: deviceCattleKey,
+  parseDevice: parseDeviceCattle,
 }
 
 // ---- Preisgrenzen ----

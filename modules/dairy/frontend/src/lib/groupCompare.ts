@@ -5,6 +5,7 @@
 import { SIRE_TRAIT } from './breedingTraits'
 import type { ClawStatus } from './clawHealth'
 import type { Species } from './fertility'
+import { normalizeWith, parseDeviceObject, type CalcSpec } from './calcSpec'
 import { litterSummary, type AnimalContext } from './herdContext'
 import type { LambRow } from './lambSelection'
 
@@ -29,6 +30,41 @@ export interface GroupSettings {
 export const DEFAULT_GROUP_SETTINGS: Record<Species, GroupSettings> = {
   sheep: { priceYoung: 13.4, priceAdult: 6.4, carcassYoung: 22, carcassAdult: null, minAgeMonths: 8, youngMaxDays: 420 },
   cattle: { priceYoung: null, priceAdult: null, carcassYoung: null, carcassAdult: null, minAgeMonths: 8, youngMaxDays: 420 },
+}
+
+/** Rechenwerte (Modul tiere, lib/calcSettings.ts): «eigene Preise» als Feld mit Vorgabe nein, leere Felder als null.
+ * Gleiche Bedeutung wie lib/slaughterLambs.ts (eigener Satz, nicht zusammengelegt). */
+export type GroupCalc = Required<GroupSettings>
+export const DEFAULT_GROUP_CALC: Record<Species, GroupCalc> = {
+  sheep: { ...DEFAULT_GROUP_SETTINGS.sheep, ownPrices: false },
+  cattle: { ...DEFAULT_GROUP_SETTINGS.cattle, ownPrices: false },
+}
+const NULLABLE = new Set(['priceYoung', 'priceAdult', 'carcassYoung', 'carcassAdult'])
+
+export const acceptGroupCalc = (key: string, v: unknown): boolean =>
+  key === 'ownPrices' ? typeof v === 'boolean' : (v === null && NULLABLE.has(key)) || (typeof v === 'number' && Number.isFinite(v) && v >= 0)
+
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceGroupKey = (moduleKey: string) => `${moduleKey}_group_compare`
+
+export function parseDeviceGroup(raw: string | null, species: Species): GroupCalc | null {
+  const v = parseDeviceObject(raw)
+  if (!v) return null
+  const out = { ...DEFAULT_GROUP_CALC[species] }
+  for (const k of Object.keys(out) as (keyof GroupCalc)[]) if (k in v && acceptGroupCalc(k, v[k])) (out as Record<string, unknown>)[k] = v[k]
+  return out
+}
+
+/** Nur Grundwert der Tierart (Preise für alle Gruppen gleich, sonst wäre der Vergleich schief). */
+export const GROUP_COMPARE_SPEC: CalcSpec<GroupCalc> = {
+  kind: 'groupCompare',
+  label: 'Preise Gruppen',
+  defaults: DEFAULT_GROUP_CALC,
+  accept: acceptGroupCalc,
+  normalize: normalizeWith<GroupCalc>(acceptGroupCalc),
+  baseOnly: true,
+  deviceKey: deviceGroupKey,
+  parseDevice: parseDeviceGroup,
 }
 
 const DAY = 86_400_000

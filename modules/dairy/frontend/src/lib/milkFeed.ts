@@ -20,7 +20,8 @@ import { addDays, daysBetween } from './format'
 import type { PregnancyStatus } from './pregnancy'
 import { loadDryAnimalIds } from './dryOff'
 import { loadLambs } from './lambs'
-import { sucklingMilkByDam, type LambMilkSettings } from './lambMilk'
+import { sucklingMilkByDam, type LambMilkOf } from './lambMilk'
+import type { CalcSpec } from './calcSpec'
 
 export interface MilkFeedSettings {
   /** Milchwägung: gewogene Melkung × so viele Melkungen = Tagesmilch */
@@ -280,13 +281,20 @@ export async function loadMilkSamples(pg: PGlite): Promise<Map<string, MilkSampl
   return latestSamples(await loadMilkRows(pg))
 }
 
-/** Alles, was die Rechnung aus der Datenbank braucht: letzte Wägungen (und alle für die Minigrafik), trockene Tiere,
- * saugende Lämmer je Mutter und die Jungtiere selbst (Kartenfeld «Gewicht und Tageszunahme»). */
-export async function loadMilkFeedData(pg: PGlite, today: string, lambSettings: LambMilkSettings) {
+/** Alles, was die Rechnung aus der Datenbank braucht: letzte Wägungen (und alle für die Minigrafik), trockene Tiere und
+ * die Jungtiere (für die saugenden Lämmer je Mutter und das Kartenfeld «Gewicht und Tageszunahme»). Ohne Rechenwerte:
+ * die Milch der Lämmer rechnet withSuckling, damit eine Änderung der Werte nicht neu lädt. */
+export async function loadMilkFeedData(pg: PGlite, today: string) {
   const [rows, dry, lambs] = await Promise.all([loadMilkRows(pg), loadDryAnimalIds(pg), loadLambs(pg, today)])
-  return { samples: latestSamples(rows), series: milkSeries(rows), dry, suckling: sucklingMilkByDam(lambs, lambSettings), lambs }
+  return { samples: latestSamples(rows), series: milkSeries(rows), dry, lambs }
 }
-export type MilkFeedData = Awaited<ReturnType<typeof loadMilkFeedData>>
+export type MilkFeedRaw = Awaited<ReturnType<typeof loadMilkFeedData>>
+
+/** Saugende Lämmer je Mutter dazurechnen; Werte «Milch der Lämmer» je Mutter (lib/lambMilk.ts). */
+export function withSuckling(raw: MilkFeedRaw, lambSettings: LambMilkOf) {
+  return { ...raw, suckling: sucklingMilkByDam(raw.lambs, lambSettings) }
+}
+export type MilkFeedData = ReturnType<typeof withSuckling>
 
 /** Eingabe der Rechnung für ein Tier aus den geladenen Daten. `weanDay` = Absetzen ab Alter (Stall-Regeln). */
 export function milkFeedInputFor(
@@ -341,6 +349,16 @@ export function parseDeviceMilkFeed(raw: string | null, species: Species): MilkF
   } catch {
     return null
   }
+}
+
+export const MILK_FEED_SPEC: CalcSpec<MilkFeedSettings> = {
+  kind: MILK_FEED_KIND,
+  label: 'Milch gegen Futter',
+  defaults: DEFAULT_MILK_FEED,
+  accept: acceptMilkFeed,
+  normalize: normalizeMilkFeed,
+  deviceKey: deviceMilkFeedKey,
+  parseDevice: parseDeviceMilkFeed,
 }
 
 /** Felder für die Einstellungen (Ausmerzliste und Dashboard). */

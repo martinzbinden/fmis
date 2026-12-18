@@ -12,7 +12,7 @@ import type { HerdSpecies } from '../types'
  * (Grundwert der Tierart oder eine aktive Gruppe), Anzeige der geltenden Werte, Ändern erst nach dem Stift, mit ✕/✓.
  * Gespeichert wird nur, was vom darunterliegenden Wert abweicht (Gruppe: vom Grundwert; Grundwert: von den Vorgaben).
  * Ohne Recht, Tiergruppen zu bearbeiten (auch auf einem nur lesenden Gerät), oder ohne lesbare Gruppen: nur lesen.
- * `children` zeichnet die Felder; `marked(key)` = Feld weicht ab (bei einer Gruppe: eigener Wert der Gruppe).
+ * `baseOnly`: nur der Grundwert (keine Auswahl «Gilt für»). `children` zeichnet die Felder; `marked(key)` = Feld weicht ab (bei einer Gruppe: eigener Wert der Gruppe).
  */
 export default function CalcSettingsEditor<T extends CalcFieldsOf<T>>({
   kind,
@@ -21,6 +21,8 @@ export default function CalcSettingsEditor<T extends CalcFieldsOf<T>>({
   calc,
   accept,
   normalize,
+  invalid,
+  baseOnly = false,
   label,
   title,
   className = '',
@@ -33,6 +35,10 @@ export default function CalcSettingsEditor<T extends CalcFieldsOf<T>>({
   accept?: CalcAccept<T>
   /** Entwurf bereinigen; unbrauchbare Felder aus `fallback` (dem darunterliegenden Wert) */
   normalize?: (draft: T, fallback: T) => T
+  /** Hinweis zu einem unbrauchbaren Entwurf; ✓ ist dann gesperrt */
+  invalid?: (draft: T) => string | null
+  /** nur der Grundwert der Tierart (z.B. Zuchtziel): keine Auswahl «Gilt für», Abweichungen der Gruppen gelten nicht */
+  baseOnly?: boolean
   label: string
   title?: ReactNode
   className?: string
@@ -47,7 +53,7 @@ export default function CalcSettingsEditor<T extends CalcFieldsOf<T>>({
   )
   // '' = Grundwert der Tierart
   const [chosen, setChosen] = useState('')
-  const target = groups.find((g) => g.id === chosen) ?? null
+  const target = baseOnly ? null : (groups.find((g) => g.id === chosen) ?? null)
   const below = target ? resolver.base : defaults
   const stored = target ? resolver.forGroup(target.id) : resolver.base
   // gespeichert, aber noch nicht neu gelesen: so lange den neuen Stand zeigen
@@ -74,6 +80,11 @@ export default function CalcSettingsEditor<T extends CalcFieldsOf<T>>({
   const select = 'min-h-11 w-full rounded-lg border-2 border-gray-300 bg-white px-2 text-base sm:w-auto'
   return (
     <div className={className}>
+      {baseOnly ? (
+        <p className="text-sm text-gray-700">
+          <span className="font-medium">Gilt für</span> {SPECIES_GROUPS_LABEL[species]} (nur Grundwert)
+        </p>
+      ) : (
       <label className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-700">
         <span className="font-medium">Gilt für</span>
         <select value={target?.id ?? ''} onChange={(e) => setChosen(e.target.value)} disabled={!loaded} className={select} aria-label={`${label}: gilt für`}>
@@ -86,11 +97,13 @@ export default function CalcSettingsEditor<T extends CalcFieldsOf<T>>({
           ))}
         </select>
       </label>
+      )}
       <SettingsEditor
         key={target?.id ?? ''}
         value={value}
         readOnly={readOnly}
         onSave={save}
+        invalid={invalid}
         onReset={() => ({ ...below })}
         resetLabel={target ? 'Abweichung entfernen (Grundwert übernehmen)' : 'Vorgaben wiederherstellen'}
         label={target ? `${label} «${target.name}»` : label}
@@ -102,7 +115,9 @@ export default function CalcSettingsEditor<T extends CalcFieldsOf<T>>({
               Gilt auf allen Geräten.{' '}
               {target
                 ? 'Fett mit Punkt: eigener Wert dieser Gruppe; die übrigen Felder kommen vom Grundwert.'
-                : 'Gilt für alle Gruppen ohne eigenen Wert und für Tiere ohne Gruppe. Fett mit Punkt: abweichend von den Vorgaben.'}
+                : baseOnly
+                  ? 'Gilt für alle Tiere dieser Art, nicht je Gruppe. Fett mit Punkt: abweichend von den Vorgaben.'
+                  : 'Gilt für alle Gruppen ohne eigenen Wert und für Tiere ohne Gruppe. Fett mit Punkt: abweichend von den Vorgaben.'}
             </span>
             {calc.status === 'none' && <span className="block text-xs">Tiergruppen nicht lesbar: es gelten die Vorgaben.</span>}
             {loaded && !canWrite && <span className="block text-xs">Nur lesen: Ändern braucht das Recht, Tiergruppen zu bearbeiten.</span>}

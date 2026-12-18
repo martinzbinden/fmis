@@ -18,6 +18,7 @@ import { daysBetween, fmtDate, isoDate, localTodayIso } from '../lib/format'
 import { CYCLE_DAYS, MARKER_COLORS, currentMarker, isMarkerColor, markerLabel, nextMarkerColor, type MarkerColor } from '../lib/markerColor'
 import { loadMilkSamples } from '../lib/milkFeed'
 import { useMilkFeed } from '../hooks/useMilkFeed'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
 import { recentMating } from '../lib/matingEntry'
 import { speciesOf, speciesTerms } from '../lib/species'
 import type { Animal } from '../types'
@@ -103,7 +104,7 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
   // Farbe des Deckgurts; folgt beim Wechsel des Vatertiers dessen gültiger Farbe
   const [color, setColor] = useState<MarkerColor | null>(null)
   // «Milch gegen Futter» je Tier: Werte seiner heutigen Gruppe, ohne Gruppe der Grundwert (hooks/useMilkFeed.ts)
-  const milkFeedSrc = useMilkFeed(moduleKey, species, { members: true })
+  const milkFeedSrc = useMilkFeed(moduleKey, species, useHerdCalc({ members: true }))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<number | null>(null)

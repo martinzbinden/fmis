@@ -76,3 +76,17 @@ describe('sucklingMilkByDam', () => {
     expect(sucklingMilkByDam([lamb({ nursing: false, suckling: false, weanDate: '2026-01-15' })], S).get('m1')).toBeUndefined()
   })
 })
+
+describe('Werte je Mutter (Gruppe der Mutter)', () => {
+  it('milkByDam und sucklingMilkByDam nehmen die Werte der jeweiligen Mutter', () => {
+    const lambs = [lamb({ key: 'a', damId: 'm1', weights: [{ date: '2026-01-22', kg: 9 }] }), lamb({ key: 'b', damId: 'm2', weights: [{ date: '2026-01-22', kg: 9 }] })]
+    const of = (damId: string) => (damId === 'm2' ? { ...S, factor: 4 } : S)
+    const by = milkByDam(lambs, of)
+    expect(by.get('m1')!.totalKg).toBe(25)
+    expect(by.get('m2')!.totalKg).toBe(20)
+    const none = [lamb({ key: 'c', damId: 'm1', birthWeight: null }), lamb({ key: 'd', damId: 'm2', birthWeight: null })]
+    const s = sucklingMilkByDam(none, (damId) => (damId === 'm2' ? { ...S, perDay1: 2 } : S))
+    expect(s.get('m1')!.perDay).toBe(S.perDay1)
+    expect(s.get('m2')!.perDay).toBe(2)
+  })
+})

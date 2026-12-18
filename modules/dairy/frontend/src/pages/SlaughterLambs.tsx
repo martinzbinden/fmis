@@ -3,29 +3,19 @@ import { Link } from 'react-router-dom'
 import AnimalTag, { TvdNr } from '@fmis/core/AnimalTag'
 import { tierInfoPath } from '../lib/animalLinks'
 import NumberInput from '@fmis/core/NumberInput'
-import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
+import { ReadValue } from '@fmis/core/SettingsEditor'
 import { useQuery } from '../hooks/useQuery'
 import { loadLambSelection, SIRE_TRAIT } from '../lib/lambSelectionData'
 import { rankLambs, type LambRow } from '../lib/lambSelection'
-import { DEFAULT_SLAUGHTER_SETTINGS, lambMaxMonths, slaughterValue, type SlaughterSettings, type SlaughterValue } from '../lib/slaughterLambs'
+import { lambMaxMonths, SLAUGHTER_SPEC, slaughterValue, type SlaughterSettings, type SlaughterValue } from '../lib/slaughterLambs'
 import { fmtDate, todayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
-import { loadSettings } from './LambSelection'
+import { useSelectionSettings } from '../hooks/useSelectionSettings'
+import { useCalcSet } from '../hooks/useCalcSet'
+import CalcPanel, { CalcLabel } from '../components/CalcPanel'
 import { useProviandePrices } from '../lib/proviandePrices'
 import PageTitle from '@fmis/core/PageTitle'
 import AnimalCard, { CardStat } from '@fmis/core/DataCard'
-
-const settingsKey = (moduleKey: string) => `${moduleKey}_slaughter_lambs`
-
-function loadSlaughterSettings(moduleKey: string): SlaughterSettings {
-  try {
-    const raw = localStorage.getItem(settingsKey(moduleKey))
-    if (raw) return { ...DEFAULT_SLAUGHTER_SETTINGS, ...(JSON.parse(raw) as Partial<SlaughterSettings>) }
-  } catch {
-    // ohne localStorage gelten die Vorgaben
-  }
-  return DEFAULT_SLAUGHTER_SETTINGS
-}
 
 const FIELDS: { key: Exclude<keyof SlaughterSettings, 'ownPrices'>; label: string; step: number }[] = [
   { key: 'priceLamb', label: 'Lämmer LA T3, CHF/kg SG', step: 0.05 },
@@ -46,7 +36,9 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
   const species = speciesOf(moduleKey)
   const today = todayIso()
   const [date, setDate] = useState(today)
-  const [stored, setSettings] = useState(() => loadSlaughterSettings(moduleKey))
+  // Preise und Gewichtung: nur Grundwert der Tierart, auf allen Geräten gleich (lib/slaughterLambs.ts SLAUGHTER_SPEC)
+  const selection = useSelectionSettings(moduleKey, species)
+  const stored = useCalcSet(SLAUGHTER_SPEC, moduleKey, species, selection.calc).base
   // Preise: Proviande-Woche, solange keine eigenen gewählt sind
   const proviande = useProviandePrices('sheep')
   const settings = useMemo<SlaughterSettings>(
@@ -61,25 +53,16 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
   // Laufnummern der Lämmer im Bestand (die Selektionsdaten führen sie nicht)
   const lauf = useQuery(async (pg) => new Map((await pg.query<{ id: string; lauf_nr: string | null }>('select id, lauf_nr from animals where deleted_at is null')).rows.map((a) => [a.id, a.lauf_nr])), []).data
 
-  function update(next: SlaughterSettings) {
-    setSettings(next)
-    try {
-      localStorage.setItem(settingsKey(moduleKey), JSON.stringify(next))
-    } catch {
-      // nur bis zum Reload
-    }
-  }
 
   const rows = useMemo<Row[]>(() => {
     if (!data || !date) return []
-    const selection = loadSettings(moduleKey)
     return rankLambs({
       candidates: data.candidates,
       dams: data.dams,
       sireValues: data.sireValues,
       inbreeding: (dam, sire) => data.inbreeding.offspring(dam, sire),
       decisions: new Map([...data.decisions].map(([k, d]) => [k, d.purpose])),
-      settings: { ...selection, maxAgeMonths: lambMaxMonths(settings) },
+      settings: { ...selection.settings, maxAgeMonths: lambMaxMonths(settings) },
       today: date,
     })
       .map((r) => ({ ...r, value: slaughterValue(r.birth_date, date, settings) }))
@@ -87,7 +70,7 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
       .filter((r) => r.animal_id != null && r.value.isLamb)
       // tiefster Index zuerst (eher Schlachtlamm), ohne Index ans Ende
       .sort((a, b) => (a.index ?? Infinity) - (b.index ?? Infinity) || a.value.daysLeftAsLamb - b.value.daysLeftAsLamb)
-  }, [data, date, settings, moduleKey])
+  }, [data, date, settings, selection.settings])
 
   const visible = rows.filter((r) => (sex === 'alle' || r.sex === sex) && (!onlyReady || r.value.ready))
   const ready = rows.filter((r) => r.value.ready)
@@ -138,8 +121,8 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
       </label>
 
       {showSettings && (
-        <SettingsEditor value={stored} onSave={update} onReset={() => DEFAULT_SLAUGHTER_SETTINGS} label="Preise" className="rounded-lg bg-white p-4 shadow-sm print:hidden" title="Preise und Schlachtgewichte für den Erlös">
-          {({ value, set, editing }) => {
+        <CalcPanel spec={SLAUGHTER_SPEC} species={species} calc={selection.calc} label="Preise" className="rounded-lg bg-white p-4 shadow-sm print:hidden" title="Preise und Schlachtgewichte für den Erlös">
+          {({ value, set, editing, marked }) => {
             // Anzeige: Proviande-Wochenpreise, solange keine eigenen gewählt sind
             const eff: SlaughterSettings = !value.ownPrices && proviande ? { ...value, priceLamb: proviande.young ?? value.priceLamb, priceSheep: proviande.adult ?? value.priceSheep } : value
             return (
@@ -151,7 +134,7 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
                     ) : (
                       <span aria-hidden>{value.ownPrices ? '✏️' : '✓'}</span>
                     )}
-                    <span>
+                    <span className={marked('ownPrices') ? 'font-bold' : ''}>
                       Proviande-Wochenpreise Woche {proviande.week} (ab {fmtDate(proviande.validFrom)}): LA T3 {proviande.young?.toFixed(2) ?? '–'}, SM T3 {proviande.adult?.toFixed(2) ?? '–'} CHF/kg SG
                       {!editing && <span className="block text-xs text-gray-600">{value.ownPrices ? 'Es gelten eigene Preise.' : 'Diese Preise gelten.'}</span>}
                     </span>
@@ -161,8 +144,8 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
                 )}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {FIELDS.map((f) => (
-                    <label key={f.key} className="flex items-center justify-between gap-2 text-sm text-gray-700">
-                      {f.label}
+                    <label key={f.key} className="flex min-h-11 items-center justify-between gap-2 text-sm text-gray-700">
+                      <CalcLabel marked={marked(f.key)}>{f.label}</CalcLabel>
                       {editing ? (
                         <NumberInput
                           min={0}
@@ -170,7 +153,7 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
                           value={Number(eff[f.key])}
                           disabled={(f.key === 'priceLamb' || f.key === 'priceSheep') && !!proviande && !value.ownPrices}
                           onChange={(e) => set({ ...value, [f.key]: Math.max(0, Number(e.target.value) || 0) })}
-                          className="w-24 rounded border border-gray-300 px-2 py-1 text-right disabled:bg-gray-100"
+                          className="min-h-11 w-24 rounded-lg border-2 border-gray-300 px-2 text-right text-base disabled:bg-gray-100"
                         />
                       ) : (
                         <ReadValue>{Number(eff[f.key])}</ReadValue>
@@ -188,7 +171,7 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
               </div>
             )
           }}
-        </SettingsEditor>
+        </CalcPanel>
       )}
 
       {loading && !data && <p className="text-center text-gray-500">Lädt…</p>}

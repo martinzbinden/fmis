@@ -14,8 +14,8 @@ import LactationSpark from '../components/LactationSpark'
 import ChartTip from '@fmis/core/ChartTip'
 import { sparkTip } from '../lib/cardInfo'
 import type { LactationTrend } from '../lib/lactationTrend'
-import { cullingReasons, DEFAULT_THRESHOLDS, fmtCells, reasonScore, type CullingReason, type CullingThresholds } from '../lib/culling'
-import { useCullingThresholds } from '../lib/cullingSettings'
+import { cullingReasons, fmtCells, reasonScore, type CullingReason, type CullingThresholds } from '../lib/culling'
+import { CULLING_SPEC } from '../lib/cullingSettings'
 import { daysBetween, fmtDate, todayIso } from '../lib/format'
 import { RESULT_LABEL, type PregnancyStatus } from '../lib/pregnancy'
 import { speciesOf, speciesTerms } from '../lib/species'
@@ -23,16 +23,18 @@ import { ReasonChips } from './AnimalDetail'
 import { animalText } from '@fmis/core/earTag'
 import AnimalTag from '@fmis/core/AnimalTag'
 import { tierInfoPath } from '../lib/animalLinks'
-import NumberInput from '@fmis/core/NumberInput'
-import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
-import { loadMilkFeedData, milkFeed, milkFeedInputFor, milkFeedPoints, type MilkFeed, type MilkFeedSettings } from '../lib/milkFeed'
+import { loadMilkFeedData, withSuckling, milkFeed, milkFeedInputFor, milkFeedPoints, type MilkFeed, type MilkFeedSettings } from '../lib/milkFeed'
 import { useMilkFeed } from '../hooks/useMilkFeed'
-import { loadLambMilkSettings } from '../lib/lambMilk'
-import { loadRules } from '../lib/stallRules'
+import { LAMB_MILK_SPEC } from '../lib/lambMilk'
+import { STALL_RULES_SPEC } from '../lib/stallRules'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
+import CalcPanel, { CalcNumberRow } from '../components/CalcPanel'
 import { MilkFeedChip, MilkFeedSettingsPanel } from '../components/MilkFeedChip'
 import TapInfo from '../components/TapInfo'
+import NumberInput from '@fmis/core/NumberInput'
 import { loadCattleData, useCattlePrices } from '../lib/carcassData'
-import { cattleBoundary, loadCattleSettings, type CattleBoundary } from '../lib/carcassValue'
+import { CATTLE_VALUE_SPEC, cattleBoundary, type CattleBoundary } from '../lib/carcassValue'
 import PageTitle from '@fmis/core/PageTitle'
 
 const THRESHOLD_FIELDS: { key: keyof CullingThresholds; label: string; step?: number }[] = [
@@ -115,16 +117,21 @@ function csvEscape(v: unknown): string {
 export default function Culling({ moduleKey }: { moduleKey: string }) {
   const species = speciesOf(moduleKey)
   const terms = speciesTerms(moduleKey)
-  const { thresholds, update } = useCullingThresholds(moduleKey, species)
+  // Rechenwerte je Tier: Werte seiner heutigen Gruppe, ohne Gruppe der Grundwert der Tierart (hooks/useCalcSet.ts)
+  const calc = useHerdCalc({ members: true })
+  const thresholdSet = useCalcSet(CULLING_SPEC, moduleKey, species, calc)
   const jumpTo = useJumpTarget()
   // Sprung aus der Tier-Info: auch ein Tier ohne Hinweis muss sichtbar sein
   const [showAll, setShowAll] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showMilkFeed, setShowMilkFeed] = useState(false)
-  // je Tier die Werte seiner heutigen Gruppe, ohne Gruppe der Grundwert (hooks/useMilkFeed.ts)
-  const milkFeedSrc = useMilkFeed(moduleKey, species, { members: true })
-  const milkData = useQuery((pg) => loadMilkFeedData(pg, todayIso(), loadLambMilkSettings(moduleKey)), [moduleKey]).data
-  const weanDay = loadRules(moduleKey, species).absetzenDay
+  const milkFeedSrc = useMilkFeed(moduleKey, species, calc)
+  const lambMilkSet = useCalcSet(LAMB_MILK_SPEC, moduleKey, species, calc)
+  const stallSet = useCalcSet(STALL_RULES_SPEC, moduleKey, species, calc)
+  const cattleSet = useCalcSet(CATTLE_VALUE_SPEC, moduleKey, species, calc)
+  const milkRaw = useQuery((pg) => loadMilkFeedData(pg, todayIso()), [moduleKey]).data
+  // saugende Lämmer je Mutter mit den Werten «Milch der Lämmer» der Gruppe der Mutter
+  const milkData = useMemo(() => (milkRaw ? withSuckling(milkRaw, lambMilkSet.forAnimal) : undefined), [milkRaw, lambMilkSet])
   const [params, setParams] = useSearchParams()
   // Vorschlag für die nächste Schlachtung ist die Startansicht; der Sprung aus der Tier-Info zeigt die ganze Liste
   const view: 'vorschlag' | 'alle' = params.get('ansicht') === 'alle' || jumpTo ? 'alle' : 'vorschlag'
@@ -138,10 +145,9 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
 
   const rows = useMemo<Row[]>(() => {
     if (!data) return []
-    const settings = loadCattleSettings(moduleKey)
     const limitOf = (id: string, expectedBirth: string | null): CattleBoundary | null => {
       const input = cattle?.inputs.get(id)
-      return input ? cattleBoundary({ ...input, expectedCalving: input.calved ? null : expectedBirth }, todayIso(), cattlePrices.prices, settings, cattle?.calibration) : null
+      return input ? cattleBoundary({ ...input, expectedCalving: input.calved ? null : expectedBirth }, todayIso(), cattlePrices.prices, cattleSet.forAnimal(id), cattle?.calibration) : null
     }
     const contexts = [...data.values()].filter((c) => c.animal.status === 'aktiv' && c.animal.sex !== 'm' && ((c.lactationNumber ?? 0) > 0 || c.pregnancy != null))
     const totalBvOf = (c: (typeof contexts)[number]) => {
@@ -163,7 +169,7 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
     )
     return contexts
       .map((c) => {
-        const reasons = cullingReasons(cullingInput(c, species), thresholds)
+        const reasons = cullingReasons(cullingInput(c, species), thresholdSet.forAnimal(c.animal.id))
         const mfs = milkFeedSrc.forAnimal(c.animal.id)
         return {
           id: c.animal.id,
@@ -189,7 +195,7 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
           milkFeedSettings: mfs,
           milkFeed: milkFeed(
             milkData
-              ? milkFeedInputFor(milkData, { id: c.animal.id, lastBirth: c.fertility.last_birth, expectedBirth: c.fertility.expected_birth, pregnancy: c.pregnancy }, species, todayIso(), weanDay)
+              ? milkFeedInputFor(milkData, { id: c.animal.id, lastBirth: c.fertility.last_birth, expectedBirth: c.fertility.expected_birth, pregnancy: c.pregnancy }, species, todayIso(), stallSet.forAnimal(c.animal.id).absetzenDay)
               : { species, today: todayIso(), sample: null, lastBirth: c.fertility.last_birth, dry: false, expectedBirth: c.fertility.expected_birth, pregnancy: c.pregnancy },
             mfs,
           ),
@@ -197,7 +203,7 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
       })
       .map((r) => ({ ...r, milkFeedPoints: milkFeedPoints(r.milkFeed.balance, r.milkFeedSettings.frPerPoint) }))
       .sort((a, b) => b.score - a.score || b.reasons.length - a.reasons.length || a.label.localeCompare(b.label))
-  }, [data, thresholds, species, milkData, milkFeedSrc, weanDay, cattle, cattlePrices.prices, moduleKey])
+  }, [data, thresholdSet, species, milkData, milkFeedSrc, stallSet, cattle, cattlePrices.prices, cattleSet])
 
   const flagged = rows.filter((r) => r.reasons.some((x) => x.weight > 0))
   const visible = showAll || (jumpTo && !flagged.some((r) => r.id === jumpTo)) ? rows : flagged
@@ -304,22 +310,15 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
       </div>
 
       {showSettings && (
-        <SettingsEditor value={thresholds} onSave={update} onReset={() => DEFAULT_THRESHOLDS[species]} label="Schwellen" className="rounded-lg bg-white p-4 shadow-sm print:hidden" title="Schwellen für die Gründe der Ausmerzliste">
-          {({ value, set, editing }) => (
+        <CalcPanel spec={CULLING_SPEC} species={species} calc={calc} label="Schwellen" className="rounded-lg bg-white p-4 shadow-sm print:hidden" title="Schwellen für die Gründe der Ausmerzliste">
+          {({ value, set, editing, marked }) => (
             <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {THRESHOLD_FIELDS.map((f) => (
-                <label key={f.key} className="flex items-center justify-between gap-2 text-xs text-gray-600">
-                  {f.label}
-                  {editing ? (
-                    <NumberInput step={f.step ?? 1} value={value[f.key]} onChange={(e) => set({ ...value, [f.key]: Number(e.target.value) })} className="w-24 rounded border border-gray-300 px-2 py-1 text-right text-sm" />
-                  ) : (
-                    <ReadValue>{value[f.key]}</ReadValue>
-                  )}
-                </label>
+                <CalcNumberRow key={f.key} label={f.label} value={value[f.key]} editing={editing} marked={marked(f.key)} step={f.step ?? 1} negative onChange={(v) => set({ ...value, [f.key]: v })} />
               ))}
             </div>
           )}
-        </SettingsEditor>
+        </CalcPanel>
       )}
 
       {showMilkFeed && <MilkFeedSettingsPanel species={species} calc={milkFeedSrc.calc} className="print:hidden" />}

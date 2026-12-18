@@ -95,7 +95,8 @@ export interface BoardCard {
 export interface BoardInput {
   species: Species
   today: string
-  thresholds: CullingThresholds
+  /** Schwellen der Ausmerzliste, für alle gleich oder je Tier (Gruppe des Tiers) */
+  thresholds: CullingThresholds | ((animalId: string) => CullingThresholds)
   context: Map<string, AnimalContext>
   refs: AnimalRef[]
   /** Tier-ID → Gruppen-ID */
@@ -132,7 +133,7 @@ export function buildCards(input: BoardInput): BoardCard[] {
   for (const ref of input.refs) {
     const ctx = input.context.get(ref.id)
     if (!ctx) continue
-    const reasons = cullingReasons(cullingInput(ctx, input.species), input.thresholds)
+    const reasons = cullingReasons(cullingInput(ctx, input.species), typeof input.thresholds === 'function' ? input.thresholds(ref.id) : input.thresholds)
     const lastBirth = ctx.births.length ? ctx.births[ctx.births.length - 1] : null
     cards.push({
       id: ref.id,

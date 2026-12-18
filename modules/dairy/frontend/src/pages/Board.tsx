@@ -27,8 +27,8 @@ import MilkRecorderBox, { type SucklingLamb } from '../components/MilkRecorderBo
 import { useQuery } from '../hooks/useQuery'
 import BoardCardView, { type CardLambValue } from '../components/BoardCardView'
 import { DragGhost, useBoardDrag } from '../components/boardDrag'
-import { DEFAULT_MEAT_SETTINGS, FALLBACK_MEAT_PRICES, loadMeatSettings, meatLimits as buildMeatLimits, meatValue, saveMeatSettings, sumMeat, MEAT_BANDS, MEAT_BAND_BAR, MEAT_BAND_LABEL, MEAT_BAR_MAX, type MeatLimit, type MeatSettings, type MeatValue } from '../lib/meatValue'
-import { asMeatValue, cattleBasis, cattleBoundary, cattleValue, DEFAULT_CATTLE_SETTINGS, loadCattleSettings, saveCattleSettings, type CattleSettings } from '../lib/carcassValue'
+import { FALLBACK_MEAT_PRICES, MEAT_SPEC, meatLimits as buildMeatLimits, meatValue, sumMeat, MEAT_BANDS, MEAT_BAND_BAR, MEAT_BAND_LABEL, MEAT_BAR_MAX, type MeatLimit, type MeatSettings, type MeatValue } from '../lib/meatValue'
+import { asMeatValue, CATTLE_VALUE_SPEC, cattleBasis, cattleBoundary, cattleValue, type CattleSettings } from '../lib/carcassValue'
 import { loadCattleData, useCattlePrices } from '../lib/carcassData'
 import { useProviandePrices } from '../lib/proviandePrices'
 import CardFieldsMenu from '../components/CardFieldsMenu'
@@ -49,39 +49,40 @@ import CardLegend from '../components/CardLegend'
 import { loadCardFields, saveCardFields, type CardFieldKey } from '../lib/cardFields'
 import { answerModeHint, CARD_PROFILES, cardProfile, loadCardMode, loadProfileOverrides, needsModeHint, PROFILE_DEFAULTS, profileFields, saveProfileOverrides, setProfileFields, type CardMode, type CardProfile, type ProfileOverrides } from '../lib/cardProfiles'
 import { dueInfo, milkCurvePoints, type MilkCurvePoint } from '../lib/cardInfo'
-import { loadGainLimits, type GainLimits } from '../lib/lambGainLimits'
-import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
-import NumberInput from '@fmis/core/NumberInput'
+import { GAIN_LIMITS_SPEC, type GainLimits } from '../lib/lambGainLimits'
 import { columnKey, buildCards, buildColumns, cardsInColumn, SORTS, sortCards, type BoardCard, type BoardColumn, type SortKey } from '../lib/board'
 import { clearTargets, draftSize, effectiveGroup, groupByTarget, lambsAlong, pruneDraft, setTargets, summarizeDraft, type DraftMoves, type LambsAlong } from '../lib/boardDraft'
 import { SIRE_TRAIT } from '../lib/breedingTraits'
-import { useCullingThresholds } from '../lib/cullingSettings'
+import { CULLING_SPEC } from '../lib/cullingSettings'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { loadHerdContext } from '../lib/herdContext'
 import { loadLambSelection } from '../lib/lambSelectionData'
 import { loadChoicesByKey } from '../lib/breedingChoice'
 import ChoiceDialog from '../components/ChoiceDialog'
 import { ChTaxDialog, WeightDialog } from '../components/CarcassSection'
-import { lambValue as computeLambValue, lambValueTip, loadLambValueSettings } from '../lib/lambValue'
+import { LAMB_VALUE_SPEC, lambValue as computeLambValue, lambValueTip } from '../lib/lambValue'
 import { bucketByDam, companionsByDam, loadLambs, nursingByDam, sucklingLambsByDam, type DamLambs, type Lamb } from '../lib/lambs'
 import { planCompanions } from '@fmis/tiere/lib/companions'
 import { estimateAll, loadParentLinks } from '../lib/breedingEstimate'
-import { DEFAULT_LAMB_MILK, loadLambMilkSettings, milkByDam, saveLambMilkSettings, type LambMilkSettings } from '../lib/lambMilk'
+import { LAMB_MILK_SPEC, milkByDam, type LambMilkSettings } from '../lib/lambMilk'
 import { speciesOf, speciesTerms } from '../lib/species'
-import { loadMilkFeedData, milkFeed, milkFeedInputFor, milkFeedWindow, type MilkFeed, type MilkFeedSettings, type MilkFeedWindow, type MilkSample } from '../lib/milkFeed'
+import { loadMilkFeedData, withSuckling, milkFeed, milkFeedInputFor, milkFeedWindow, type MilkFeed, type MilkFeedSettings, type MilkFeedWindow, type MilkSample } from '../lib/milkFeed'
 import { useMilkFeed } from '../hooks/useMilkFeed'
 import { loadColumnTotals, periodLabel, saveColumnTotals, type ColumnTotalsSettings } from '../lib/columnTotals'
 import ColumnTotalsMenu from '../components/ColumnTotalsMenu'
 import SearchPick from '@fmis/core/SearchPick'
-import { loadRules } from '../lib/stallRules'
+import { STALL_RULES_SPEC } from '../lib/stallRules'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
+import CalcPanel, { CalcDateRow, CalcNumberRow } from '../components/CalcPanel'
 import { MilkFeedSettingsPanel } from '../components/MilkFeedChip'
 import { cardVerdict, moneyBalance, type VerdictResult } from '../lib/cardVerdict'
 import { addToWatchlist, createWatchlist, deleteWatchlist, loadWatchlists, removeEntry, saveWatchlist } from '../lib/watchlists'
 
-async function loadBoard(pg: PGlite, species: 'cattle' | 'sheep', today: string, milk: LambMilkSettings) {
+async function loadBoard(pg: PGlite, species: 'cattle' | 'sheep', today: string) {
   const trait = SIRE_TRAIT[species].trait
   const [context, lists, lambs, links, choices] = await Promise.all([loadHerdContext(pg, species, today), loadWatchlists(pg), loadLambs(pg, today), loadParentLinks(pg, trait), loadChoicesByKey(pg)])
-  return { context, nursing: nursingByDam(lambs), bucket: bucketByDam(lambs), lambsByDam: sucklingLambsByDam(lambs), lambMilk: milkByDam(lambs, milk), breedingEstimates: estimateAll(context, links, trait), choices, ...lists }
+  return { context, nursing: nursingByDam(lambs), bucket: bucketByDam(lambs), lambsByDam: sucklingLambsByDam(lambs), lambs, breedingEstimates: estimateAll(context, links, trait), choices, ...lists }
 }
 
 const hiddenKey = (moduleKey: string) => `${moduleKey}_board_hidden_columns`
@@ -113,7 +114,17 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const terms = speciesTerms(moduleKey)
   const today = localTodayIso()
   const canMove = useHasPermission('tiere:herden:write') && !!animalProvider(moduleKey)
-  const { thresholds } = useCullingThresholds(moduleKey, species)
+  // Rechenwerte auf allen Geräten gleich (Modul tiere, lib/calcSettings.ts): je Karte die Werte ihrer Gruppe, ohne Gruppe
+  // der Grundwert der Tierart (hooks/useCalcSet.ts). Die Gruppe kommt von den Spalten (groupOf, mit Entwurf); Karteninhalte,
+  // die beim Aufbau der Karten entstehen (Ausmerzgründe, Milch der Lämmer), rechnen mit der heutigen Gruppe.
+  const calc = useHerdCalc()
+  const cullingSet = useCalcSet(CULLING_SPEC, moduleKey, species, calc)
+  const lambMilkSet = useCalcSet(LAMB_MILK_SPEC, moduleKey, species, calc)
+  const meatSet = useCalcSet(MEAT_SPEC, moduleKey, species, calc)
+  const cattleSet = useCalcSet(CATTLE_VALUE_SPEC, moduleKey, species, calc)
+  const lambValueSet = useCalcSet(LAMB_VALUE_SPEC, moduleKey, species, calc)
+  const gainSet = useCalcSet(GAIN_LIMITS_SPEC, moduleKey, species, calc)
+  const stallSet = useCalcSet(STALL_RULES_SPEC, moduleKey, species, calc)
 
   // Stallmodus: eine Spalte je Bildschirmbreite, grössere Karten (components/BoardCardView.tsx)
   const stall = useStallMode()
@@ -124,8 +135,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const [restore] = useState(() =>
     sessionToRestore(readBoardSession(moduleKey), { addressJump: params.has('gruppe') || params.has('tier'), navigationPop: navigationType === 'POP' }),
   )
-  const [lambMilkSettings, setLambMilkSettings] = useState<LambMilkSettings>(() => loadLambMilkSettings(moduleKey))
-  const { data } = useQuery((pg) => loadBoard(pg, species, today, lambMilkSettings), [species, today, lambMilkSettings])
+  const { data } = useQuery((pg) => loadBoard(pg, species, today), [species, today])
   const [herd, setHerd] = useState<HerdData | null>(null)
   const [refs, setRefs] = useState<AnimalRef[] | null>(null)
   useEffect(() => {
@@ -165,6 +175,9 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   }, [herd, refs, groups, today])
 
   const lists = useMemo(() => (data?.lists ?? []).filter((l) => !l.archived_at), [data])
+  // Milch der Lämmer: Werte der heutigen Gruppe der Mutter
+  const lambMilkOfDam = useCallback((damId: string): LambMilkSettings => lambMilkSet.forGroup(current.get(damId) ?? null), [lambMilkSet, current])
+  const lambMilkByDam = useMemo(() => (data ? milkByDam(data.lambs, lambMilkOfDam) : undefined), [data, lambMilkOfDam])
 
   const cards = useMemo(
     () =>
@@ -172,20 +185,20 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         ? buildCards({
             species,
             today,
-            thresholds,
+            thresholds: (id) => cullingSet.forGroup(current.get(id) ?? null),
             context: data.context,
             refs,
             groupOf: new Map([...current].filter((e): e is [string, string] => e[1] != null)),
             entries: data.entries,
             nursing: data.nursing,
             bucket: data.bucket,
-            lambMilk: data.lambMilk,
+            lambMilk: lambMilkByDam,
             breedingEstimates: data.breedingEstimates,
             breedingTrait: SIRE_TRAIT[species].trait,
             choices: data.choices,
           })
         : [],
-    [data, refs, species, today, thresholds, current],
+    [data, refs, species, today, cullingSet, current, lambMilkByDam],
   )
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards])
 
@@ -254,16 +267,20 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     setProfileOv(next)
     saveProfileOverrides(moduleKey, next)
   }
-  const [meatSettings, setMeatSettings] = useState<MeatSettings>(() => loadMeatSettings(moduleKey))
+  // Fleischwert (Schafe): Grundwert für die Überschrift und die Grenzen im Balken, je Karte die Werte ihrer Gruppe
+  const meatSettings = meatSet.base
+  const meatOf = useCallback((id: string): MeatSettings => meatSet.forGroup(groupOf(id)), [meatSet, groupOf])
   const proviande = useProviandePrices(species)
   const meatPrices = useMemo(() => ({ lamb: proviande?.young ?? FALLBACK_MEAT_PRICES.lamb, sheep: proviande?.adult ?? FALLBACK_MEAT_PRICES.sheep, week: proviande?.week ?? null }), [proviande])
   const meatDate = meatSettings.slaughterDate || today
   // Milch gegen Futter bis zur nächsten Geburt: Kartenfeld und Formelsuche («Bilanz < 0», «Tagesmilch < 0.8»)
   // Werte je Karte: die der Gruppe, in der die Karte steht (mit Entwurf, wie die Spalten und die Wägeregeln), ohne Gruppe
   // der Grundwert der Tierart; auf allen Geräten gleich (hooks/useMilkFeed.ts)
-  const milkFeedSrc = useMilkFeed(moduleKey, species)
+  const milkFeedSrc = useMilkFeed(moduleKey, species, calc)
   const milkFeedOf = useCallback((id: string | null | undefined): MilkFeedSettings => milkFeedSrc.forGroup(id ? groupOf(id) : null), [milkFeedSrc, groupOf])
-  const milkData = useQuery((pg) => loadMilkFeedData(pg, today, lambMilkSettings), [today, lambMilkSettings]).data
+  const milkRaw = useQuery((pg) => loadMilkFeedData(pg, today), [today]).data
+  // saugende Lämmer je Mutter mit den Werten «Milch der Lämmer» der heutigen Gruppe der Mutter
+  const milkData = useMemo(() => (milkRaw ? withSuckling(milkRaw, lambMilkOfDam) : undefined), [milkRaw, lambMilkOfDam])
   // Profil je Tier (trocken auch aus dem Trockenstellen) und seine Felder; «Eigene Auswahl»: dieselben für alle
   const profileById = useMemo(() => new Map(cards.map((c) => [c.id, cardProfile({ ...c, dry: c.dry || !!milkData?.dry.has(c.id) })])), [cards, milkData])
   const fieldsByProfile = useMemo(() => Object.fromEntries(CARD_PROFILES.map((p) => [p, profileFields(p, species, profileOv)])) as Record<CardProfile, CardFieldKey[]>, [species, profileOv])
@@ -278,21 +295,23 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     return n
   }, [profileById])
   const milkFeedOn = activeFields.includes('milkFeed')
-  const weanDay = loadRules(moduleKey, species).absetzenDay
+  // Absetzen ab Alter (Stall-Regeln) nach der Gruppe der Karte (Mutter)
+  const weanDayOf = useCallback((id: string) => stallSet.forGroup(groupOf(id)).absetzenDay, [stallSet, groupOf])
   const milkFeedById = useMemo(() => {
     const m = new Map<string, MilkFeed>()
     if (!milkData) return m
     for (const c of cards)
       m.set(
         c.id,
-        milkFeed(milkFeedInputFor(milkData, { id: c.id, lastBirth: c.lastBirth, expectedBirth: c.expectedBirth, pregnancy: c.pregnancy, dry: c.dry }, species, today, weanDay), milkFeedOf(c.id)),
+        milkFeed(milkFeedInputFor(milkData, { id: c.id, lastBirth: c.lastBirth, expectedBirth: c.expectedBirth, pregnancy: c.pregnancy, dry: c.dry }, species, today, weanDayOf(c.id)), milkFeedOf(c.id)),
       )
     return m
-  }, [milkData, cards, species, today, milkFeedOf, weanDay])
+  }, [milkData, cards, species, today, milkFeedOf, weanDayOf])
   // Summen je Spalte (Σ Summen): Milch und Futter jedes Tiers für den gewählten Zeitraum
   const [totals, setTotals] = useState<ColumnTotalsSettings>(() => loadColumnTotals(moduleKey))
   // Rindvieh: Schlachtwert nach Gewicht und CH-TAX (lib/carcassValue.ts), nur geladen, wenn Karte oder Summe ihn zeigt
-  const [cattleSettings, setCattleSettings] = useState<CattleSettings>(() => loadCattleSettings(moduleKey))
+  const cattleSettings = cattleSet.base
+  const cattleOf = useCallback((id: string): CattleSettings => cattleSet.forGroup(groupOf(id)), [cattleSet, groupOf])
   const cattlePrices = useCattlePrices()
   const cattleOn = species === 'cattle' && (activeFields.includes('meat') || totals.meat)
   const cattleData = useQuery((pg) => (cattleOn ? loadCattleData(pg, cattlePrices.prices) : Promise.resolve(null)), [cattleOn, cattlePrices.prices]).data
@@ -302,25 +321,30 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   // Fleischwert aller Karten: für die Karten, die Spaltensummen und die Formel «Fleischwert > 150»
   const meatAll = useMemo(() => {
     const m = new Map<string, MeatValue | null>()
-    if (species === 'sheep') for (const c of cards) m.set(c.id, meatValue(c.birthDate, meatDate, meatSettings, meatPrices, c.lastBirth))
+    if (species === 'sheep')
+      for (const c of cards) {
+        const s = meatOf(c.id)
+        m.set(c.id, meatValue(c.birthDate, s.slaughterDate || today, s, meatPrices, c.lastBirth))
+      }
     else if (cattleData)
       for (const c of cards) {
+        const s = cattleOf(c.id)
         const input = cattleData.inputs.get(c.id)
-        const v = input ? cattleValue(input, cattleDate, cattlePrices.prices, cattleSettings, cattleData.calibration) : null
-        m.set(c.id, v ? asMeatValue(v, input ? cattleBoundary(input, today, cattlePrices.prices, cattleSettings, cattleData.calibration) : null, cattleBasis(v, cattlePrices.week, cattleSettings)) : null)
+        const v = input ? cattleValue(input, s.slaughterDate || today, cattlePrices.prices, s, cattleData.calibration) : null
+        m.set(c.id, v ? asMeatValue(v, input ? cattleBoundary(input, today, cattlePrices.prices, s, cattleData.calibration) : null, cattleBasis(v, cattlePrices.week, s)) : null)
       }
     return m
-  }, [cards, species, meatDate, meatSettings, meatPrices, cattleData, cattleDate, cattlePrices.prices, cattlePrices.week, cattleSettings, today])
+  }, [cards, species, meatOf, meatPrices, cattleData, cattleOf, cattlePrices.prices, cattlePrices.week, today])
   const windowById = useMemo(() => {
     const m = new Map<string, MilkFeedWindow>()
     if (!milkData || (!totals.milk && !totals.feed)) return m
     for (const c of cards)
       m.set(
         c.id,
-        milkFeedWindow(milkFeedInputFor(milkData, { id: c.id, lastBirth: c.lastBirth, expectedBirth: c.expectedBirth, pregnancy: c.pregnancy, dry: c.dry }, species, today, weanDay), milkFeedOf(c.id), totals.days, c.ageMonths != null && c.ageMonths < 6),
+        milkFeedWindow(milkFeedInputFor(milkData, { id: c.id, lastBirth: c.lastBirth, expectedBirth: c.expectedBirth, pregnancy: c.pregnancy, dry: c.dry }, species, today, weanDayOf(c.id)), milkFeedOf(c.id), totals.days, c.ageMonths != null && c.ageMonths < 6),
       )
     return m
-  }, [milkData, cards, species, today, weanDay, milkFeedOf, totals])
+  }, [milkData, cards, species, today, weanDayOf, milkFeedOf, totals])
   const meatById = useMemo(() => (activeFields.includes('meat') ? meatAll : new Map<string, MeatValue | null>()), [meatAll, activeFields])
   // Fleischwert in Gebrauch (Karte oder Spaltensumme): dann stehen seine Einstellungen unter «⚙️ Einstellungen»
   const meatUsed = activeFields.includes('meat') || totals.meat
@@ -355,7 +379,8 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const lambValueById = useMemo(() => {
     const m = new Map<string, CardLambValue>()
     if (!lambData?.herdLactationKg) return m
-    const s = loadLambValueSettings(moduleKey, species)
+    // Zucht-Mehrwert: nur Grundwert der Tierart (Zuchtziel)
+    const s = lambValueSet.base
     for (const c of lambData.candidates) {
       if (!c.animal_id) continue
       const p = c.dam_key ? lambData.dams.get(c.dam_key)?.performance : undefined
@@ -365,7 +390,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
       if (v) m.set(c.animal_id, { francs: v.francs, pct: v.pct, tip: lambValueTip(v, s, lambData.herdLactationKg, milkPrice) })
     }
     return m
-  }, [lambData, moduleKey, species, milkFeedSrc.base.milkPrice])
+  }, [lambData, lambValueSet.base, milkFeedSrc.base.milkPrice])
   const builtinPresets = useMemo(() => boardPresets(species === 'sheep'), [species])
   const presetState = usePresets(`${moduleKey}_board`, builtinPresets)
   // Formeln der Vorschläge einmal zerlegen: Treffer je Vorschlag (Zähler) und Einfärben
@@ -531,7 +556,8 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     if (growthOn) for (const l of milkData?.lambs ?? []) if (l.animalId) m.set(l.animalId, l)
     return m
   }, [growthOn, milkData])
-  const gainLimits = useMemo<GainLimits>(() => loadGainLimits(species), [species])
+  // Ampel der Tageszunahme je Karte nach ihrer Gruppe
+  const gainOf = useCallback((id: string) => gainSet.forGroup(groupOf(id)), [gainSet, groupOf])
   // Milch dieser Laktation (Minigrafik): Punkte je Tier, nur wenn das Feld irgendwo steht
   const milkCurveOn = activeFields.includes('milkCurve')
   const milkPointsById = useMemo(() => {
@@ -879,7 +905,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
                   meat={shownFor(c).includes('meat') ? (meatById.get(c.id) ?? null) : null}
                   milkPoints={milkPointsById.get(c.id)}
                   milkFeedSettings={milkFeedOf(c.id)}
-                  gainLimits={gainLimits}
+                  gainLimits={gainOf(c.id)}
                   meatLimits={species === 'sheep' ? meatLimitList : undefined}
                   fields={shownFor(c)}
                   verdict={verdictById.get(c.id)?.verdict ?? null}
@@ -1063,61 +1089,45 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
 
       {showSettings && meatUsed && species === 'cattle' && (
         <div className={toolsOpen ? '' : 'hidden sm:block'}>
-          <SettingsEditor
-            value={cattleSettings}
-            onSave={(v) => {
-              setCattleSettings(v)
-              saveCattleSettings(moduleKey, v)
-            }}
-            onReset={() => DEFAULT_CATTLE_SETTINGS}
-            label="Schlachtwert"
-            className="rounded-lg bg-white p-3 shadow-sm"
+          <CalcPanel
+            spec={CATTLE_VALUE_SPEC}
+            species={species}
+            calc={calc}
             title={
               <>
                 Schlachtwert am <b>{cattleDate.split('-').reverse().join('.')}</b>
-                {cattleSettings.slaughterDate ? '' : ' (heute)'} · Proviande {cattlePrices.week ? `Woche ${cattlePrices.week}` : 'Woche 48/2026 (Ersatz, bis die Wochenpreise geladen sind)'}. Gewicht: jüngste eigene Schätzung oder Wägung, sonst nach Alter, Geschlecht und Rasse
+                {cattleSettings.slaughterDate ? '' : ' (heute)'} (Grundwert; je Karte gelten die Werte ihrer Gruppe) · Proviande {cattlePrices.week ? `Woche ${cattlePrices.week}` : 'Woche 48/2026 (Ersatz, bis die Wochenpreise geladen sind)'}. Gewicht: jüngste eigene Schätzung oder Wägung, sonst nach Alter, Geschlecht und Rasse
                 {cattleData?.calibration.adult || cattleData?.calibration.calf ? ', angepasst an die eigenen Abrechnungen' : ''}; Klasse (CH-TAX): jüngste eigene Klassierung, sonst T3. Klassieren auf der aufgeklappten Karte, in der Tier-Info (＋ Erfassen) oder auf der Tierseite.
               </>
             }
           >
-            {({ value, set, editing }) => {
+            {({ value, set, editing, marked }) => {
               const num = (key: Exclude<keyof CattleSettings, 'slaughterDate'>, label: string, step = 1) => (
-                <label key={key} className="flex items-center justify-between gap-2 text-xs text-gray-600">
-                  {label}
-                  {editing ? <NumberInput step={step} value={value[key]} onChange={(e) => set({ ...value, [key]: Number(e.target.value) })} className="w-24 rounded border border-gray-300 px-2 py-1 text-right text-sm" /> : <ReadValue>{value[key]}</ReadValue>}
-                </label>
+                <CalcNumberRow key={key} label={label} value={value[key]} editing={editing} marked={marked(key)} step={step} onChange={(v) => set({ ...value, [key]: v })} />
               )
               return (
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  <label className="flex items-center justify-between gap-2 text-xs text-gray-600">
-                    Schlachttermin (leer = heute)
-                    {editing ? <input type="date" value={value.slaughterDate} onChange={(e) => set({ ...value, slaughterDate: e.target.value })} className="rounded border border-gray-300 px-2 py-1 text-sm" /> : <ReadValue>{value.slaughterDate ? value.slaughterDate.split('-').reverse().join('.') : 'heute'}</ReadValue>}
-                  </label>
+                  <CalcDateRow label="Schlachttermin (leer = heute)" value={value.slaughterDate} editing={editing} marked={marked('slaughterDate')} onChange={(v) => set({ ...value, slaughterDate: v })} />
                   {num('priceFactor', 'Preis im Verhältnis zum Wochenpreis', 0.01)}
                   {num('feePerAnimal', 'Abzüge je Tier (Fr.)', 1)}
                   {num('transportPerAnimal', 'Transport je Tier (Fr.)', 5)}
                 </div>
               )
             }}
-          </SettingsEditor>
+          </CalcPanel>
         </div>
       )}
 
       {showSettings && meatUsed && species === 'sheep' && (
         <div className={toolsOpen ? '' : 'hidden sm:block'}>
-        <SettingsEditor
-          value={meatSettings}
-          onSave={(v) => {
-            setMeatSettings(v)
-            saveMeatSettings(moduleKey, v)
-          }}
-          onReset={() => DEFAULT_MEAT_SETTINGS}
-          label="Fleischwert"
-          className="rounded-lg bg-white p-3 shadow-sm"
+        <CalcPanel
+          spec={MEAT_SPEC}
+          species={species}
+          calc={calc}
           title={
             <>
               Fleischwert am <b>{meatDate.split('-').reverse().join('.')}</b>
-              {meatSettings.slaughterDate ? '' : ' (heute)'} · Preise Proviande{proviande ? ` Woche ${proviande.week}` : ' (wird geladen, bis dahin Stand KW 47)'}: Lamm {meatPrices.lamb.toFixed(2)}, Schaf {meatPrices.sheep.toFixed(2)} Fr./kg SG. Gewichte und Abzüge aus den Abrechnungen 2025 (Waagscheine).
+              {meatSettings.slaughterDate ? '' : ' (heute)'} (Grundwert; je Karte gelten die Werte ihrer Gruppe) · Preise Proviande{proviande ? ` Woche ${proviande.week}` : ' (wird geladen, bis dahin Stand KW 47)'}: Lamm {meatPrices.lamb.toFixed(2)}, Schaf {meatPrices.sheep.toFixed(2)} Fr./kg SG. Gewichte und Abzüge aus den Abrechnungen 2025 (Waagscheine).
               <span className="mt-1 block text-xs text-gray-700">
                 Grenzen im Balken (Skala bis {MEAT_BAR_MAX} Fr.):{' '}
                 {meatLimitList.map((l, i) => (
@@ -1131,19 +1141,13 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
             </>
           }
         >
-          {({ value, set, editing }) => {
+          {({ value, set, editing, marked }) => {
             const num = (key: Exclude<keyof MeatSettings, 'slaughterDate'>, label: string, step = 1) => (
-              <label key={key} className="flex items-center justify-between gap-2 text-xs text-gray-600">
-                {label}
-                {editing ? <NumberInput step={step} value={value[key]} onChange={(e) => set({ ...value, [key]: Number(e.target.value) })} className="w-24 rounded border border-gray-300 px-2 py-1 text-right text-sm" /> : <ReadValue>{value[key]}</ReadValue>}
-              </label>
+              <CalcNumberRow key={key} label={label} value={value[key]} editing={editing} marked={marked(key)} step={step} onChange={(v) => set({ ...value, [key]: v })} />
             )
             return (
               <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                <label className="flex items-center justify-between gap-2 text-xs text-gray-600">
-                  Schlachttermin (leer = heute)
-                  {editing ? <input type="date" value={value.slaughterDate} onChange={(e) => set({ ...value, slaughterDate: e.target.value })} className="rounded border border-gray-300 px-2 py-1 text-sm" /> : <ReadValue>{value.slaughterDate ? value.slaughterDate.split('-').reverse().join('.') : 'heute'}</ReadValue>}
-                </label>
+                <CalcDateRow label="Schlachttermin (leer = heute)" value={value.slaughterDate} editing={editing} marked={marked('slaughterDate')} onChange={(v) => set({ ...value, slaughterDate: v })} />
                 {num('lambMaxDays', 'Lamm bis Alter (Tage)')}
                 {num('lambKgYoung', 'Lamm bis 120 Tage, SG kg', 0.5)}
                 {num('lambKgMid', 'Lamm bis 210 Tage, SG kg', 0.5)}
@@ -1158,7 +1162,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
               </div>
             )
           }}
-        </SettingsEditor>
+        </CalcPanel>
         </div>
       )}
 
@@ -1170,23 +1174,15 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
 
       {showSettings && lambMilkSettingsUsed && (
         <div className={toolsOpen ? '' : 'hidden sm:block'}>
-        <SettingsEditor
-          value={lambMilkSettings}
-          onSave={(v) => {
-            setLambMilkSettings(v)
-            saveLambMilkSettings(moduleKey, v)
-          }}
-          onReset={() => DEFAULT_LAMB_MILK}
-          label="Milch der Lämmer"
-          className="rounded-lg bg-white p-3 shadow-sm"
-          title="Milch der Lämmer: Zuwachs zwischen erster Wägung (Geburt oder Ohrmarke) und Absetzen, Wegnehmen oder Altersgrenze mal Faktor. Ohne Wägung gelten die Vorgaben je Anzahl saugender Lämmer (zusammen, kg/Tag). Lämmer am Eimer zählen nicht. Eine Näherung."
+        <CalcPanel
+          spec={LAMB_MILK_SPEC}
+          species={species}
+          calc={calc}
+          title="Milch der Lämmer: Zuwachs zwischen erster Wägung (Geburt oder Ohrmarke) und Absetzen, Wegnehmen oder Altersgrenze mal Faktor. Ohne Wägung gelten die Vorgaben je Anzahl saugender Lämmer (zusammen, kg/Tag). Lämmer am Eimer zählen nicht. Je Mutter gelten die Werte ihrer Gruppe. Eine Näherung."
         >
-          {({ value, set, editing }) => {
+          {({ value, set, editing, marked }) => {
             const f = (key: keyof LambMilkSettings, label: string, step = 1) => (
-              <label key={key} className="flex items-center justify-between gap-2 text-xs text-gray-600">
-                {label}
-                {editing ? <NumberInput step={step} value={value[key]} onChange={(e) => set({ ...value, [key]: Number(e.target.value) })} className="w-24 rounded border border-gray-300 px-2 py-1 text-right text-sm" /> : <ReadValue>{value[key]}</ReadValue>}
-              </label>
+              <CalcNumberRow key={key} label={label} value={value[key]} editing={editing} marked={marked(key)} step={step} onChange={(v) => set({ ...value, [key]: v })} />
             )
             return (
               <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1199,7 +1195,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
               </div>
             )
           }}
-        </SettingsEditor>
+        </CalcPanel>
         </div>
       )}
 

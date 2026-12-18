@@ -9,9 +9,11 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { upsertRow, softDeleteRow } from '../db/write'
 
-/** Schlüssel nach «<moduleKey>_» (siehe Board.tsx, cardFields, cardProfiles, columnLayout, columnTotals, meatValue, lambMilk, core/query).
- * «Milch gegen Futter» gehört seit 12.2026 nicht mehr dazu: gilt auf allen Geräten je Tiergruppe (hooks/useMilkFeed.ts);
- * ältere Ansichten mit `milk_feed_settings` laden ohne diesen Schlüssel (parseSettings übergeht ihn). */
+/** Schlüssel nach «<moduleKey>_» (siehe Board.tsx, cardFields, cardProfiles, columnLayout, columnTotals, core/query).
+ * Die Rechenwerte gehören seit 12.2026 nicht mehr dazu: «Milch gegen Futter», Fleischwert, Milch der Lämmer und
+ * Zucht-Mehrwert gelten auf allen Geräten je Tiergruppe bzw. Tierart (hooks/useCalcSet.ts); ältere Ansichten mit
+ * `milk_feed_settings`, `meat_settings`, `lamb_milk` oder `lamb_value` laden ohne diese Schlüssel (parseSettings übergeht
+ * sie), und eine Ansicht lässt die alten Schlüssel im Gerät stehen (für die einmalige Übernahme). */
 export const VIEW_KEYS = [
   'board_card_fields',
   'board_hidden_columns',
@@ -22,18 +24,23 @@ export const VIEW_KEYS = [
   'board_presets',
   'board_sort',
   'board_sort_auto',
-  'meat_settings',
-  'lamb_milk',
-  'lamb_value',
   // ab 12.2026 (lib/cardProfiles.ts): fehlen sie in einer älteren Ansicht, gilt mit gespeicherter Feldauswahl «eigene»
   'board_card_mode',
   'board_card_profiles',
 ] as const
 
-/** Reihenfolge der Signatur: unverändert seit 12.2026, damit gemerkte Stände vergleichbar bleiben. `milk_feed_settings`
- * steht noch darin, ist aber immer leer. Die ersten 13 Schlüssel = bis 12.2026: die Signatur älterer Ansichten bleibt
- * gleich, solange die neueren nicht gesetzt sind. */
-const SIG_KEYS = [...VIEW_KEYS.slice(0, 11), 'milk_feed_settings', ...VIEW_KEYS.slice(11)] as const
+/** Reihenfolge der Signatur: unverändert seit 12.2026, damit gemerkte Stände vergleichbar bleiben. Die Rechenwerte stehen
+ * noch darin, sind aber immer leer. Die ersten 13 Schlüssel = bis 12.2026: die Signatur älterer Ansichten bleibt gleich,
+ * solange die neueren nicht gesetzt sind. */
+const SIG_KEYS = [
+  ...VIEW_KEYS.slice(0, 9),
+  'meat_settings',
+  'lamb_milk',
+  'milk_feed_settings',
+  'lamb_value',
+  ...VIEW_KEYS.slice(9),
+] as const
+const VIEW_KEY_SET: ReadonlySet<string> = new Set(VIEW_KEYS)
 const V1_KEYS = 13
 
 export type ViewSettings = Partial<Record<(typeof VIEW_KEYS)[number], string>>
@@ -74,7 +81,7 @@ export function applyView(moduleKey: string, settings: ViewSettings, store: Stor
 
 /** Vergleichbarer Text einer Ansicht (feste Reihenfolge der Schlüssel). */
 export function viewSignature(settings: ViewSettings): string {
-  const all = SIG_KEYS.map((k) => (settings as Record<string, string | undefined>)[k] ?? null)
+  const all = SIG_KEYS.map((k) => (VIEW_KEY_SET.has(k) ? ((settings as Record<string, string | undefined>)[k] ?? null) : null))
   return JSON.stringify(all.slice(V1_KEYS).every((v) => v == null) ? all.slice(0, V1_KEYS) : all)
 }
 

@@ -18,7 +18,9 @@ import AnimalWarnings from '../components/AnimalWarnings'
 import { animalWarnings, eventsOf, loadAnimalEvents } from '../lib/animalWarnings'
 import { sireForBirth, loadSireDoubts, type MatingLite } from '../lib/sireCheck'
 import type { Species } from '../lib/fertility'
-import { loadRules } from '../lib/stallRules'
+import { STALL_RULES_SPEC } from '../lib/stallRules'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
 import SireSelect, { EMPTY_SIRE, type SireValue } from '../components/SireSelect'
 import { loadSireOptions } from '../lib/sires'
 import { recordBirth, validateBirth, type OffspringFate, type OffspringInput, DEFAULT_SHEEP_COLOR } from '../lib/recordBirth'
@@ -107,7 +109,9 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
   const db = useDb()
   const species = speciesOf(moduleKey)
   const word = species === 'sheep' ? { event: 'Ablammung', young: 'Lamm', youngPl: 'Lämmer', mother: 'Aue' } : { event: 'Abkalbung', young: 'Kalb', youngPl: 'Kälber', mother: 'Kuh' }
-  const { data, refresh } = useQuery((pg) => loadData(pg, species, loadRules(moduleKey, species).vaterGewaehlt === 1))
+  // Stall-Regel «gewählter Vater gilt als belegt»: Grundwert der Tierart (lib/stallRules.ts)
+  const sireCounts = useCalcSet(STALL_RULES_SPEC, moduleKey, species, useHerdCalc()).base.vaterGewaehlt === 1
+  const { data, refresh } = useQuery((pg) => loadData(pg, species, sireCounts), [sireCounts])
   // ?tier=<id> (Aktionen auf der Tierseite) wählt das Tier vor
   const [preset] = useState(() => new URLSearchParams(window.location.search).get('tier'))
   const [damIds, setDamIds] = useState<string[]>(() => (preset ? [preset] : []))

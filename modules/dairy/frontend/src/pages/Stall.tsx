@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { animalProvider } from '@fmis/core/animals'
 import { animalText } from '@fmis/core/earTag'
@@ -15,7 +15,11 @@ import { addDays, fmtDate, localTodayIso } from '../lib/format'
 import { speciesOf } from '../lib/species'
 import { lambTitle, loadStall, saveDecisions, type StallData } from '../lib/stallData'
 import { buildFeedingPlan, buildStallHints, dueState, type DecisionStep, type DecisionValue, type HintItem, type HintKind, type PhaseKey, type StallHint } from '../lib/stallCalendar'
-import { RULE_FIELDS, useStallRules, type StallRules } from '../lib/stallRules'
+import { RULE_FIELDS, STALL_RULES_SPEC, type StallRules } from '../lib/stallRules'
+import { useHerdCalc, type HerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
+import CalcPanel, { CalcLabel, CalcNumberRow } from '../components/CalcPanel'
+import type { Lamb } from '../lib/lambs'
 import AnimalInfo from './AnimalInfo'
 import JournalEntry from './JournalEntry'
 import Milchwaegung from './Milchwaegung'
@@ -71,7 +75,15 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
   const species = speciesOf(moduleKey)
   const sheep = species === 'sheep'
   const today = localTodayIso()
-  const { rules, update, reset } = useStallRules(moduleKey, species)
+  // Regeln auf allen Geräten gleich (lib/stallRules.ts): Grundwert der Tierart, Alter je Jungtier nach seiner heutigen
+  // Gruppe (sonst der Gruppe der Mutter, sonst Grundwert)
+  const calc = useHerdCalc({ members: true })
+  const stallSet = useCalcSet(STALL_RULES_SPEC, moduleKey, species, calc)
+  const rules = stallSet.base
+  const lambRules = useCallback(
+    (l: Lamb): StallRules => stallSet.forGroup((l.animalId ? calc.groupToday?.get(l.animalId) : null) ?? (l.damId ? calc.groupToday?.get(l.damId) : null)),
+    [stallSet, calc.groupToday],
+  )
   const [params, setParams] = useSearchParams()
   const focus: Focus = FOCI.some((f) => f.key === params.get('fokus')) ? (params.get('fokus') as Focus) : 'jungtiere'
   const ansicht = params.get('ansicht')
@@ -105,10 +117,10 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
   const milkLoaded = useQuery((pg) => loadMilk(pg, today), [today]).data
   const milk = useMemo(() => milkLoaded?.map((r) => ({ ...r, banUntil: bans.get(r.animal.id) ?? null })), [milkLoaded, bans])
   const hints = useMemo(
-    () => (data ? buildStallHints({ lambs: data.lambs, decisions: data.decisions, expected: data.expected, dryIds: data.dryIds, species, rules, today }) : []),
-    [data, species, rules, today],
+    () => (data ? buildStallHints({ lambs: data.lambs, decisions: data.decisions, expected: data.expected, dryIds: data.dryIds, species, rules, lambRules, today }) : []),
+    [data, species, rules, lambRules, today],
   )
-  const plan = useMemo(() => (data ? buildFeedingPlan(data.lambs, data.decisions, species, rules, today) : []), [data, species, rules, today])
+  const plan = useMemo(() => (data ? buildFeedingPlan(data.lambs, data.decisions, species, rules, today, lambRules) : []), [data, species, rules, today, lambRules])
 
   const focusAnimal = (id: string | null) => {
     if (!id) return
@@ -239,7 +251,7 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
 
       <details className="rounded-xl bg-white p-3 shadow-sm">
         <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-gray-800">⚙️ Regeln für die Hinweise</summary>
-        <RulesForm species={species} rules={rules} onChange={update} onReset={reset} />
+        <RulesForm species={species} calc={calc} />
       </details>
 
       {infoOpen && (
@@ -733,93 +745,37 @@ function Tierarzt({ data, vet, today, moduleKey, view, onView, onFocus, tier }: 
   )
 }
 
-function RulesForm({ species, rules, onChange, onReset }: { species: 'cattle' | 'sheep'; rules: StallRules; onChange: (r: StallRules) => void; onReset: () => void }) {
-  // Einstellungen: erst ansehen, ändern erst nach dem Stift; mit ✕ verwerfen oder ✓ speichern
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(rules)
-  const icon = 'grid h-11 w-11 place-items-center rounded-lg border-2 text-lg font-bold'
+/** Regeln für die Hinweise: Grundwert der Tierart und Abweichung je Tiergruppe, auf allen Geräten gleich
+ * (lib/stallRules.ts STALL_RULES_SPEC). Alter je Jungtier nach seiner Gruppe; Vorlauf, Trockenstellen, Trächtigkeit und
+ * «Vater gilt als belegt» nach dem Grundwert. */
+function RulesForm({ species, calc }: { species: 'cattle' | 'sheep'; calc: HerdCalc }) {
   return (
-    <div className="mt-2 space-y-2">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-sm text-gray-600">Gilt nur auf diesem Gerät. 0 schaltet den Hinweis aus.</p>
-        {editing ? (
-          <div className="flex shrink-0 gap-1">
-            <button type="button" onClick={() => setEditing(false)} className={`${icon} border-gray-400 text-gray-700`} aria-label="Abbrechen" title="Abbrechen">
-              ✕
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onChange(draft)
-                setEditing(false)
-              }}
-              className={`${icon} border-brand-700 bg-brand-700 text-white`}
-              aria-label="Speichern"
-              title="Speichern"
-            >
-              ✓
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              setDraft(rules)
-              setEditing(true)
-            }}
-            className={`${icon} shrink-0 border-gray-300 text-gray-700`}
-            aria-label="Regeln bearbeiten"
-            title="Bearbeiten"
-          >
-            ✏️
-          </button>
-        )}
-      </div>
-      {RULE_FIELDS[species].map((f) => (
-        <label key={f.key} className="flex items-center justify-between gap-3 text-sm text-gray-800">
-          <span>{f.label}</span>
-          {editing ? (
-            <input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={draft[f.key]}
-              onChange={(e) => {
-                const v = Math.max(0, Math.round(Number(e.target.value)))
-                if (Number.isFinite(v)) setDraft({ ...draft, [f.key]: v })
-              }}
-              className="min-h-11 w-20 rounded-lg border-2 border-gray-400 px-2 text-right"
-            />
-          ) : (
-            <span className="min-w-12 rounded-lg bg-gray-100 px-3 py-2 text-right font-semibold text-gray-900">{rules[f.key]}</span>
-          )}
-        </label>
-      ))}
-      <label className="flex items-center justify-between gap-3 text-sm text-gray-800">
-        <span>
-          Geburt: gewählter Vater gilt als belegt
-          <span className="block text-xs text-gray-600">Aus: «Vater unklar» erscheint auch dann, wenn keine passende Belegung erfasst ist</span>
-        </span>
-        {editing ? (
-          <input type="checkbox" checked={draft.vaterGewaehlt === 1} onChange={(e) => setDraft({ ...draft, vaterGewaehlt: e.target.checked ? 1 : 0 })} className="h-6 w-6 shrink-0" />
-        ) : (
-          <span className="min-w-12 rounded-lg bg-gray-100 px-3 py-2 text-right font-semibold text-gray-900">{rules.vaterGewaehlt === 1 ? 'Ja' : 'Nein'}</span>
-        )}
-      </label>
-      {editing && (
-        <button
-          type="button"
-          onClick={() => {
-            if (window.confirm('Alle Regeln auf die Vorgaben zurücksetzen?')) {
-              onReset()
-              setEditing(false)
-            }
-          }}
-          className="min-h-11 rounded-lg border-2 border-gray-400 px-3 font-semibold text-gray-800"
-        >
-          Vorgaben wiederherstellen
-        </button>
+    <CalcPanel
+      spec={STALL_RULES_SPEC}
+      species={species}
+      calc={calc}
+      label="Regeln"
+      className="mt-2"
+      title="0 schaltet den Hinweis aus. Je Gruppe wirken nur die Alter der Jungtiere (Gruppe des Jungtiers, sonst der Mutter); Vorlauf, Trockenstellen, Trächtigkeit und Vater gelten nach dem Grundwert."
+    >
+      {({ value, set, editing, marked }) => (
+        <div className="mt-2 space-y-1">
+          {RULE_FIELDS[species].map((f) => (
+            <CalcNumberRow key={f.key} label={<span className="text-sm text-gray-800">{f.label}</span>} value={value[f.key]} editing={editing} marked={marked(f.key)} onChange={(v) => set({ ...value, [f.key]: v })} />
+          ))}
+          <label className="flex min-h-11 items-center justify-between gap-3 text-sm text-gray-800">
+            <CalcLabel marked={marked('vaterGewaehlt')}>
+              Geburt: gewählter Vater gilt als belegt
+              <span className="block text-xs font-normal text-gray-600">Aus: «Vater unklar» erscheint auch dann, wenn keine passende Belegung erfasst ist</span>
+            </CalcLabel>
+            {editing ? (
+              <input type="checkbox" checked={value.vaterGewaehlt === 1} onChange={(e) => set({ ...value, vaterGewaehlt: e.target.checked ? 1 : 0 })} className="h-6 w-6 shrink-0" />
+            ) : (
+              <span className="min-w-12 rounded-lg bg-gray-100 px-3 py-2 text-right font-semibold text-gray-900">{value.vaterGewaehlt === 1 ? 'Ja' : 'Nein'}</span>
+            )}
+          </label>
+        </div>
       )}
-    </div>
+    </CalcPanel>
   )
 }

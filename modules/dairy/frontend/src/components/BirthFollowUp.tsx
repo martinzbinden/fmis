@@ -12,7 +12,7 @@ import type { LambSelectionData } from '../lib/lambSelectionData'
 import { ABORT_MONTHS, DEFECTS, isAbort, LOSS_GROUPS, parseDefects, toggleDefect } from '../lib/lambLoss'
 import { preselectionLabel, recommendLamb, type Preselection, type Recommendation } from '../lib/lambRecommendation'
 import { speciesOf } from '../lib/species'
-import { loadSettings } from '../pages/LambSelection'
+import { useSelectionSettings } from '../hooks/useSelectionSettings'
 import { InbreedingBadge } from '../pages/AnimalDetail'
 import TrendBadge from './TrendBadge'
 import ChoiceScale from './ChoiceScale'
@@ -77,16 +77,19 @@ export default function BirthFollowUp({
   const { data: stock } = useQuery(async (pg) => new Map((await pg.query<{ id: string; ear_tag: string; lauf_nr: string | null; name: string | null }>('select id, ear_tag, lauf_nr, name from animals where deleted_at is null')).rows.map((a) => [animalKey(a.ear_tag), a])), [])
   // Der Herdenvergleich dauert; einmal rechnen, damit die Knöpfe bei jedem Tipp sofort reagieren
   const [parents, setParents] = useState<FollowUpParents | null | undefined>(undefined)
+  // Gewichtung der Zuchtauswahl (Grundwert der Tierart): erst rechnen, wenn gelesen
+  const selection = useSelectionSettings(moduleKey, species)
   useEffect(() => {
     let current = true
     setParents(undefined)
-    loadFollowUpParents(db, species, birthId, today, loadSettings(moduleKey), base)
+    if (!selection.ready) return
+    loadFollowUpParents(db, species, birthId, today, selection.settings, base)
       .then((p) => current && setParents(p))
       .catch(() => current && setParents(null))
     return () => {
       current = false
     }
-  }, [db, species, birthId, today, moduleKey, base])
+  }, [db, species, birthId, today, selection.ready, selection.settings, base])
   if (error) return <p className="text-sm text-red-600">{error}</p>
   return (
     <div id={id} className="scroll-mt-32 space-y-3 rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-sm">

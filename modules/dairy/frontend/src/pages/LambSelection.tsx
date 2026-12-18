@@ -8,33 +8,21 @@ import { useQuery } from '../hooks/useQuery'
 import { useJumpTarget, useJumpTo } from '../hooks/useJumpTo'
 import { fmtCells } from '../lib/culling'
 import { todayIso } from '../lib/format'
-import { DEFAULT_SELECTION_SETTINGS, rankLambs, type LambRow, type SelectionSettings } from '../lib/lambSelection'
+import { rankLambs, SELECTION_SPEC, type LambRow, type SelectionSettings } from '../lib/lambSelection'
 import { choiceOfKey, loadLambSelection, recommendationsFor, saveDecision, SIRE_TRAIT } from '../lib/lambSelectionData'
 import { PRESELECTIONS, preselectionLabel, type Preselection, type Recommendation } from '../lib/lambRecommendation'
 import ChoiceScale from '../components/ChoiceScale'
 import TapInfo from '../components/TapInfo'
 import { speciesOf } from '../lib/species'
 import { InbreedingBadge } from './AnimalDetail'
-import NumberInput from '@fmis/core/NumberInput'
+import { ReadValue } from '@fmis/core/SettingsEditor'
 import { useMilkFeed } from '../hooks/useMilkFeed'
-import { DEFAULT_LAMB_VALUE, LAMB_VALUE_FIELDS, lambValue, lambValueTip, loadLambValueSettings, saveLambValueSettings, type LambValue, type LambValueSettings } from '../lib/lambValue'
-import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
+import { LAMB_VALUE_FIELDS, LAMB_VALUE_SPEC, lambValue, lambValueTip, type LambValue } from '../lib/lambValue'
+import { useCalcSet } from '../hooks/useCalcSet'
+import { useSelectionSettings } from '../hooks/useSelectionSettings'
+import CalcPanel, { CalcLabel, CalcNumberRow } from '../components/CalcPanel'
 import PageTitle from '@fmis/core/PageTitle'
 import AnimalCard, { CardStat, useNarrow } from '@fmis/core/DataCard'
-
-function settingsKey(moduleKey: string) {
-  return `${moduleKey}_lamb_selection`
-}
-
-export function loadSettings(moduleKey: string): SelectionSettings {
-  try {
-    const raw = localStorage.getItem(settingsKey(moduleKey))
-    if (raw) return { ...DEFAULT_SELECTION_SETTINGS, ...(JSON.parse(raw) as Partial<SelectionSettings>) }
-  } catch {
-    // ohne localStorage gelten die Vorgaben
-  }
-  return DEFAULT_SELECTION_SETTINGS
-}
 
 type SexFilter = 'w' | 'alle' | 'm'
 type DecisionFilter = 'alle' | 'offen' | Preselection
@@ -64,24 +52,16 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
   // Laufnummern der Jungtiere im Bestand (die Selektionsdaten führen sie nicht)
   const lauf = useQuery(async (pg) => new Map((await pg.query<{ id: string; lauf_nr: string | null }>('select id, lauf_nr from animals where deleted_at is null')).rows.map((a) => [a.id, a.lauf_nr])), []).data
   const lambTag = (r: { ear_tag: string; name: string | null; animal_id: string | null }) => ({ ear_tag: r.ear_tag, name: r.name, lauf_nr: r.animal_id ? lauf?.get(r.animal_id) : null })
-  const [settings, setSettings] = useState(() => loadSettings(moduleKey))
+  // Gewichtung und Zucht-Mehrwert: nur Grundwert der Tierart (Zuchtziel), auf allen Geräten gleich
+  const { settings, calc } = useSelectionSettings(moduleKey, species)
   const [sexFilter, setSexFilter] = useState<SexFilter>('w')
   const [decisionFilter, setDecisionFilter] = useState<DecisionFilter>('alle')
   const [showSettings, setShowSettings] = useState(false)
   // Geldwert als Zuchttier (lib/lambValue.ts): Milchpreis aus «Milch gegen Futter», Grundwert der Tierart (die Liste
   // nennt einen Preis für alle; die heutige Gruppe eines Jungtiers ist nicht die, in der es später gemolken wird)
-  const milkPrice = useMilkFeed(moduleKey, species).base.milkPrice
-  const [valueSettings, setValueSettings] = useState<LambValueSettings>(() => loadLambValueSettings(moduleKey, species))
+  const milkPrice = useMilkFeed(moduleKey, species, calc).base.milkPrice
+  const valueSettings = useCalcSet(LAMB_VALUE_SPEC, moduleKey, species, calc).base
   const [saving, setSaving] = useState<string | null>(null)
-
-  function updateSettings(next: SelectionSettings) {
-    setSettings(next)
-    try {
-      localStorage.setItem(settingsKey(moduleKey), JSON.stringify(next))
-    } catch {
-      // nur bis zum Reload
-    }
-  }
 
   const rows = useMemo<LambRow[]>(() => {
     if (!data) return []
@@ -165,15 +145,8 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
   }
 
   type WeightKey = 'weightPerformance' | 'weightScc' | 'weightSire' | 'weightTrend'
-  const weightField = (v: SelectionSettings, set: (n: SelectionSettings) => void, editing: boolean, key: WeightKey, label: string) => (
-    <label className="flex items-center justify-between gap-2 text-sm text-gray-700">
-      {label}
-      {editing ? (
-        <NumberInput min={0} max={1} step={0.05} value={v[key]} onChange={(e) => set({ ...v, [key]: Math.max(0, Number(e.target.value) || 0) })} className="w-20 rounded border border-gray-300 px-2 py-1 text-right" />
-      ) : (
-        <ReadValue>{v[key]}</ReadValue>
-      )}
-    </label>
+  const weightField = (v: SelectionSettings, set: (n: SelectionSettings) => void, editing: boolean, marked: (k: keyof SelectionSettings) => boolean, key: WeightKey, label: string) => (
+    <CalcNumberRow label={<span className="text-sm text-gray-700">{label}</span>} value={v[key]} editing={editing} marked={marked(key)} step={0.05} onChange={(n) => set({ ...v, [key]: n })} />
   )
 
   // Zeileninhalt, gemeinsam für Tabelle (ab sm) und Karten (Handy)
@@ -302,63 +275,45 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
       </div>
 
       {showSettings && (
-        <SettingsEditor value={settings} onSave={updateSettings} onReset={() => DEFAULT_SELECTION_SETTINGS} label="Gewichtung" className="rounded-lg bg-white p-4 shadow-sm print:hidden" title="Gewichtung des Index">
-          {({ value, set, editing }) => (
+        <CalcPanel spec={SELECTION_SPEC} species={species} calc={calc} label="Gewichtung" className="rounded-lg bg-white p-4 shadow-sm print:hidden" title="Gewichtung des Index">
+          {({ value, set, editing, marked }) => (
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {weightField(value, set, editing, 'weightPerformance', 'Gewicht Leistung Mutter')}
-              {weightField(value, set, editing, 'weightScc', 'Gewicht Zellzahl Mutter')}
-              {weightField(value, set, editing, 'weightSire', `Gewicht ${sireTrait.label} Vater`)}
-              {weightField(value, set, editing, 'weightTrend', 'Gewicht Tendenz Mutter über die Laktationen')}
-              <label className="flex items-center justify-between gap-2 text-sm text-gray-700">
-                Höchstalter (Monate)
-                {editing ? (
-                  <NumberInput min={1} max={36} value={value.maxAgeMonths} onChange={(e) => set({ ...value, maxAgeMonths: Math.max(1, Number(e.target.value) || 1) })} className="w-20 rounded border border-gray-300 px-2 py-1 text-right" />
-                ) : (
-                  <ReadValue>{value.maxAgeMonths}</ReadValue>
-                )}
-              </label>
-              <label className="flex items-center justify-between gap-2 text-sm text-gray-700">
-                Zellzahl nur letzte 12 Monate
-                {editing ? <input type="checkbox" checked={value.scc12m} onChange={(e) => set({ ...value, scc12m: e.target.checked })} className="h-5 w-5" /> : <ReadValue>{value.scc12m ? 'Ja' : 'Nein'}</ReadValue>}
+              {weightField(value, set, editing, marked, 'weightPerformance', 'Gewicht Leistung Mutter')}
+              {weightField(value, set, editing, marked, 'weightScc', 'Gewicht Zellzahl Mutter')}
+              {weightField(value, set, editing, marked, 'weightSire', `Gewicht ${sireTrait.label} Vater`)}
+              {weightField(value, set, editing, marked, 'weightTrend', 'Gewicht Tendenz Mutter über die Laktationen')}
+              <CalcNumberRow
+                label={<span className="text-sm text-gray-700">Höchstalter (Monate)</span>}
+                value={value.maxAgeMonths}
+                editing={editing}
+                marked={marked('maxAgeMonths')}
+                onChange={(n) => set({ ...value, maxAgeMonths: Number.isFinite(n) ? Math.max(1, n) : n })}
+              />
+              <label className="flex min-h-11 items-center justify-between gap-2 text-sm text-gray-700">
+                <CalcLabel marked={marked('scc12m')}>Zellzahl nur letzte 12 Monate</CalcLabel>
+                {editing ? <input type="checkbox" checked={value.scc12m} onChange={(e) => set({ ...value, scc12m: e.target.checked })} className="h-6 w-6" /> : <ReadValue>{value.scc12m ? 'Ja' : 'Nein'}</ReadValue>}
               </label>
               <p className="text-xs text-gray-500 sm:col-span-2">Die Gewichte werden auf 100 % umgerechnet. Fehlt ein Teilwert, zählt er als Herdenmittel 100. Vorgaben: 60 / 40 / 0, 8 Monate.</p>
             </div>
           )}
-        </SettingsEditor>
+        </CalcPanel>
       )}
 
       {showSettings && (
-        <SettingsEditor
-          value={valueSettings}
-          onSave={(v) => {
-            setValueSettings(v)
-            saveLambValueSettings(moduleKey, v)
-          }}
-          onReset={() => DEFAULT_LAMB_VALUE[species]}
-          label="Zucht-Mehrwert"
-          className="rounded-lg bg-white p-4 shadow-sm print:hidden"
-          title="Zucht-Mehrwert in Franken"
-        >
-          {({ value, set, editing }) => (
+        <CalcPanel spec={LAMB_VALUE_SPEC} species={species} calc={calc} className="rounded-lg bg-white p-4 shadow-sm print:hidden" title="Zucht-Mehrwert in Franken">
+          {({ value, set, editing, marked }) => (
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {LAMB_VALUE_FIELDS.map((f) => (
-                <label key={f.key} className="flex items-center justify-between gap-2 text-sm text-gray-700">
-                  {f.label}
-                  {editing ? (
-                    <NumberInput min={0} step={f.step} value={value[f.key]} onChange={(e) => set({ ...value, [f.key]: Math.max(0, Number(e.target.value) || 0) })} className="w-20 rounded border border-gray-300 px-2 py-1 text-right" />
-                  ) : (
-                    <ReadValue>{value[f.key]}</ReadValue>
-                  )}
-                </label>
+                <CalcNumberRow key={f.key} label={<span className="text-sm text-gray-700">{f.label}</span>} value={value[f.key]} editing={editing} marked={marked(f.key)} step={f.step} onChange={(n) => set({ ...value, [f.key]: n })} />
               ))}
               <p className="text-xs text-gray-500 sm:col-span-2">
                 Erwartete Milch des Jungtiers = ½ × Erbanteil der Mutterleistung + ½ × Vater. Erbanteil der Mutter = n·h² / (1 + (n−1)·Wiederholbarkeit) bei n
                 Laktationen. In Franken: × Herdenmittel {data?.herdLactationKg ? `${data.herdLactationKg.toLocaleString('de-CH')} kg` : '(zu wenig Laktationen)'} je Laktation × Milchpreis{' '}
-                {milkPrice.toFixed(2)} Fr./kg (Einstellung «Milch gegen Futter») × Laktationen. Nur Milchmenge, ohne Zellzahl und Gehalte; Vergleich mit einem Durchschnittstier.
+                {milkPrice.toFixed(2)} Fr./kg (Einstellung «Milch gegen Futter», Grundwert) × Laktationen. Nur Milchmenge, ohne Zellzahl und Gehalte; Vergleich mit einem Durchschnittstier.
               </p>
             </div>
           )}
-        </SettingsEditor>
+        </CalcPanel>
       )}
 
       {loading && !data && <p className="text-center text-gray-500">Lädt…</p>}

@@ -75,12 +75,17 @@ export interface StallInput {
   expected: ExpectedBirth[]
   dryIds: Set<string>
   species: Species
+  /** Grundwert: Vorlauf und Trockenstellen */
   rules: StallRules
+  /** Alter je Jungtier (Eimer, Absetzen, Milchzusatz, Abtränken), z.B. nach seiner Gruppe; ohne: `rules` */
+  lambRules?: (l: Lamb) => StallRules
   today: string
 }
 
 export function buildStallHints(input: StallInput): StallHint[] {
-  const { lambs, decisions, expected, dryIds, species, rules, today } = input
+  const { lambs, decisions, expected, dryIds, species, rules: base, today } = input
+  const rules = base
+  const rulesOf = input.lambRules ?? (() => base)
   const soon = addDays(today, rules.lookaheadDays)
   const out = new Map<HintKind, HintItem[]>()
   const add = (kind: HintKind, item: HintItem) => out.set(kind, [...(out.get(kind) ?? []), item])
@@ -88,19 +93,20 @@ export function buildStallHints(input: StallInput): StallHint[] {
 
   for (const l of lambs) {
     if (!l.nursing) continue
+    const lr = rulesOf(l)
     if (species === 'sheep') {
-      const r = rearing(decisions, l, rules, today)
-      const fromWindow = addDays(l.birthDate, rules.eimerDay)
-      const toWindow = addDays(l.birthDate, rules.eimerDay + EIMER_WINDOW_DAYS)
+      const r = rearing(decisions, l, lr, today)
+      const fromWindow = addDays(l.birthDate, lr.eimerDay)
+      const toWindow = addDays(l.birthDate, lr.eimerDay + EIMER_WINDOW_DAYS)
       // fragen: von Tag 10 (mit Vorlauf) bis Ende des Fensters; «später» kommt nach seinem Datum wieder
       const d = latestDecision(decisions, 'eimer', l)
       const askAgain = d?.decision === 'spaeter' && d.until != null && d.until <= today
-      if (rules.eimerDay > 0 && r === 'offen' && (askAgain || (addDays(fromWindow, -rules.lookaheadDays) <= today && today <= toWindow))) add('eimer', lambItem(l, rules.eimerDay))
-      if (rules.absetzenDay > 0 && r === 'mutter' && addDays(l.birthDate, rules.absetzenDay) <= soon) add('absetzen', lambItem(l, rules.absetzenDay))
+      if (lr.eimerDay > 0 && r === 'offen' && (askAgain || (addDays(fromWindow, -rules.lookaheadDays) <= today && today <= toWindow))) add('eimer', lambItem(l, lr.eimerDay))
+      if (lr.absetzenDay > 0 && r === 'mutter' && addDays(l.birthDate, lr.absetzenDay) <= soon) add('absetzen', lambItem(l, lr.absetzenDay))
     } else {
       const done = latestDecision(decisions, 'milchzusatz', l)?.decision === 'erledigt'
-      if (rules.milchzusatzDays > 0 && !done && addDays(l.birthDate, rules.milchzusatzDays) <= soon) add('milchzusatz', lambItem(l, rules.milchzusatzDays))
-      if (rules.abtraenkenDays > 0 && addDays(l.birthDate, rules.abtraenkenDays) <= soon) add('abtraenken', lambItem(l, rules.abtraenkenDays))
+      if (lr.milchzusatzDays > 0 && !done && addDays(l.birthDate, lr.milchzusatzDays) <= soon) add('milchzusatz', lambItem(l, lr.milchzusatzDays))
+      if (lr.abtraenkenDays > 0 && addDays(l.birthDate, lr.abtraenkenDays) <= soon) add('abtraenken', lambItem(l, lr.abtraenkenDays))
     }
   }
 
@@ -129,13 +135,15 @@ export interface Phase {
 
 const PHASE_ORDER: PhaseKey[] = ['neu', 'spaeter', 'eimer', 'mutter', 'zusatz', 'milch']
 
-/** Wo steht jedes saugende Jungtier in der Aufzucht, und was kommt als Nächstes? */
-export function buildFeedingPlan(lambs: Lamb[], decisions: StallDecision[], species: Species, rules: StallRules, today: string): Phase[] {
+/** Wo steht jedes saugende Jungtier in der Aufzucht, und was kommt als Nächstes? `lambRules`: Alter je Jungtier
+ * (z.B. nach seiner Gruppe), ohne: `base`. */
+export function buildFeedingPlan(lambs: Lamb[], decisions: StallDecision[], species: Species, base: StallRules, today: string, lambRules?: (l: Lamb) => StallRules): Phase[] {
   const phases = new Map<PhaseKey, Phase['lambs']>()
   const put = (key: PhaseKey, lamb: Lamb, next: { text: string; due: string } | null) => phases.set(key, [...(phases.get(key) ?? []), { lamb, next }])
   const at = (l: Lamb, day: number) => addDays(l.birthDate, day)
   for (const l of lambs) {
     if (!l.nursing) continue
+    const rules = lambRules ? lambRules(l) : base
     if (species === 'sheep') {
       const r = rearing(decisions, l, rules, today)
       if (r === 'eimer') put('eimer', l, null)

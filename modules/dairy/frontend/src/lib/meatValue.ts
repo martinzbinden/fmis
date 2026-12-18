@@ -6,6 +6,8 @@
 // Annahme des Betriebs 20 kg, bis Abrechnungen anderes zeigen. Schafe nach Laktationstagen am Schlachttag:
 // frisch abgelammt leichter (21 kg), ab 200 Tagen schwer (25 kg), dazwischen linear.
 
+import { normalizeWith, parseDeviceObject, type CalcSpec } from './calcSpec'
+
 export interface MeatSettings {
   /** Schlachttermin (JJJJ-MM-TT), leer = heute */
   slaughterDate: string
@@ -214,39 +216,54 @@ export function sumMeat(values: (MeatValue | null)[]): MeatSum {
   return out
 }
 
-/** Einstellungen lesen/schreiben: je Gerät (localStorage), unbekannte oder ungültige Werte fallen auf die Vorgaben zurück. */
-export function loadMeatSettings(moduleKey: string): MeatSettings {
-  try {
-    const raw = JSON.parse(localStorage.getItem(`${moduleKey}_meat_settings`) ?? 'null') as Partial<Record<keyof MeatSettings, unknown>> | null
-    if (!raw) return DEFAULT_MEAT_SETTINGS
-    const out = { ...DEFAULT_MEAT_SETTINGS }
-    for (const k of Object.keys(out) as (keyof MeatSettings)[]) {
-      if (k === 'slaughterDate') {
-        if (typeof raw[k] === 'string' && /^\d{4}-\d{2}-\d{2}$|^$/.test(raw[k] as string)) out[k] = raw[k] as string
-      } else {
-        const v = Number(raw[k])
-        if (raw[k] != null && Number.isFinite(v) && v >= 0) (out as Record<string, unknown>)[k] = v
-      }
+// Einstellungen: auf allen Geräten gleich, Grundwert der Tierart und Abweichung je Tiergruppe (Modul tiere,
+// lib/calcSettings.ts); je Tier gelten die Werte seiner Gruppe (hooks/useCalcSet.ts).
+const DATE_OR_EMPTY = /^\d{4}-\d{2}-\d{2}$|^$/
+
+/** Gespeicherte Werte: Schlachttermin als Datum oder leer, sonst endliche Zahlen ab 0. */
+export const acceptMeatSettings = (key: string, v: unknown): boolean =>
+  key === 'slaughterDate' ? typeof v === 'string' && DATE_OR_EMPTY.test(v) : typeof v === 'number' && Number.isFinite(v) && v >= 0
+
+/** Alte Vorgaben auf die neuen heben (Werte, die so nie jemand eingetragen hat). */
+export function liftOldMeatDefaults(s: MeatSettings): MeatSettings {
+  const out = { ...s }
+  // alte Vorgabe 13.2 kg (aus zu wenigen Abrechnungen) auf die neue heben
+  if (out.lambKgOld === 13.2) out.lambKgOld = DEFAULT_MEAT_SETTINGS.lambKgOld
+  // alte Vorgaben 14.5 / 14.8 kg (vor den Abrechnungen 2025–2026) auf die neuen heben
+  if (out.lambKgYoung === 14.5) out.lambKgYoung = DEFAULT_MEAT_SETTINGS.lambKgYoung
+  if (out.lambKgMid === 14.8) out.lambKgMid = DEFAULT_MEAT_SETTINGS.lambKgMid
+  return out
+}
+
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceMeatKey = (moduleKey: string) => `${moduleKey}_meat_settings`
+
+/** Werte des Geräts (unbrauchbare Felder: Vorgabe), alte Vorgaben angehoben; null = keine oder unlesbar. */
+export function parseDeviceMeat(raw: string | null): MeatSettings | null {
+  const v = parseDeviceObject(raw)
+  if (!v) return null
+  const out = { ...DEFAULT_MEAT_SETTINGS }
+  for (const k of Object.keys(out) as (keyof MeatSettings)[]) {
+    if (k === 'slaughterDate') {
+      if (acceptMeatSettings(k, v[k])) out[k] = v[k] as string
+    } else {
+      const n = Number(v[k])
+      if (v[k] != null && Number.isFinite(n) && n >= 0) (out as Record<string, unknown>)[k] = n
     }
-    // alte Vorgabe 13.2 kg (aus zu wenigen Abrechnungen) auf die neue heben
-    if (out.lambKgOld === 13.2) out.lambKgOld = DEFAULT_MEAT_SETTINGS.lambKgOld
-    // alte Vorgaben 14.5 / 14.8 kg (vor den Abrechnungen 2025–2026) auf die neuen heben
-    if (out.lambKgYoung === 14.5) out.lambKgYoung = DEFAULT_MEAT_SETTINGS.lambKgYoung
-    if (out.lambKgMid === 14.8) out.lambKgMid = DEFAULT_MEAT_SETTINGS.lambKgMid
-    return out
-  } catch {
-    return DEFAULT_MEAT_SETTINGS
   }
+  return liftOldMeatDefaults(out)
 }
 
-export function saveMeatSettings(moduleKey: string, s: MeatSettings): void {
-  try {
-    localStorage.setItem(`${moduleKey}_meat_settings`, JSON.stringify(s))
-  } catch {
-    // nur bis zum Neuladen
-  }
+export const MEAT_SPEC: CalcSpec<MeatSettings> = {
+  kind: 'meatValue',
+  label: 'Fleischwert',
+  // nur Schafe; Rindvieh rechnet mit lib/carcassValue.ts
+  defaults: { sheep: DEFAULT_MEAT_SETTINGS, cattle: DEFAULT_MEAT_SETTINGS },
+  accept: acceptMeatSettings,
+  normalize: normalizeWith<MeatSettings>(acceptMeatSettings),
+  deviceKey: deviceMeatKey,
+  parseDevice: parseDeviceMeat,
 }
-
 
 // ---- Balken auf der Karte: feste Skala, Grenzen und Farbe nach Wert ----
 

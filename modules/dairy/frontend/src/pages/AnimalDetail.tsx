@@ -27,7 +27,9 @@ import { useJumpTo } from '../hooks/useJumpTo'
 import { cullingInput, loadHerdContext, type AnimalContext } from '../lib/herdContext'
 import GroupJump from '../components/GroupJump'
 import { cullingReasons, fmtCells, type CullingReason } from '../lib/culling'
-import { useCullingThresholds } from '../lib/cullingSettings'
+import { CULLING_SPEC } from '../lib/cullingSettings'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
 import { animalKey, animalLabel, shortEarTag } from '@fmis/core/earTag'
 import { TRAIT_LABEL, TRAIT_ORDER } from '../lib/breedingTraits'
 import { fmtInbreeding, inbreedingClass } from '../lib/inbreeding'
@@ -207,7 +209,8 @@ export default function AnimalDetail({ moduleKey }: { moduleKey: string }) {
   const birthWord = species === 'sheep' ? 'Ablammung' : 'Abkalbung'
   const intervalWord = species === 'sheep' ? 'Zwischenlammzeit' : 'Zwischenkalbezeit'
   const db = useDb()
-  const { thresholds } = useCullingThresholds(moduleKey, species)
+  // Schwellen der Ausmerzliste: Werte der heutigen Gruppe des Tiers, sonst Grundwert der Tierart
+  const thresholdSet = useCalcSet(CULLING_SPEC, moduleKey, species, useHerdCalc({ members: true }))
   const { data, loading } = useQuery((pg) => loadDetail(pg, id, species), [id, species])
   const { data: clawPhotos } = useQuery((pg) => loadPhotos(pg, id), [id])
   const { data: lambs } = useQuery((pg) => loadLambs(pg, localTodayIso()))
@@ -239,6 +242,7 @@ export default function AnimalDetail({ moduleKey }: { moduleKey: string }) {
   const a = ctx.animal
   const f = ctx.fertility
   const p = ctx.performance
+  const thresholds = thresholdSet.forAnimal(a.id)
   const reasons = a.sex !== 'm' ? cullingReasons(cullingInput(ctx, species), thresholds) : []
   const offspringKey = animalKey(a.ear_tag) ?? a.ear_tag
   const sccLimit = thresholds.sccHighTest

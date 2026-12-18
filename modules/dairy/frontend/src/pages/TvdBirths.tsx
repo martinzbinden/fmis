@@ -9,7 +9,9 @@ import { useJumpTo } from '../hooks/useJumpTo'
 import { useQuery } from '../hooks/useQuery'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { speciesOf, speciesTerms } from '../lib/species'
-import { loadRules } from '../lib/stallRules'
+import { STALL_RULES_SPEC } from '../lib/stallRules'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
 import MovementReports from '../components/MovementReports'
 import { ageDays, deadlineDays, deadlineTone, lambDetails, lambState, lambTabText, loadTvdBirths, markReported, reportable, toCsv, toTabText, tvdColumns, type TvdBirth } from '../lib/tvdBirths'
 import type { Species } from '../lib/fertility'
@@ -58,7 +60,9 @@ export default function TvdBirths({ moduleKey }: { moduleKey: string }) {
   const [tab, setTab] = useState<'offen' | 'gemeldet'>('offen')
   // gemeldete der letzten 120 Tage, ältere auf Wunsch (je ein Jahr mehr)
   const [days, setDays] = useState(120)
-  const { data } = useQuery((pg) => loadTvdBirths(pg, addDays(today, -days), species, loadRules(moduleKey, species).vaterGewaehlt === 1), [days])
+  // Stall-Regel «gewählter Vater gilt als belegt»: Grundwert der Tierart (lib/stallRules.ts)
+  const sireCounts = useCalcSet(STALL_RULES_SPEC, moduleKey, species, useHerdCalc()).base.vaterGewaehlt === 1
+  const { data } = useQuery((pg) => loadTvdBirths(pg, addDays(today, -days), species, sireCounts), [days, sireCounts])
   // Tiere im Bestand nach Ohrmarken-Schlüssel (Laufnummer, Name, Link zur Tier-Info; die Meldedaten führen sie nicht)
   const { data: stockRows } = useQuery(async (pg) => (await pg.query<StockAnimal>('select id, ear_tag, lauf_nr, name from animals where deleted_at is null')).rows)
   const stock = useMemo(() => new Map((stockRows ?? []).map((a) => [animalKey(a.ear_tag), a])), [stockRows])

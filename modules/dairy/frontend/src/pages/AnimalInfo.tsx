@@ -19,7 +19,9 @@ import { descendantsOf, herdByKeyOf, litterOf, provisionalNumbers, type RelBirth
 import type { DamYoung } from '../lib/provisional'
 import { eventsOf, loadAnimalEvents } from '../lib/animalWarnings'
 import { cullingReasons, fmtCells } from '../lib/culling'
-import { useCullingThresholds } from '../lib/cullingSettings'
+import { CULLING_SPEC } from '../lib/cullingSettings'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
 import { cullingInput } from '../lib/herdContext'
 import GroupJump from '../components/GroupJump'
 import CaptureMenu from '../components/CaptureMenu'
@@ -36,14 +38,15 @@ import { nameAndBirthMatch, parseAnimalQuery } from '@fmis/core/animalQuery'
 import { speciesOf } from '../lib/species'
 import { withdrawalUntil } from '../lib/treatments'
 import { clawStatusByAnimal, examSummary, loadClawExams } from '../lib/clawHealth'
-import { loadSettings } from './LambSelection'
+import { useSelectionSettings } from '../hooks/useSelectionSettings'
+import type { SelectionSettings } from '../lib/lambSelection'
 import { preselectionLabel, type Preselection, type Recommendation } from '../lib/lambRecommendation'
 import { choiceOfKey, recommendationsFor, saveDecision, type LambSelectionData } from '../lib/lambSelectionData'
 import ChoiceScale from '../components/ChoiceScale'
 import TapInfo from '../components/TapInfo'
 import type { Animal, AnimalJournalEntry } from '../types'
 
-async function loadInfo(pg: PGlite, species: 'cattle' | 'sheep', moduleKey: string) {
+async function loadInfo(pg: PGlite, species: 'cattle' | 'sheep', selection: SelectionSettings) {
   const today = localTodayIso()
   const sel = await loadLambSelection(pg, species, today)
   const [pedigree, events, journal, claws, young, mast] = await Promise.all([
@@ -66,7 +69,7 @@ async function loadInfo(pg: PGlite, species: 'cattle' | 'sheep', moduleKey: stri
     sireValues: sel.sireValues,
     inbreeding: (dam, sire) => sel.inbreeding.offspring(dam, sire),
     decisions: new Map([...sel.decisions].map(([k, d]) => [k, d.purpose])),
-    settings: loadSettings(moduleKey),
+    settings: selection,
     today,
   })
   const journalByAnimal = new Map<string, AnimalJournalEntry[]>()
@@ -110,7 +113,7 @@ async function loadInfo(pg: PGlite, species: 'cattle' | 'sheep', moduleKey: stri
     animals: [...sel.context.values()].map((c) => c.animal),
     lambByAnimal: new Map(lambs.filter((l) => l.animal_id).map((l) => [l.animal_id!, l])),
     sel,
-    recommendations: recommendationsFor(lambs, sel, loadSettings(moduleKey), species),
+    recommendations: recommendationsFor(lambs, sel, selection, species),
     pedigree,
     events,
     journalByAnimal,
@@ -141,8 +144,11 @@ const nameOf = (a: Pick<Animal, 'lauf_nr' | 'ear_tag' | 'name'>) => `${a.lauf_nr
 export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey: string; embedded?: boolean }) {
   const species = speciesOf(moduleKey)
   const word = species === 'sheep' ? { birth: 'Ablammung', mating: 'Belegung', sire: 'Widder', youngPl: 'Lämmer' } : { birth: 'Abkalbung', mating: 'Besamung', sire: 'Stier', youngPl: 'Kälber' }
-  const { data } = useQuery((pg) => loadInfo(pg, species, moduleKey), [species, moduleKey])
-  const { thresholds } = useCullingThresholds(moduleKey, species)
+  // Gewichtung der Zuchtauswahl (Grundwert der Tierart): erst rechnen, wenn gelesen
+  const selection = useSelectionSettings(moduleKey, species)
+  const { data } = useQuery((pg) => (selection.ready ? loadInfo(pg, species, selection.settings) : Promise.resolve(undefined)), [species, selection.ready, selection.settings])
+  // Schwellen der Ausmerzliste: Werte der heutigen Gruppe des Tiers, sonst Grundwert der Tierart
+  const thresholdSet = useCalcSet(CULLING_SPEC, moduleKey, species, useHerdCalc({ members: true }))
   const [query, setQuery] = useState('')
   // gewähltes Tier in der Adresse (?tier=): nach einer Kachel und «Zurück» wieder da
   const [params, setParams] = useSearchParams()
@@ -350,7 +356,7 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
         const meatUntil = until('meat')
         const lastTreatment = journal[0]
         const claw = data.claws.get(a.id)
-        const reasons = a.sex !== 'm' && (ctx.births.length > 0 || ctx.lactationNumber) ? cullingReasons(cullingInput(ctx, species), thresholds) : []
+        const reasons = a.sex !== 'm' && (ctx.births.length > 0 || ctx.lactationNumber) ? cullingReasons(cullingInput(ctx, species), thresholdSet.forAnimal(a.id)) : []
         const lastScc = ctx.currentLactationScc.filter((v): v is number => v != null).at(-1)
         const inactive = a.status !== 'aktiv'
         return (

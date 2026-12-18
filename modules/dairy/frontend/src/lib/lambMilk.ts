@@ -7,6 +7,8 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { addDays, daysBetween, isoDate } from './format'
 import { loadLambs, type Lamb } from './lambs'
+import type { Species } from './fertility'
+import { acceptNumberFrom, normalizeWith, parseDeviceNumbers, type CalcSpec } from './calcSpec'
 
 export interface LambMilkSettings {
   /** kg Milch je kg Zuwachs */
@@ -24,6 +26,10 @@ export interface LambMilkSettings {
 // Vorgaben ohne Wägung: Tageszunahme etwa 300 g (Einling), 250 g (Zwilling), 200 g (Drilling) je Lamm, mal 5 kg Milch
 // je kg Zuwachs → zusammen rund 1.5 / 2.5 / 3 kg Milch je Tag.
 export const DEFAULT_LAMB_MILK: LambMilkSettings = { factor: 5, maxDays: 35, minDays: 7, perDay1: 1.5, perDay2: 2.5, perDay3: 3 }
+
+/** Werte für alle Mütter gleich oder je Mutter (Gruppe der Mutter, hooks/useCalcSet.ts) */
+export type LambMilkOf = LambMilkSettings | ((damId: string) => LambMilkSettings)
+const settingsOf = (s: LambMilkOf, damId: string): LambMilkSettings => (typeof s === 'function' ? s(damId) : s)
 
 export interface LambMilkEstimate {
   /** Beginn und Ende des gerechneten Zeitraums */
@@ -78,14 +84,14 @@ export interface DamMilk {
 }
 
 /** Je Mutter die Milch ihrer Lämmer des letzten Wurfs. */
-export function milkByDam(lambs: Lamb[], s: LambMilkSettings, bucketFromOf: (l: Lamb) => string | null = (l) => l.bucketFrom ?? null): Map<string, DamMilk> {
+export function milkByDam(lambs: Lamb[], of: LambMilkOf, bucketFromOf: (l: Lamb) => string | null = (l) => l.bucketFrom ?? null): Map<string, DamMilk> {
   const lastBirth = new Map<string, string>()
   for (const l of lambs) if (l.damId && (lastBirth.get(l.damId) ?? '') < l.birthDate) lastBirth.set(l.damId, l.birthDate)
   const out = new Map<string, DamMilk>()
   for (const l of lambs) {
     if (!l.damId || l.birthDate !== lastBirth.get(l.damId)) continue
     const m = out.get(l.damId) ?? { lambs: 0, missing: 0, totalKg: 0, perDay: 0 }
-    const e = lambMilk(l, s, bucketFromOf(l))
+    const e = lambMilk(l, settingsOf(of, l.damId), bucketFromOf(l))
     if (e) {
       m.lambs++
       m.totalKg += e.milkKg
@@ -118,11 +124,12 @@ export interface SucklingMilk {
 /** Je Mutter die Milch, die ihre saugenden Lämmer heute trinken. Mit Wägung (Geburt/Ohrmarke und später) aus dem
  * Zuwachs, sonst nach Vorgabe: 1 / 2 / 3+ Lämmer trinken zusammen perDay1 / perDay2 / perDay3. Lämmer am Eimer zählen
  * nicht; eine Mutter nur mit Eimer-Lämmern bekommt keine Korrektur. */
-export function sucklingMilkByDam(lambs: Lamb[], s: LambMilkSettings): Map<string, SucklingMilk> {
+export function sucklingMilkByDam(lambs: Lamb[], of: LambMilkOf): Map<string, SucklingMilk> {
   const byDam = new Map<string, Lamb[]>()
   for (const l of lambs) if (l.damId && l.nursing) byDam.set(l.damId, [...(byDam.get(l.damId) ?? []), l])
   const out = new Map<string, SucklingMilk>()
   for (const [damId, list] of byDam) {
+    const s = settingsOf(of, damId)
     const suckling = list.filter((l) => l.suckling)
     const n = suckling.length
     const total = n === 0 ? 0 : n === 1 ? s.perDay1 : n === 2 ? s.perDay2 : s.perDay3
@@ -146,24 +153,23 @@ export function sucklingMilkByDam(lambs: Lamb[], s: LambMilkSettings): Map<strin
   return out
 }
 
-export function loadLambMilkSettings(moduleKey: string): LambMilkSettings {
-  try {
-    const raw = JSON.parse(localStorage.getItem(`${moduleKey}_lamb_milk`) ?? 'null') as Partial<Record<keyof LambMilkSettings, unknown>> | null
-    const out = { ...DEFAULT_LAMB_MILK }
-    if (raw) for (const k of Object.keys(out) as (keyof LambMilkSettings)[]) {
-      const v = Number(raw[k])
-      if (raw[k] != null && Number.isFinite(v) && v > 0) out[k] = v
-    }
-    return out
-  } catch {
-    return DEFAULT_LAMB_MILK
-  }
+// Einstellungen: auf allen Geräten gleich, Grundwert je Tierart und Abweichung je Tiergruppe (Modul tiere,
+// lib/calcSettings.ts); je Mutter gelten die Werte ihrer Gruppe (hooks/useCalcSet.ts).
+const acceptLambMilk = acceptNumberFrom(0, true)
+
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceLambMilkKey = (moduleKey: string) => `${moduleKey}_lamb_milk`
+
+export function parseDeviceLambMilk(raw: string | null): LambMilkSettings | null {
+  return parseDeviceNumbers(raw, DEFAULT_LAMB_MILK, (v) => v > 0)
 }
 
-export function saveLambMilkSettings(moduleKey: string, s: LambMilkSettings): void {
-  try {
-    localStorage.setItem(`${moduleKey}_lamb_milk`, JSON.stringify(s))
-  } catch {
-    // nur bis zum Neuladen
-  }
+export const LAMB_MILK_SPEC: CalcSpec<LambMilkSettings> = {
+  kind: 'lambMilk',
+  label: 'Milch der Lämmer',
+  defaults: { sheep: DEFAULT_LAMB_MILK, cattle: DEFAULT_LAMB_MILK } satisfies Record<Species, LambMilkSettings>,
+  accept: acceptLambMilk,
+  normalize: normalizeWith<LambMilkSettings>(acceptLambMilk),
+  deviceKey: deviceLambMilkKey,
+  parseDevice: parseDeviceLambMilk,
 }

@@ -137,3 +137,18 @@ describe('Tränkeplan', () => {
     expect(plan[1].lambs[0].next).toEqual({ text: 'Abtränken', due: '2026-06-15' })
   })
 })
+
+describe('Alter je Jungtier (Gruppe)', () => {
+  it('lambRules gilt für Eimer und Absetzen je Lamm, Vorlauf bleibt beim Grundwert', () => {
+    const a = lamb('a', 40)
+    const b = lamb('b', 40, { damId: 'm2' })
+    const decisions = [decision('a', 'mutter'), decision('b', 'mutter')]
+    const late = { ...sheep, absetzenDay: 60 }
+    const hints = run([a, b], decisions, 'sheep', { lambRules: (l) => (l.damId === 'm2' ? late : sheep) })
+    expect(hintOf('absetzen', hints)).toEqual(['a'])
+    const plan = buildFeedingPlan([a, b], decisions, 'sheep', sheep, TODAY, (l) => (l.damId === 'm2' ? late : sheep))
+    const mutter = plan.find((p) => p.key === 'mutter')!.lambs
+    expect(mutter.find((x) => x.lamb.key === 'b')!.next!.due).toBe('2026-05-10')
+    expect(mutter.find((x) => x.lamb.key === 'a')!.next!.due).toBe('2026-04-20')
+  })
+})

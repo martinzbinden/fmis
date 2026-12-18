@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { getCurrentUserEmail } from '@fmis/core/auth'
 import { useDb } from '@fmis/core/DbContext'
 import Modal from '@fmis/core/Modal'
@@ -10,9 +10,12 @@ import { loadAnimalWeights, type WeightRecord } from '../lib/animalRecords'
 import { DeleteButton } from './AnimalRecords'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { loadCattleData, loadEstimates, useCattlePrices, type EstimateRow } from '../lib/carcassData'
-import { asMeatValue, CATEGORY_LABEL, cattleBasis, cattleBoundary, cattleValue, chtaxLabel, FAT_CLASSES, FLESHINESS, girthToLiveKg, loadCattleSettings, METHOD_LABEL, type FatClass, type Fleshiness, type WeightMethod } from '../lib/carcassValue'
+import { asMeatValue, CATEGORY_LABEL, cattleBasis, cattleBoundary, cattleValue, chtaxLabel, FAT_CLASSES, FLESHINESS, girthToLiveKg, CATTLE_VALUE_SPEC, METHOD_LABEL, type FatClass, type Fleshiness, type WeightMethod } from '../lib/carcassValue'
 import { FAT_TEXT, FatPicture, FLESH_TEXT, FleshPicture } from './ChTaxPictures'
 import { meatCalcLines } from '../lib/meatValue'
+import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { useCalcSet } from '../hooks/useCalcSet'
+import { speciesOf } from '../lib/species'
 
 const field = 'min-h-11 rounded-lg border border-gray-300 px-2 py-1.5 text-base'
 const chip = (on: boolean) => `min-h-11 rounded-lg border px-3 text-sm ${on ? 'border-brand-700 bg-brand-50 font-semibold text-brand-900' : 'border-gray-300 bg-white text-gray-800'}`
@@ -21,7 +24,8 @@ const fr = (v: number) => Math.round(v).toLocaleString('de-CH')
 /** Tierseite Rindvieh: geschätzter Schlachtwert mit Grundlagen, eigene Gewichts- und CH-TAX-Schätzungen. */
 export default function CarcassSection({ moduleKey, animalId }: { moduleKey: string; animalId: string }) {
   const { prices, week } = useCattlePrices()
-  const settings = useMemo(() => loadCattleSettings(moduleKey), [moduleKey])
+  // Werte «Schlachtwert» der heutigen Gruppe des Tiers, sonst Grundwert (lib/carcassValue.ts CATTLE_VALUE_SPEC)
+  const settings = useCalcSet(CATTLE_VALUE_SPEC, moduleKey, speciesOf(moduleKey), useHerdCalc({ members: true })).forAnimal(animalId)
   const date = settings.slaughterDate || localTodayIso()
   const { data } = useQuery((pg) => Promise.all([loadCattleData(pg, prices), loadEstimates(pg, animalId), loadAnimalWeights(pg, animalId)]), [prices, animalId])
   const [dialog, setDialog] = useState<'gewicht' | 'chtax' | null>(null)

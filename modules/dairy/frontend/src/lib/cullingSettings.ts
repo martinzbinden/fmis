@@ -1,54 +1,26 @@
-import { useCallback, useState } from 'react'
+// Schwellen der Ausmerzliste: auf allen Geräten gleich, Grundwert der Tierart und Abweichung je Tiergruppe (Modul tiere,
+// lib/calcSettings.ts); je Tier gelten die Werte seiner Gruppe, sonst der Grundwert (hooks/useCalcSet.ts).
+
 import { DEFAULT_THRESHOLDS, type CullingThresholds } from './culling'
 import type { Species } from './fertility'
+import { normalizeWith, parseDeviceNumbers, type CalcSpec } from './calcSpec'
 
-// Schwellen der Ausmerzliste je Instanz — reine Anzeige-Einstellung pro
-// Gerät (localStorage, kein Sync), gleiches Muster wie die Spaltenwahl in
-// components/AnimalTable.tsx.
+/** Gespeicherte Werte: endliche Zahlen (wie bisher im Gerät, auch negative). */
+const acceptThreshold = (_key: string, v: unknown): boolean => typeof v === 'number' && Number.isFinite(v)
 
-function storageKey(moduleKey: string) {
-  return `${moduleKey}_culling_thresholds`
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceCullingKey = (moduleKey: string) => `${moduleKey}_culling_thresholds`
+
+export function parseDeviceCulling(raw: string | null, species: Species): CullingThresholds | null {
+  return parseDeviceNumbers(raw, DEFAULT_THRESHOLDS[species], () => true)
 }
 
-function load(moduleKey: string, species: Species): CullingThresholds {
-  const defaults = DEFAULT_THRESHOLDS[species]
-  try {
-    const raw = localStorage.getItem(storageKey(moduleKey))
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Record<keyof CullingThresholds, unknown>>
-      const merged = { ...defaults }
-      for (const k of Object.keys(defaults) as (keyof CullingThresholds)[]) {
-        const v = Number(parsed[k])
-        if (parsed[k] != null && Number.isFinite(v)) merged[k] = v
-      }
-      return merged
-    }
-  } catch {
-    // ohne localStorage gelten die Vorgaben
-  }
-  return defaults
-}
-
-export function useCullingThresholds(moduleKey: string, species: Species) {
-  const [thresholds, setThresholds] = useState(() => load(moduleKey, species))
-  const update = useCallback(
-    (next: CullingThresholds) => {
-      setThresholds(next)
-      try {
-        localStorage.setItem(storageKey(moduleKey), JSON.stringify(next))
-      } catch {
-        // nur bis zum Reload
-      }
-    },
-    [moduleKey],
-  )
-  const reset = useCallback(() => {
-    try {
-      localStorage.removeItem(storageKey(moduleKey))
-    } catch {
-      // egal
-    }
-    setThresholds(DEFAULT_THRESHOLDS[species])
-  }, [moduleKey, species])
-  return { thresholds, update, reset }
+export const CULLING_SPEC: CalcSpec<CullingThresholds> = {
+  kind: 'cullingThresholds',
+  label: 'Schwellen der Ausmerzliste',
+  defaults: DEFAULT_THRESHOLDS,
+  accept: acceptThreshold,
+  normalize: normalizeWith<CullingThresholds>(acceptThreshold),
+  deviceKey: deviceCullingKey,
+  parseDevice: parseDeviceCulling,
 }
