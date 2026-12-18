@@ -165,3 +165,41 @@ describe('Gerätetoken (QR-Freigabe)', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe('Sprung ins Portal', () => {
+  const base = { sso: true, deviceLogin: true, known: false, path: '/', tried: false }
+
+  it('springt nur, wo schon jemand persönlich angemeldet war', async () => {
+    const { shouldJumpToPortal } = await import('./auth')
+    expect(shouldJumpToPortal(base)).toBe(false)
+    expect(shouldJumpToPortal({ ...base, known: true })).toBe(true)
+  })
+
+  it('springt für /freigabe und ohne Gerätefreigabe immer', async () => {
+    const { shouldJumpToPortal } = await import('./auth')
+    expect(shouldJumpToPortal({ ...base, path: '/freigabe' })).toBe(true)
+    expect(shouldJumpToPortal({ ...base, deviceLogin: false })).toBe(true)
+  })
+
+  it('nie ohne Portal und nie ein zweites Mal', async () => {
+    const { shouldJumpToPortal } = await import('./auth')
+    expect(shouldJumpToPortal({ ...base, sso: false, known: true })).toBe(false)
+    expect(shouldJumpToPortal({ ...base, known: true, tried: true })).toBe(false)
+    expect(shouldJumpToPortal({ ...base, path: '/freigabe', tried: true })).toBe(false)
+  })
+
+  it('merkt sich persönliche Anmeldungen, Gerätetoken nicht, Abmelden lässt die Merke stehen', async () => {
+    const { markPersonalKnown, isPersonalKnown, logout } = await import('./auth')
+    const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
+    markPersonalKnown(`${b64({ alg: 'none' })}.${b64({ sub: 'u1', dev: 'd1' })}.sig`)
+    expect(isPersonalKnown()).toBe(false)
+    markPersonalKnown(null)
+    expect(isPersonalKnown()).toBe(false)
+    const person = `${b64({ alg: 'none' })}.${b64({ sub: 'u1' })}.sig`
+    store.set('fmis_token', person)
+    markPersonalKnown()
+    expect(isPersonalKnown()).toBe(true)
+    logout()
+    expect(isPersonalKnown()).toBe(true)
+  })
+})

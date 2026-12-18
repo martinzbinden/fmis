@@ -145,3 +145,49 @@ describe('Ablauf lokal', () => {
     expect(isDeviceLocked()).toBe(true)
   })
 })
+
+describe('Gerät vor der Freigabe (Kandidat)', () => {
+  it('leitet den Vorgabenamen aus dem User-Agent ab', async () => {
+    const { defaultDeviceName } = await import('./deviceSession')
+    expect(defaultDeviceName('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')).toBe('Tablet')
+    expect(defaultDeviceName('Mozilla/5.0 (Linux; Android 14; SM-X200) AppleWebKit/537.36 Chrome/120.0 Safari/537.36')).toBe('Tablet')
+    expect(defaultDeviceName('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36')).toBe('Handy')
+    expect(defaultDeviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148')).toBe('Handy')
+    expect(defaultDeviceName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36')).toBe('PC')
+    expect(defaultDeviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15')).toBe('PC')
+    // iPadOS meldet sich als Mac, hat aber einen Berührungsschirm
+    expect(defaultDeviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15', 5)).toBe('Tablet')
+    expect(defaultDeviceName('')).toBe('PC')
+  })
+
+  it('legt den Kandidaten einmal an und behält die Kennung beim Umbenennen', async () => {
+    const { ensureDeviceCandidate, renameDeviceCandidate, getDeviceCandidate, getSharedDevice } = await import('./deviceSession')
+    const first = ensureDeviceCandidate()
+    expect(first.id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(ensureDeviceCandidate().id).toBe(first.id)
+    renameDeviceCandidate('  Stall   Tablet ')
+    expect(getDeviceCandidate()).toEqual({ id: first.id, name: 'Stall Tablet' })
+    // ein Kandidat ist noch kein gemeinsames Gerät
+    expect(getSharedDevice()).toBeNull()
+  })
+
+  it('übernimmt den Kandidaten mit derselben Kennung als gemeinsames Gerät', async () => {
+    const { ensureDeviceCandidate, renameDeviceCandidate, adoptDeviceCandidate, getDeviceCandidate, getSharedDevice } = await import('./deviceSession')
+    const c = ensureDeviceCandidate()
+    renameDeviceCandidate('Gerät A')
+    store.set('fmis_personal_known', '1')
+    const shared = adoptDeviceCandidate(c)
+    expect(shared).toEqual({ id: c.id, name: 'Gerät A' })
+    expect(getSharedDevice()).toEqual({ id: c.id, name: 'Gerät A' })
+    expect(getDeviceCandidate()).toBeNull()
+    expect(store.has('fmis_device_candidate')).toBe(false)
+    // ein gemeinsames Gerät springt nicht mehr von selbst ins Portal
+    expect(store.has('fmis_personal_known')).toBe(false)
+  })
+
+  it('übernimmt die Kennung, die an den Server ging, auch ohne gespeicherten Kandidaten', async () => {
+    const { adoptDeviceCandidate, getSharedDevice } = await import('./deviceSession')
+    adoptDeviceCandidate({ id: 'kennung-1', name: 'PC' })
+    expect(getSharedDevice()).toEqual({ id: 'kennung-1', name: 'PC' })
+  })
+})

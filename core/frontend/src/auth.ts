@@ -21,6 +21,47 @@ export function setToken(token: string): void {
   localStorage.setItem(TOKEN_KEY, token)
 }
 
+// Merke «hier war schon einmal jemand persönlich angemeldet»: nur dann springt die Anmeldeseite von selbst ins
+// Portal (Login.tsx). Abmelden lässt sie stehen; ein gemeinsames Gerät (Stalltablet) verliert sie (setSharedDevice).
+const PERSONAL_KNOWN_KEY = 'fmis_personal_known'
+
+/** Nach einer persönlichen Anmeldung merken; ein Gerätetoken zählt nicht. */
+export function markPersonalKnown(token: string | null = getToken()): void {
+  if (!token || isDeviceToken(token)) return
+  try {
+    localStorage.setItem(PERSONAL_KNOWN_KEY, '1')
+  } catch {
+    // ohne Speicher springt die Seite eben nicht von selbst
+  }
+}
+
+export function isPersonalKnown(): boolean {
+  try {
+    return localStorage.getItem(PERSONAL_KNOWN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function forgetPersonalKnown(): void {
+  try {
+    localStorage.removeItem(PERSONAL_KNOWN_KEY)
+  } catch {
+    // siehe oben
+  }
+}
+
+/**
+ * Soll die Anmeldeseite (nach erfolglosem stillem Versuch) von selbst ins Portal springen? Nur einmal je
+ * Browser-Sitzung (`tried`), und nur, wo schon einmal jemand persönlich angemeldet war, wo ein gescannter Code
+ * freigegeben werden soll (`/freigabe`: das Handy braucht eine persönliche Anmeldung) oder wo es keine
+ * Gerätefreigabe gibt. Sonst bleibt die Seite stehen: Knopf «Anmelden» und QR-Code für ein gemeinsames Gerät.
+ */
+export function shouldJumpToPortal(o: { sso: boolean; deviceLogin: boolean; known: boolean; path: string; tried: boolean }): boolean {
+  if (!o.sso || o.tried) return false
+  return o.known || o.path === '/freigabe' || !o.deviceLogin
+}
+
 export function isLoggedIn(): boolean {
   return !!getToken()
 }
@@ -151,6 +192,7 @@ export async function ssoLogin(): Promise<boolean> {
   if (!token) return false
   localStorage.setItem(TOKEN_KEY, token)
   markSsoChecked()
+  markPersonalKnown(token)
   return true
 }
 
@@ -340,6 +382,7 @@ export async function verifyToken(token: string): Promise<void> {
   }
   const data = (await res.json()) as { access_token: string }
   localStorage.setItem(TOKEN_KEY, data.access_token)
+  markPersonalKnown(data.access_token)
 }
 
 /**
@@ -359,6 +402,7 @@ export async function passwordLogin(password: string): Promise<void> {
   }
   const data = (await res.json()) as { access_token: string }
   localStorage.setItem(TOKEN_KEY, data.access_token)
+  markPersonalKnown(data.access_token)
 }
 
 export interface CurrentUser {
@@ -394,6 +438,8 @@ export async function fetchMe(): Promise<CurrentUser> {
     throw new Error(`Nutzerdaten konnten nicht geladen werden (${res.status})`)
   }
   const me = (await res.json()) as CurrentUser
+  // gültiges persönliches Token beim Start: auch schon früher angemeldete Geräte gelten so als bekannt
+  if (!me.device) markPersonalKnown()
   try {
     localStorage.setItem(ME_KEY, JSON.stringify(me))
   } catch {

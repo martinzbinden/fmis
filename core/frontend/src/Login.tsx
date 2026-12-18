@@ -2,17 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import {
   PORTAL_ENTRY_PATH,
   fetchAuthConfig,
+  isPersonalKnown,
   passwordLogin,
   requestMagicLink,
+  shouldJumpToPortal,
   ssoLogin,
 } from './auth'
 import { errorText } from './toast'
 import { Link } from 'react-router-dom'
 import { AFTER_PORTAL_KEY } from './PortalGate'
+import DeviceCode from './DeviceCode'
+import SettingsEditor from './SettingsEditor'
+import { adoptDeviceCandidate, ensureDeviceCandidate, renameDeviceCandidate, useDeviceCandidate } from './deviceSession'
 
 // Der Sprung ins Portal darf sich nicht wiederholen: käme man von dort ohne
 // brauchbare Anmeldung zurück, liefe die Seite sonst im Kreis. Einmal pro
-// Browser-Sitzung genügt, danach steht das E-Mail-Formular bereit.
+// Browser-Sitzung genügt, danach stehen Knopf und E-Mail-Formular bereit.
 const PORTAL_TRIED_KEY = 'fmis_portal_tried'
 
 function portalAlreadyTried(): boolean {
@@ -41,6 +46,35 @@ function forgetPortalAttempt(): void {
   }
 }
 
+/** Ins Portal; vom Scan einer Gerätefreigabe danach wieder dorthin (App.tsx AppShell). */
+function goToPortal(): void {
+  rememberPortalAttempt()
+  if (window.location.pathname === '/freigabe') {
+    try {
+      sessionStorage.setItem(AFTER_PORTAL_KEY, `/freigabe${window.location.hash}`)
+    } catch {
+      // dann landet man auf der Übersicht
+    }
+  }
+  window.location.assign(PORTAL_ENTRY_PATH)
+}
+
+// Ab dieser Breite steht der QR-Code direkt auf der Anmeldeseite, darunter nur der Link nach /geraet
+const WIDE_QUERY = '(min-width: 600px)'
+
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(WIDE_QUERY).matches)
+  useEffect(() => {
+    const mq = window.matchMedia?.(WIDE_QUERY)
+    if (!mq) return
+    const on = () => setWide(mq.matches)
+    on()
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
 export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [mode, setMode] = useState<'email' | 'password'>('email')
   // Der Testpasswort-Weg existiert nur, wo TEST_LOGIN_PASSWORD gesetzt ist.
@@ -53,6 +87,10 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [ssoError, setSsoError] = useState<string | null>(null)
   // Gerätefreigabe per QR-Code gibt es nur, wo der Server sie anbietet
   const [deviceLogin, setDeviceLogin] = useState(false)
+  // Portal eingerichtet, aber kein Sprung: Knopf «Anmelden», das E-Mail-Formular eingeklappt darunter
+  const [portalButton, setPortalButton] = useState(false)
+  const [emailOpen, setEmailOpen] = useState(false)
+  const wide = useWide()
 
   // Über eine Ref, damit der Effekt einmal läuft: App reicht onLoggedIn als
   // frische Arrow-Funktion herein, als Abhängigkeit gäbe das bei jedem
@@ -84,18 +122,18 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
           }
           // Keine Portal-Sitzung. Die installierte PWA kommt gar nicht erst
           // dorthin — ihre Hülle liegt im Service-Worker-Cache, die Navigation
-          // geht nie ins Netz. Also einmal aktiv hinschicken.
-          if (!portalAlreadyTried()) {
-            rememberPortalAttempt()
-            // vom Scan einer Gerätefreigabe: nach dem Portal wieder dorthin (App.tsx AppShell)
-            if (window.location.pathname === '/freigabe') {
-              try {
-                sessionStorage.setItem(AFTER_PORTAL_KEY, `/freigabe${window.location.hash}`)
-              } catch {
-                // dann landet man auf der Übersicht
-              }
-            }
-            window.location.assign(PORTAL_ENTRY_PATH)
+          // geht nie ins Netz. Also einmal aktiv hinschicken, aber nur wo hier
+          // schon jemand persönlich angemeldet war (Regel: shouldJumpToPortal).
+          // Sonst bleibt die Seite stehen: Knopf «Anmelden» und QR-Code.
+          const jump = shouldJumpToPortal({
+            sso: true,
+            deviceLogin: config.deviceLogin,
+            known: isPersonalKnown(),
+            path: window.location.pathname,
+            tried: portalAlreadyTried(),
+          })
+          if (jump) {
+            goToPortal()
             return // Seite navigiert weg, Formular bleibt verborgen
           }
         } catch (err) {
@@ -103,6 +141,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
           // noch auf die Freischaltung wartet. Das gehört auf den Schirm.
           if (active) setSsoError(errorText(err, 'Anmeldung abgelehnt'))
         }
+        if (active) setPortalButton(true)
       }
       if (active) setSsoPending(false)
     })()
@@ -111,9 +150,52 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
     }
   }, [])
 
+  const offerDevice = !ssoPending && deviceLogin && window.location.pathname !== '/freigabe'
+  // Code erst nach dem stillen Portalversuch holen, und nur, wo der QR-Code auch zu sehen ist
+  const showCode = offerDevice && wide
+  const candidate = useDeviceCandidate()
+  useEffect(() => {
+    if (showCode && !candidate) ensureDeviceCandidate()
+  }, [showCode, candidate])
+
+  let signIn
+  if (ssoPending) {
+    signIn = (
+      <p className="rounded-xl bg-white p-6 text-center text-sm text-gray-500 shadow-sm">
+        Anmeldung wird geprüft…
+      </p>
+    )
+  } else if (mode === 'password') {
+    signIn = <PasswordLogin onLoggedIn={onLoggedIn} />
+  } else if (portalButton) {
+    signIn = (
+      <div className="space-y-4">
+        <div className="space-y-3 rounded-xl bg-white p-6 text-center shadow-sm">
+          <button
+            type="button"
+            onClick={goToPortal}
+            className="min-h-12 w-full rounded-lg bg-brand-700 px-4 text-base font-semibold text-white active:bg-brand-800"
+          >
+            Anmelden
+          </button>
+          <p className="text-sm text-gray-500">mit Benutzername und Passwort oder Passkey</p>
+        </div>
+        {emailOpen ? (
+          <EmailLogin />
+        ) : (
+          <button type="button" onClick={() => setEmailOpen(true)} className="min-h-11 w-full text-center text-sm text-gray-600 underline">
+            Login-Link per E-Mail
+          </button>
+        )}
+      </div>
+    )
+  } else {
+    signIn = <EmailLogin />
+  }
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
-      <div className="w-full max-w-sm">
+      <div className={`w-full max-w-sm ${showCode ? 'md:max-w-3xl' : ''}`}>
         <div className="mb-8 text-center">
           <div className="mb-2 text-4xl">🌾</div>
           <h1 className="text-2xl font-bold text-brand-800">FMIS</h1>
@@ -124,29 +206,62 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
             {ssoError}
           </p>
         )}
-        {ssoPending ? (
-          <p className="rounded-xl bg-white p-6 text-center text-sm text-gray-500 shadow-sm">
-            Anmeldung wird geprüft…
-          </p>
-        ) : mode === 'email' ? (
-          <EmailLogin />
-        ) : (
-          <PasswordLogin onLoggedIn={onLoggedIn} />
-        )}
-        {!ssoPending && deviceLogin && window.location.pathname !== '/freigabe' && (
-          <Link to="/geraet" className="mt-4 flex min-h-11 w-full items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-800 active:bg-gray-100">
-            Mit dem Handy freigeben (QR-Code)
-          </Link>
-        )}
-        {!ssoPending && passwordLoginEnabled && (
-          <button
-            type="button"
-            onClick={() => setMode((m) => (m === 'email' ? 'password' : 'email'))}
-            className="mt-4 w-full text-center text-xs text-gray-500 underline"
-          >
-            {mode === 'email' ? 'Testpasswort verwenden' : 'Mit E-Mail-Link anmelden'}
-          </button>
-        )}
+        {/* ab md nebeneinander, darunter gestapelt (Anmeldung zuerst) */}
+        <div className={showCode ? 'space-y-6 md:grid md:grid-cols-2 md:items-start md:gap-6 md:space-y-0' : ''}>
+          <div>
+            {signIn}
+            {offerDevice && !wide && (
+              <Link to="/geraet" className="mt-4 flex min-h-11 w-full items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-800 active:bg-gray-100">
+                Mit dem Handy freigeben (QR-Code)
+              </Link>
+            )}
+            {!ssoPending && passwordLoginEnabled && (
+              <button
+                type="button"
+                onClick={() => setMode((m) => (m === 'email' ? 'password' : 'email'))}
+                className="mt-4 min-h-11 w-full text-center text-xs text-gray-500 underline"
+              >
+                {mode === 'email' ? 'Testpasswort verwenden' : 'Mit E-Mail-Link anmelden'}
+              </button>
+            )}
+          </div>
+          {showCode && (
+            <section className="flex flex-col items-center gap-4 rounded-xl bg-white p-6 text-center shadow-sm">
+              <h2 className="text-lg font-semibold text-gray-800">Mit dem Handy freigeben</h2>
+              {candidate ? (
+                <DeviceCode
+                  size="klein"
+                  device={candidate}
+                  onApproved={(_same, device) => {
+                    // Kandidat wird gemeinsames Gerät, mit der Kennung, die an den Server ging
+                    adoptDeviceCandidate(device)
+                    onLoggedInRef.current()
+                  }}
+                />
+              ) : (
+                <p className="py-12 text-gray-600">Code wird geholt…</p>
+              )}
+              <p className="text-sm text-gray-700">
+                Auf dem Handy in FMIS: <strong>Profil → Gerät freigeben</strong> → scannen. Das Gerät ist danach befristet freigegeben, ohne eigene Anmeldung.
+              </p>
+              {candidate && (
+                <SettingsEditor value={candidate.name} onSave={(n) => renameDeviceCandidate(n)} label="Gerätename" className="w-full text-left" title={<span>Gerät: <strong className="text-gray-900">{candidate.name}</strong></span>}>
+                  {({ value, set, editing }) =>
+                    editing ? (
+                      <input
+                        value={value}
+                        onChange={(e) => set(e.target.value)}
+                        maxLength={40}
+                        aria-label="Gerätename"
+                        className="mt-2 min-h-11 w-full rounded-lg border border-gray-300 px-3 text-base"
+                      />
+                    ) : null
+                  }
+                </SettingsEditor>
+              )}
+            </section>
+          )}
+        </div>
       </div>
     </div>
   )

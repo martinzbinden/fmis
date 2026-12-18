@@ -3,7 +3,7 @@
 // frei, das Gerät bekommt ein befristetes Token. Hier: Zustand des Geräts, Fristen, Sperren, Verlängern, API-Aufrufe.
 // Sync, Datenbank und Panels werden erst bei Gebrauch geladen (kein Zirkelbezug, kleines Startpaket).
 import { useSyncExternalStore } from 'react'
-import { API_URL, fetchMe, getToken, isDeviceToken, jwtSub, logout, setCurrentUserEmail, setToken, type DeviceState } from './auth'
+import { API_URL, fetchMe, forgetPersonalKnown, getToken, isDeviceToken, jwtSub, logout, setCurrentUserEmail, setToken, type DeviceState } from './auth'
 import { closePanel } from './headerPanel'
 
 export { isDeviceToken }
@@ -13,6 +13,7 @@ const SHARED_KEY = 'fmis_shared_device'
 const STATE_KEY = 'fmis_device_state'
 const LAST_SUB_KEY = 'fmis_device_last_sub'
 const PENDING_KEY = 'fmis_device_pending'
+const CANDIDATE_KEY = 'fmis_device_candidate'
 
 // Fristen wie device_policy.py
 export const LEVELS = ['alles', 'alltag', 'lesen'] as const
@@ -89,24 +90,72 @@ export interface SharedDevice {
   id: string
   name: string
 }
-const sharedNow = memo<SharedDevice | null>(SHARED_KEY, (raw) => {
+const sharedNow = memo<SharedDevice | null>(SHARED_KEY, (raw) => parseDevice(raw))
+export const getSharedDevice = (): SharedDevice | null => sharedNow()
+export const useSharedDevice = (): SharedDevice | null => useSyncExternalStore(subscribe, sharedNow)
+
+const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 40)
+
+/** Dieses Gerät zum gemeinsamen Gerät machen (oder umbenennen; die Kennung bleibt). Mit `id`: genau diese Kennung (Kandidat). */
+export function setSharedDevice(name: string, id?: string): void {
+  const useId = id ?? getSharedDevice()?.id ?? crypto.randomUUID()
+  write(SHARED_KEY, JSON.stringify({ id: useId, name: cleanName(name) || 'Tablet' }))
+  // ein gemeinsames Gerät springt auf der Anmeldeseite nie mehr von selbst ins Portal (auth.ts)
+  forgetPersonalKnown()
+  emit()
+}
+
+// Kandidat: Kennung eines Geräts, das auf der Anmeldeseite einen Code zeigt, aber (noch) kein gemeinsames Gerät ist
+const parseDevice = (raw: string | null): SharedDevice | null => {
   try {
     const v = JSON.parse(raw ?? 'null') as Partial<SharedDevice> | null
     return v && typeof v.id === 'string' && typeof v.name === 'string' ? { id: v.id, name: v.name } : null
   } catch {
     return null
   }
-})
-export const getSharedDevice = (): SharedDevice | null => sharedNow()
-export const useSharedDevice = (): SharedDevice | null => useSyncExternalStore(subscribe, sharedNow)
+}
+const candidateNow = memo<SharedDevice | null>(CANDIDATE_KEY, parseDevice)
+export const getDeviceCandidate = (): SharedDevice | null => candidateNow()
+export const useDeviceCandidate = (): SharedDevice | null => useSyncExternalStore(subscribe, candidateNow)
 
-const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 40)
+/** Vorgabename aus dem User-Agent: «Tablet», «Handy» oder «PC». iPadOS meldet sich wie ein Mac, verrät sich aber durch Berührung. */
+export function defaultDeviceName(userAgent: string, touchPoints = 0): string {
+  const ua = userAgent.toLowerCase()
+  if (ua.includes('ipad') || ua.includes('tablet') || (ua.includes('android') && !ua.includes('mobile'))) return 'Tablet'
+  if (ua.includes('macintosh') && touchPoints > 1) return 'Tablet'
+  if (ua.includes('mobile') || ua.includes('iphone')) return 'Handy'
+  return 'PC'
+}
 
-/** Dieses Gerät zum gemeinsamen Gerät machen (oder umbenennen; die Kennung bleibt). */
-export function setSharedDevice(name: string): void {
-  const id = getSharedDevice()?.id ?? crypto.randomUUID()
-  write(SHARED_KEY, JSON.stringify({ id, name: cleanName(name) || 'Tablet' }))
+/** Den Kandidaten holen, beim ersten Gebrauch anlegen. */
+export function ensureDeviceCandidate(): SharedDevice {
+  const have = getDeviceCandidate()
+  if (have) return have
+  const nav = typeof navigator === 'undefined' ? null : navigator
+  const c = { id: crypto.randomUUID(), name: defaultDeviceName(nav?.userAgent ?? '', nav?.maxTouchPoints ?? 0) }
+  write(CANDIDATE_KEY, JSON.stringify(c))
   emit()
+  return getDeviceCandidate() ?? c
+}
+
+/** Kandidat umbenennen; die Kennung bleibt. */
+export function renameDeviceCandidate(name: string): void {
+  const c = ensureDeviceCandidate()
+  write(CANDIDATE_KEY, JSON.stringify({ id: c.id, name: cleanName(name) || c.name }))
+  emit()
+}
+
+/**
+ * Freigegeben: der Kandidat wird zum gemeinsamen Gerät, mit DERSELBEN Kennung, die an startDevice ging (`device`).
+ * Der Name kommt vom gespeicherten Kandidaten, falls er dazu passt (etwa eben umbenannt).
+ */
+export function adoptDeviceCandidate(device: SharedDevice): SharedDevice {
+  const c = getDeviceCandidate()
+  const name = c && c.id === device.id ? c.name : device.name
+  setSharedDevice(name, device.id)
+  write(CANDIDATE_KEY, null)
+  emit()
+  return getSharedDevice() ?? { id: device.id, name }
 }
 
 /** Wieder ein persönliches Gerät. */
