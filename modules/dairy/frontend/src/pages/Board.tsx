@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStallMode } from '@fmis/core/stallMode'
 import { animalText } from '@fmis/core/earTag'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigationType, useSearchParams } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { animalProvider, refreshHerdData, type AnimalRef } from '@fmis/core/animals'
 import { useHasPermission } from '@fmis/core/AuthContext'
@@ -41,6 +41,7 @@ import { ViewTabs } from '../components/ViewSwitch'
 import QueryInput, { QueryChips } from '@fmis/core/query/QueryInput'
 import SortMenu from '@fmis/core/query/SortMenu'
 import { QUERY_SORT_KEY, useListQuery } from '@fmis/core/query/useListQuery'
+import { isAnimalPath, readBoardSession, sessionToRestore, writeBoardSession } from '../lib/boardSession'
 import { BOARD_EXAMPLES, boardPresets, boardTexts, QUERY_FIELDS, type QueryContext } from '../lib/boardQuery'
 import { buildLanes, loadList, moveKey, orderColumns, saveList } from '../lib/columnLayout'
 import { useColumnReorder } from '../hooks/useColumnReorder'
@@ -101,6 +102,9 @@ export default function Board({ moduleKey }: { moduleKey: string }) {
   return <BoardPage key={generation} moduleKey={moduleKey} reload={() => setGeneration((g) => g + 1)} />
 }
 
+/** Obergrenze (Bilder, rund 2 s) für das Warten auf die Karten beim Zurücksetzen der Scroll-Position */
+const RESTORE_FRAMES = 120
+
 function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => void }) {
   const db = useDb()
   const species = speciesOf(moduleKey)
@@ -112,6 +116,13 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
 
   // Stallmodus: eine Spalte je Bildschirmbreite, grössere Karten (components/BoardCardView.tsx)
   const stall = useStallMode()
+  // Sprung aus dem Einzeltier (?gruppe=herde:<id>&tier=<id>): die Gruppe steht im Blick, das Tier ist hervorgehoben
+  const [params] = useSearchParams()
+  // Zustand wie beim Verlassen (lib/boardSession.ts): einmal beim Öffnen gelesen; ein Sprung aus der Adresse hat Vorrang
+  const navigationType = useNavigationType()
+  const [restore] = useState(() =>
+    sessionToRestore(readBoardSession(moduleKey), { addressJump: params.has('gruppe') || params.has('tier'), navigationPop: navigationType === 'POP' }),
+  )
   const [lambMilkSettings, setLambMilkSettings] = useState<LambMilkSettings>(() => loadLambMilkSettings(moduleKey))
   const { data } = useQuery((pg) => loadBoard(pg, species, today, lambMilkSettings), [species, today, lambMilkSettings])
   const [herd, setHerd] = useState<HerdData | null>(null)
@@ -217,7 +228,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   // Fleischwert (nur Schafe): geschätzter Schlachterlös je Tier und Summe je Spalte, mit Proviande-Preisen
   const [showLegend, setShowLegend] = useState(false)
   // Handy: Werkzeuge (Sortieren, Spalten, Einstellungen) aufgeklappt
-  const [toolsOpen, setToolsOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(restore.toolsOpen)
   const [editGroup, setEditGroup] = useState<string | null>(null)
   const [editList, setEditList] = useState<string | null>(null)
   // ⋮ ohne Umbenennen/Löschen («Ohne Gruppe», ohne Berechtigung): nur Export; Schlüssel der Spalte
@@ -321,7 +332,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     }),
     [groups, lists, meatAll, milkFeedById, today],
   )
-  const q = useListQuery({ storage: `${moduleKey}_board`, fields: QUERY_FIELDS, ctx: queryCtx, texts: boardTexts, defaultSort: 'nr', validSorts: SORTS.map((x) => x.key) })
+  const q = useListQuery({ storage: `${moduleKey}_board`, fields: QUERY_FIELDS, ctx: queryCtx, texts: boardTexts, defaultSort: 'nr', validSorts: SORTS.map((x) => x.key), initial: { text: restore.text, overridden: restore.sortOverridden } })
   const sort = q.sortKey
   // Sortierter Wert steht auf der Karte, auch wenn das Feld nicht gewählt ist (in beiden Modi)
   const autoField = useMemo<CardFieldKey | null>(() => {
@@ -389,8 +400,6 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
 
   const [hidden, setHidden] = useState<Set<string>>(() => readHidden(moduleKey))
   const [showColumns, setShowColumns] = useState(false)
-  // Sprung aus dem Einzeltier (?gruppe=herde:<id>&tier=<id>): die Gruppe steht im Blick, das Tier ist hervorgehoben
-  const [params] = useSearchParams()
   const jumpGroup = params.get('gruppe')?.replace(/^herde:/, '') ?? null
   const jumpTier = params.get('tier')
   const jumpKey = jumpGroup ? columnKey('group', jumpGroup) : null
@@ -413,7 +422,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   }
   const kindShown = (kind: string) => kinds === 'beides' || (kinds === 'gruppen' ? kind === 'group' : kind === 'list')
   const visibleColumns = columns.filter((c) => (kindShown(c.kind) && !hidden.has(c.key)) || c.key === jumpKey)
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(restore.selected))
   // Kartenfeld «Zuchtauswahl» angetippt
   const [choiceFor, setChoiceFor] = useState<BoardCard | null>(null)
   // Rindvieh, aufgeklappte Karte mit Fleischwert: klassieren (CH-TAX) oder Gewicht erfassen, gleiche Dialoge wie die Tierseite
@@ -422,7 +431,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     const tax = carcassFor ? [...(cattleData?.inputs.get(carcassFor.id)?.chtax ?? [])].sort((a, b) => b.date.localeCompare(a.date))[0] : undefined
     return tax ? { f: tax.fleshiness, fat: tax.fat } : null
   }, [carcassFor, cattleData])
-  const [open, setOpen] = useState<Set<string>>(new Set())
+  const [open, setOpen] = useState<Set<string>>(() => new Set(restore.open))
   const toggle = (set: Set<string>, id: string) => {
     const next = new Set(set)
     if (next.has(id)) next.delete(id)
@@ -648,6 +657,73 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   }
 
   const loading = !data || !herd || !refs
+
+  // Zustand für die Rückkehr merken (lib/boardSession.ts): Suchtext, Werkzeuge, Aufgeklapptes, Auswahl laufend; die
+  // Scroll-Positionen beim Scrollen (kurz verzögert) und beim Verlassen, dazu ob es zu einer Tier-Seite ging
+  useEffect(() => {
+    writeBoardSession(moduleKey, { text: q.text, sortOverridden: q.overridden, toolsOpen, open: [...open], selected: [...selected], leftToAnimal: false })
+  }, [moduleKey, q.text, q.overridden, toolsOpen, open, selected])
+  useEffect(() => () => writeBoardSession(moduleKey, { leftToAnimal: isAnimalPath(window.location.pathname, moduleKey) }), [moduleKey])
+  const scrollPos = useRef({ y: restore.scrollY, x: restore.scrollX })
+  // gemerkte Position noch nicht gesetzt: solange zählen Scroll-Ereignisse nicht
+  const restoring = useRef(restore.scrollY > 0 || restore.scrollX > 0)
+  useEffect(() => {
+    if (loading) return
+    const s = scroller.current
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const save = () => writeBoardSession(moduleKey, { scrollY: scrollPos.current.y, scrollX: scrollPos.current.x })
+    const onScroll = () => {
+      // beim Verlassen kann die Seite noch einmal springen (kürzer geworden): dann nicht mehr mitschreiben
+      if (restoring.current || !s?.isConnected) return
+      scrollPos.current = { y: window.scrollY, x: s.scrollLeft }
+      clearTimeout(timer)
+      timer = setTimeout(save, 200)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    s?.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('scroll', onScroll)
+      s?.removeEventListener('scroll', onScroll)
+      save()
+    }
+  }, [loading, moduleKey])
+  // Zurück auf die gemerkte Position, sobald die Karten da sind: je Bild prüfen, ob die Seite (und die Spaltenleiste) schon
+  // so weit reicht, höchstens RESTORE_FRAMES Bilder lang; eine Berührung oder Taste des Benutzers bricht ab
+  useEffect(() => {
+    if (loading || !restoring.current) return
+    const target = { ...scrollPos.current }
+    let frames = 0
+    let raf = 0
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+    const cancel = () => {
+      cancelAnimationFrame(raf)
+      events.forEach((e) => window.removeEventListener(e, finish))
+    }
+    const finish = () => {
+      cancel()
+      restoring.current = false
+      const s = scroller.current
+      scrollPos.current = { y: window.scrollY, x: s?.scrollLeft ?? 0 }
+    }
+    const step = () => {
+      const s = scroller.current
+      const root = document.documentElement
+      const fitsY = root.scrollHeight - window.innerHeight >= target.y
+      const fitsX = !s || s.scrollWidth - s.clientWidth >= target.x
+      if ((fitsY && fitsX) || ++frames >= RESTORE_FRAMES) {
+        if (s) s.scrollLeft = target.x
+        window.scrollTo({ top: target.y })
+        finish()
+        return
+      }
+      raf = requestAnimationFrame(step)
+    }
+    events.forEach((e) => window.addEventListener(e, finish, { passive: true }))
+    raf = requestAnimationFrame(step)
+    // nur abbrechen: im Entwicklungsmodus (StrictMode) läuft der Effekt gleich noch einmal
+    return cancel
+  }, [loading])
   useEffect(() => {
     if (loading || !jumpKey) return
     if (jumpTier) setOpen((o) => (o.has(`${jumpKey}:${jumpTier}`) ? o : new Set([...o, `${jumpKey}:${jumpTier}`])))
@@ -839,7 +915,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     s.scrollTo({ left: s.scrollLeft + col.getBoundingClientRect().left - s.getBoundingClientRect().left })
     pageToCards()
   }
-  const scrolledToCards = useRef(false)
+  const scrolledToCards = useRef(restoring.current)
   useEffect(() => {
     if (loading || scrolledToCards.current || window.innerWidth >= 640 || jumpKey) return
     scrolledToCards.current = true

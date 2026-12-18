@@ -22,7 +22,8 @@ function write(key: string, value: string): void {
  * Sortierung: Passt eine Bedingung zu einem Zahlenfeld (z.B. «ZZ > 200»), schlägt die Liste «nach diesem Feld» vor
  * (Schlüssel `__query`) und das Sortierfeld blinkt kurz. Wer selbst eine Sortierung wählt, übersteuert den Vorschlag für diese
  * Formel; mit dem Kontrollkästchen im Sortierfeld lässt sich die Automatik abschalten (je Gerät gemerkt).
- * `storage` = Schlüsselvorsatz im localStorage, z.B. «dairy_schafe_animals». */
+ * `storage` = Schlüsselvorsatz im localStorage, z.B. «dairy_schafe_animals». Mit `initial` beginnt die Liste mit einem
+ * gemerkten Suchtext (und übersteuertem Vorschlag), z.B. beim Zurückkehren auf die Seite; `overridden` liefert diesen Stand. */
 export function useListQuery<R, C>({
   storage,
   fields,
@@ -30,6 +31,7 @@ export function useListQuery<R, C>({
   texts,
   defaultSort,
   validSorts,
+  initial,
 }: {
   storage: string
   fields: QueryField<R, C>[]
@@ -38,8 +40,10 @@ export function useListQuery<R, C>({
   defaultSort: string
   /** Schlüssel der Sortierungen der Liste (unbekannte gespeicherte Werte fallen auf `defaultSort`) */
   validSorts: string[]
+  /** Anfangszustand (nur beim ersten Rendern gelesen) */
+  initial?: { text?: string; overridden?: string | null }
 }) {
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => initial?.text ?? '')
   const parsed: ParsedQuery<R, C> = useMemo(() => parseQuery(fields, text), [fields, text])
   const [manual, setManual] = useState(() => {
     const v = read(`${storage}_sort`, defaultSort)
@@ -48,7 +52,7 @@ export function useListQuery<R, C>({
   const [autoOn, setAutoOnState] = useState(() => read(`${storage}_sort_auto`, '1') === '1')
   const suggestion = useMemo(() => suggestSort(parsed), [parsed])
   const sig = suggestion ? `${suggestion.field.key}:${suggestion.desc ? 'd' : 'a'}` : null
-  const [overridden, setOverridden] = useState<string | null>(null)
+  const [overridden, setOverridden] = useState<string | null>(() => initial?.overridden ?? null)
   const auto: SortSuggestion<R, C> | null = autoOn && suggestion && overridden !== sig ? suggestion : null
   const sortKey = auto ? QUERY_SORT_KEY : manual
 
@@ -87,5 +91,5 @@ export function useListQuery<R, C>({
   const match = useCallback((row: R) => matchesQuery(row, parsed, ctx, texts), [parsed, ctx, texts])
   const queryCompare = useMemo(() => (auto ? sortBySuggestion(auto, ctx) : null), [auto, ctx])
 
-  return { text, setText, parsed, match, sortKey, setSort, auto, suggestion, flash, autoOn, setAutoOn, queryCompare }
+  return { text, setText, parsed, match, sortKey, setSort, auto, suggestion, flash, autoOn, setAutoOn, queryCompare, overridden }
 }
