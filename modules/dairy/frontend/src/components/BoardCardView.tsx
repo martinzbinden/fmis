@@ -5,7 +5,7 @@ import { colorOf } from '@fmis/core/filters/filterModel'
 import { TvdNr } from '@fmis/core/AnimalTag'
 import { animalText } from '@fmis/core/earTag'
 import { tierInfoPath } from '../lib/animalLinks'
-import { areaLabel, breedingBadge, choiceValue, SEX_LABEL, weanedOfLastLitter, type BoardCard } from '../lib/board'
+import { areaLabel, breedingBadge, choiceValue, SEX_LABEL, litterOfCard, type BoardCard } from '../lib/board'
 import { fmtAge, fmtDate } from '../lib/format'
 import { RESULT_LABEL, METHOD_LABEL } from '../lib/pregnancy'
 import { speciesTerms } from '../lib/species'
@@ -24,7 +24,7 @@ import SearchPick from '@fmis/core/SearchPick'
 import { fmtCells } from '../lib/culling'
 import { MilkFeedChip } from './MilkFeedChip'
 import type { MilkFeed, MilkFeedSettings, MilkSample } from '../lib/milkFeed'
-import NursingLambs, { WeanedLambs } from './NursingLambs'
+import { LitterLambs } from './NursingLambs'
 import { VERDICT_LABEL, type Verdict, type VerdictResult } from '../lib/cardVerdict'
 
 const CHOICE_TONE: Record<string, string> = {
@@ -234,14 +234,14 @@ export default function BoardCardView({
               </span>
             )}
             {card.dry && <span className="rounded bg-gray-200 px-1.5 py-0.5 text-gray-800">trocken</span>}
-            <NursingLambs count={card.nursing} young={terms.singular === 'Aue' ? 'Lämmer' : 'Kälber'} />
+            {(() => {
+              const litter = litterOfCard(card)
+              return litter && <LitterLambs litter={litter} sheep={terms.singular === 'Aue'} width={21} />
+            })()}
             {(card.bucketLambs ?? 0) > 0 && (
               <span className="rounded bg-sky-50 px-1.5 py-0.5 text-sky-900" title={`${card.bucketLambs} ${terms.singular === 'Aue' ? 'Lamm/Lämmer' : 'Kalb/Kälber'} am Eimer: bei der Mutter, saugt aber nicht`}>
                 🪣 {card.bucketLambs}
               </span>
-            )}
-            {fields.includes('weaned') && card.litterAlive != null && (
-              <WeanedLambs count={weanedOfLastLitter(card)} alive={card.litterAlive} dead={card.litterDead ?? 0} young={terms.singular === 'Aue' ? 'Lämmer' : 'Kälber'} />
             )}
             {card.reasons.length > 0 && <span className="rounded bg-red-100 px-1.5 py-0.5 text-red-900">⚠ {card.reasons.length}</span>}
             {pendingTo && <span className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950">→ {pendingTo} (Entwurf)</span>}

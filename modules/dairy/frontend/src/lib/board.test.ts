@@ -222,6 +222,14 @@ describe('Abgesetzte Lämmer letzter Wurf', () => {
     expect(weanedOfLastLitter({ litterAlive: 1, nursing: 2 })).toBe(0)
     expect(weanedOfLastLitter({ litterAlive: null, nursing: 0 })).toBe(0)
   })
+
+  it('litterOfCard: Wurf als Lamm-Symbole', async () => {
+    const { litterOfCard } = await import('./board')
+    expect(litterOfCard({ litterAlive: 3, litterDead: 1, nursing: 1, bucketLambs: 1 })?.young).toEqual(['saugt', 'eimer', 'weg', 'tot'])
+    expect(litterOfCard({ litterAlive: 2, litterDead: null, nursing: 5, bucketLambs: 0 })?.young).toEqual(['saugt', 'saugt'])
+    expect(litterOfCard({ litterAlive: null, litterDead: null, nursing: 2 })?.young).toEqual(['saugt', 'saugt'])
+    expect(litterOfCard({ litterAlive: null, litterDead: null, nursing: 0 })).toBeNull()
+  })
 })
 
 describe('Badge Belegung / Trächtigkeit', () => {

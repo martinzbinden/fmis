@@ -16,6 +16,7 @@ import { daysBetween } from './format'
 import type { PregnancyStatus } from './pregnancy'
 import type { Watchlist, WatchlistEntry } from './watchlists'
 import type { Preselection } from './lambRecommendation'
+import type { LitterInfo, YoungState } from './milkRowInfo'
 
 export interface BoardCard {
   id: string
@@ -202,6 +203,23 @@ const isDead = (o: { stillborn: boolean; died_24h: boolean; died_on: string | nu
  * geschlachtete zählen mit, sie haben die Aufzucht geschafft. */
 export function weanedOfLastLitter(c: Pick<BoardCard, 'litterAlive' | 'nursing' | 'bucketLambs'>): number {
   return c.litterAlive == null ? 0 : Math.max(0, c.litterAlive - c.nursing - (c.bucketLambs ?? 0))
+}
+
+/** Der letzte Wurf einer Karte als Lamm-Symbole (wie in der Milchwägung): saugend, am Eimer, abgesetzt, tot. Die Zahl der
+ * Saugenden stammt von allen Jungen der Mutter, wird hier aber auf die lebend Geborenen des letzten Wurfs begrenzt.
+ * Ohne erfasste Geburt zeigt die Karte nur die Saugenden; ohne beides null. */
+export function litterOfCard(c: Pick<BoardCard, 'litterAlive' | 'litterDead' | 'nursing' | 'bucketLambs'>): LitterInfo | null {
+  if (c.litterAlive == null) return c.nursing > 0 ? { birthDate: '', young: Array<YoungState>(c.nursing).fill('saugt') } : null
+  const saugt = Math.min(c.nursing, c.litterAlive)
+  const eimer = Math.min(c.bucketLambs ?? 0, c.litterAlive - saugt)
+  const weg = c.litterAlive - saugt - eimer
+  const young: YoungState[] = [
+    ...Array<YoungState>(saugt).fill('saugt'),
+    ...Array<YoungState>(eimer).fill('eimer'),
+    ...Array<YoungState>(weg).fill('weg'),
+    ...Array<YoungState>(c.litterDead ?? 0).fill('tot'),
+  ]
+  return young.length ? { birthDate: '', young } : null
 }
 
 /** Mittlere Tage zwischen aufeinanderfolgenden Geburten; null unter 2 Geburten. */

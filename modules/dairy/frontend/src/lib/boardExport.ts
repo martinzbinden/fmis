@@ -182,7 +182,8 @@ const FIELD_ORDER: ExportField[] = ['weaned', 'growth', 'due', 'weighings', 'con
 
 /** Tabelle (Kopf und Zeilen) aus den Karten einer Spalte, in ihrer Reihenfolge, mit den gewählten Eigenschaften. */
 export function buildExportTable(cards: BoardCard[], fields: readonly CardFieldKey[], extras: (c: BoardCard) => CardExtras): ExportTable {
-  const cols = [...BASE, ...FIELD_ORDER.filter((k) => fields.includes(k)).flatMap((k) => FIELD_COLUMNS[k])]
+  // der letzte Wurf steht auf jeder Karte (Lamm-Symbole): seine Spalten kommen immer mit
+  const cols = [...BASE, ...FIELD_ORDER.filter((k) => k === 'weaned' || fields.includes(k)).flatMap((k) => FIELD_COLUMNS[k])]
   return {
     head: cols.map((c) => c.label),
     numeric: cols.map((c) => !!c.numeric),

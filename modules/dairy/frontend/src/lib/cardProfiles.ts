@@ -22,7 +22,7 @@ export function profileLabel(p: CardProfile, species: FieldSpecies): string {
 
 /** Vorgaben je Profil, Wichtigstes zuerst (angezeigt wird in der festen Reihenfolge der Karte). */
 export const PROFILE_DEFAULTS: Record<CardProfile, CardFieldKey[]> = {
-  laktierend: ['weighings', 'contents', 'milkCurve', 'lambing', 'milk', 'scc', 'spark', 'weaned'],
+  laktierend: ['weighings', 'contents', 'milkCurve', 'lambing', 'milk', 'scc', 'spark'],
   lamm: ['growth', 'choice', 'lambValue'],
   galt: ['due', 'service', 'milk', 'scc', 'spark', 'litter'],
   bock: ['zw', 'meat'],

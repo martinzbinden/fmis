@@ -3,7 +3,7 @@ import Modal from '@fmis/core/Modal'
 import BoardCardView from './BoardCardView'
 import LactationSpark from './LactationSpark'
 import type { SccLevel } from '../lib/herdContext'
-import NursingLambs, { WeanedLambs } from './NursingLambs'
+import { LitterLambs } from './NursingLambs'
 import type { BoardCard } from '../lib/board'
 import type { CardFieldKey } from '../lib/cardFields'
 import type { MeatValue } from '../lib/meatValue'
@@ -87,7 +87,7 @@ const SAMPLE_CATTLE_MEAT: MeatValue = {
   net: 3000,
   basis: { classLabel: 'VK T3', classAssumed: true, classNote: 'nicht klassiert, Annahme T3', liveKg: 625, yieldPct: 0.48, weightMeasured: false, weightNote: 'Messband', priceNote: 'VK T3 10.00', priceWeek: 'Proviande', fees: 0 },
 }
-const ALL_FIELDS: CardFieldKey[] = ['weaned', 'lambMilk', 'milk', 'scc', 'spark', 'ltl', 'zw', 'litter', 'interval', 'weighings', 'contents', 'milkCurve', 'meat']
+const ALL_FIELDS: CardFieldKey[] = ['lambMilk', 'milk', 'scc', 'spark', 'ltl', 'zw', 'litter', 'interval', 'weighings', 'contents', 'milkCurve', 'meat']
 // erfundene Milch dieser Laktation: Prüfungen voll, Milchwägungen (× Melkungen) hohl
 const SAMPLE_MILK: MilkCurvePoint[] = [
   { date: '2026-10-28', dim: 7, kg: 1.6, official: false },
@@ -224,11 +224,8 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
         <Item title="Ausmerzgründe" sample={chip('bg-red-100 text-red-900', '⚠ 1')}>
           Anzahl Gründe der Ausmerzliste (z.B. Zellzahl, Fruchtbarkeit). Aufgeklappt stehen sie im Klartext.
         </Item>
-        <Item title={`Saugende ${young}`} sample={<NursingLambs count={2} young={young} />}>
-          Grün gefüllte Tiere: so viele {young} laufen jetzt mit der Mutter mit und saugen (unter 120 Tagen, nicht abgesetzt).
-        </Item>
-        <Item title={`Abgesetzte ${young}`} sample={<WeanedLambs count={2} alive={3} dead={0} young={young} />}>
-          Blaue Umriss-Tiere mit Haken: «2/3» = von 3 lebend geborenen {young} des letzten Wurfs wurden 2 erfolgreich abgesetzt. Verkaufte oder geschlachtete zählen mit, verendete nicht.
+        <Item title="Letzter Wurf" sample={<LitterLambs litter={{ birthDate: '', young: ['saugt', 'weg', 'tot'] }} sheep={sheep} width={21} />}>
+          Ein Symbol je Junges des letzten Wurfs. Kräftig = saugt noch (läuft mit der Mutter mit, unter 120 Tagen, nicht abgesetzt), blass = abgesetzt oder am Eimer, blass und rot durchgestrichen = tot (Totgeburt oder verendet). Verkaufte oder geschlachtete gelten als abgesetzt. Antippen oder darauf zeigen nennt die Zahlen als Satz.
         </Item>
         {sheep && (
           <Item title="Fleischwert" sample={chip('bg-stone-200 text-stone-900', '≈ 159 Fr.')}>

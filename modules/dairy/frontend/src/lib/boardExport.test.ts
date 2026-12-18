@@ -39,22 +39,23 @@ const measure: Measure = (t, s, b) => t.length * s * (b ? 0.55 : 0.5)
 describe('Tabelle', () => {
   it('Grundspalten immer, Werte als Text, fehlende leer', () => {
     const t = buildExportTable([card({ name: 'Testa', sex: 'm', birthDate: null, laufNr: null })], [], () => ({}))
-    expect(t.head).toEqual(['Laufnummer', 'TVD-Nr.', 'Name', 'Geschlecht', 'Geburtsdatum'])
-    expect(t.rows).toEqual([['', 'CH 999.0000.0001.1', 'Testa', 'männlich', '']])
+    // der letzte Wurf steht auf jeder Karte: seine drei Spalten kommen immer mit
+    expect(t.head).toEqual(['Laufnummer', 'TVD-Nr.', 'Name', 'Geschlecht', 'Geburtsdatum', 'Abgesetzt letzter Wurf', 'Lebend geboren letzter Wurf', 'Verendet letzter Wurf'])
+    expect(t.rows).toEqual([['', 'CH 999.0000.0001.1', 'Testa', 'männlich', '', '', '', '']])
     expect(t.bold[0]).toBe(true)
   })
 
   it('Milch und Zellzahl: mehrteilig, gleiche Rundung wie die Karte, Minigrafik ohne Spalte', () => {
     const t = buildExportTable([card({ idxPerformance: 104.6, performanceRel: 1.123, trend: 'steigend', scc12m: 123.4567, idxScc: 98.2, sccRelPeers: 87 })], ['spark', 'scc', 'milk'], () => ({}))
-    expect(t.head.slice(5)).toEqual(['Milch Index', 'Milch % Gleichaltrige', 'Milch Tendenz', 'Zellzahl Ø 12 Mt. (Zellen/ml)', 'Zellzahl Index', 'Zellzahl % Gleichaltrige'])
-    expect(t.rows[0].slice(5)).toEqual(['105', '112', 'steigend', '123457', '98', '87'])
-    expect(t.numeric.slice(5)).toEqual([true, true, false, true, true, true])
+    expect(t.head.slice(8)).toEqual(['Milch Index', 'Milch % Gleichaltrige', 'Milch Tendenz', 'Zellzahl Ø 12 Mt. (Zellen/ml)', 'Zellzahl Index', 'Zellzahl % Gleichaltrige'])
+    expect(t.rows[0].slice(8)).toEqual(['105', '112', 'steigend', '123457', '98', '87'])
+    expect(t.numeric.slice(8)).toEqual([true, true, false, true, true, true])
   })
 
   it('Belegung: Datum, bis, Art, Vater, Tage, Anzahl', () => {
     const t = buildExportTable([card({ lastService: { date: '2026-10-01', to: '2026-10-20', kind: 'natursprung', sire: 'Bock X', daysAgo: 69 }, servicesSinceBirth: 2 }), card({ id: 'a2' })], ['service'], () => ({}))
-    expect(t.rows[0].slice(5)).toEqual(['01.10.2026', '20.10.2026', 'Natursprung', 'Bock X', '69', '2'])
-    expect(t.rows[1].slice(5)).toEqual(['', '', '', '', '', ''])
+    expect(t.rows[0].slice(8)).toEqual(['01.10.2026', '20.10.2026', 'Natursprung', 'Bock X', '69', '2'])
+    expect(t.rows[1].slice(8)).toEqual(['', '', '', '', '', ''])
   })
 
   it('Werte aus Nebentabellen kommen vom Aufrufer (Fleischwert, Wägung, Zucht-Mehrwert)', () => {
