@@ -118,7 +118,10 @@ class DeviceSessions(unittest.TestCase):
         self.assertEqual((status, len(body["rejected"])), (200, 2), body)
         for r in body["rejected"]:
             self.assertEqual(r["reason"], "forbidden")
-            self.assertNotIn("revert", r)
+            # nie ein Auftrag zum Verwerfen, auch kein Stand des Servers zum Überschreiben
+            # (test_sync_revert_db.py: dieselbe Ablehnung an ein persönliches Gerät trägt revert true)
+            self.assertIs(r["revert"], False)
+            self.assertIsNone(r["current"])
 
     def test_end_from_afar_and_expiry(self) -> None:
         token, s = self._release()

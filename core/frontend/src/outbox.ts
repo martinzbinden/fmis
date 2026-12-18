@@ -27,6 +27,8 @@ export interface RejectedRow {
   current?: Record<string, unknown> | null
   /** Gerät soll die Eingabe verwerfen (fehlendes Recht); current null = gibt es auf dem Server nicht */
   revert?: boolean
+  /** nur auf dem Gerät gesetzt (revertRejected): Zurücknehmen misslungen, die Eingabe steht noch da */
+  kept?: boolean
 }
 
 export async function readOutbox(pg: PGlite): Promise<OutboxEntry[]> {
@@ -61,7 +63,9 @@ export async function clearSent(pg: PGlite, sent: OutboxEntry[], rejected: Rejec
  * das Gerät dieselbe Änderung jede Minute erneut senden und die Zeile bliebe
  * lokal anders als auf dem Server. Abgelehnt wegen ungültiger Daten bleibt
  * dagegen stehen (könnte ein vorübergehender Serverfehler sein — nie Eingaben
- * wegwerfen, die vielleicht nur später ankommen). Gibt die zurückgenommenen Zeilen zurück. */
+ * wegwerfen, die vielleicht nur später ankommen). Gibt die zurückgenommenen Zeilen zurück.
+ * Misslingt das Zurücknehmen einer Zeile, bleibt sie unverändert in der Outbox und bekommt in
+ * `rejected` das Kennzeichen `kept`, damit die Meldung stimmt. */
 export async function revertRejected(
   pg: PGlite,
   rejected: RejectedRow[],
@@ -73,33 +77,46 @@ export async function revertRejected(
     if (!columns) continue
     const byFrist = r.reason === 'frist' && !!r.current
     if (!byFrist && !r.revert) continue
-    if (r.current) {
-      const colList = columns.map((c) => `"${c}"`).join(', ')
-      const placeholders = columns.map((_, i) => `$${i + 1}`).join(', ')
-      const setClause = columns
-        .filter((c) => c !== 'id')
-        .map((c) => `"${c}" = excluded."${c}"`)
-        .join(', ')
-      await pg.query(
-        `insert into "${r.table}" (${colList}) values (${placeholders})
-         on conflict (id) do update set ${setClause}`,
-        columns.map((c) => r.current![c] ?? null),
-      )
-    } else {
-      await pg.query(`delete from "${r.table}" where id = $1`, [r.id])
-    }
-    await pg.query('delete from sync_outbox where table_name = $1 and row_id = $2', [r.table, r.id])
-    if (r.revert && r.table !== 'data_history' && syncTables.data_history) {
-      // noch nicht gesendeter Verlauf zu dieser Eingabe: beschreibt nie Geschehenes
-      await pg.query(
-        `delete from data_history h using sync_outbox o
-         where o.table_name = 'data_history' and o.row_id = h.id and h.table_name = $1 and h.row_id = $2`,
-        [r.table, r.id],
-      )
-      await pg.query(
-        `delete from sync_outbox o where o.table_name = 'data_history'
-         and not exists (select 1 from data_history h where h.id = o.row_id)`,
-      )
+    try {
+      // Eine Transaktion je Zeile: ganz zurückgenommen oder gar nicht.
+      await pg.transaction(async (tx) => {
+        if (r.current) {
+          const colList = columns.map((c) => `"${c}"`).join(', ')
+          const placeholders = columns.map((_, i) => `$${i + 1}`).join(', ')
+          const setClause = columns
+            .filter((c) => c !== 'id')
+            .map((c) => `"${c}" = excluded."${c}"`)
+            .join(', ')
+          await tx.query(
+            `insert into "${r.table}" (${colList}) values (${placeholders})
+             on conflict (id) do update set ${setClause}`,
+            columns.map((c) => r.current![c] ?? null),
+          )
+        } else {
+          await tx.query(`delete from "${r.table}" where id = $1`, [r.id])
+        }
+        await tx.query('delete from sync_outbox where table_name = $1 and row_id = $2', [r.table, r.id])
+        if (r.revert && r.table !== 'data_history' && syncTables.data_history) {
+          // noch nicht gesendeter Verlauf zu dieser Eingabe: beschreibt nie Geschehenes
+          await tx.query(
+            `delete from data_history h using sync_outbox o
+             where o.table_name = 'data_history' and o.row_id = h.id and h.table_name = $1 and h.row_id = $2`,
+            [r.table, r.id],
+          )
+          await tx.query(
+            `delete from sync_outbox o where o.table_name = 'data_history'
+             and not exists (select 1 from data_history h where h.id = o.row_id)`,
+          )
+        }
+      })
+    } catch (err) {
+      // Zurücknehmen misslungen (z.B. stösst der Stand des Servers an ein eindeutiges Feld einer anderen
+      // lokalen Zeile): Eingabe und Outbox-Eintrag bleiben stehen wie vor dieser Antwort, und der Abgleich
+      // läuft weiter. Ein Fehler hier darf nie den Pull verhindern. Gemeldet wird die Zeile als abgelehnt,
+      // nicht als verworfen (describeRejected).
+      console.error(`Zurücknehmen misslungen (${r.table})`, err)
+      r.kept = true
+      continue
     }
     reverted.push(r)
   }
@@ -111,7 +128,7 @@ export function describeRejected(rejected: RejectedRow[]): string {
   const first = rejected[0]
   const n = rejected.length
   const what = first.reason === 'forbidden' ? 'fehlendes Schreibrecht' : (translateDbError(first.detail) ?? first.detail)
-  if (first.reason === 'frist') return `${first.detail} — die Änderung wurde zurückgenommen (${first.table}).`
-  if (first.revert) return `Dafür fehlt dir das Recht — ${n === 1 ? 'die Eingabe wurde' : `${n} Eingaben wurden`} verworfen (${first.table}).`
+  if (first.reason === 'frist' && !first.kept) return `${first.detail} — die Änderung wurde zurückgenommen (${first.table}).`
+  if (first.revert && !first.kept) return `Dafür fehlt dir das Recht — ${n === 1 ? 'die Eingabe wurde' : `${n} Eingaben wurden`} verworfen (${first.table}).`
   return `${n} ${n === 1 ? 'Eintrag wurde' : 'Einträge wurden'} vom Server abgelehnt — alle anderen Änderungen sind gesichert. ${first.table}: ${what}`
 }

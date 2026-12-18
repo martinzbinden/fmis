@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from core.backend.fmis_core.auth import CurrentUser, require_auth
 from core.backend.fmis_core.db import get_pool
-from core.backend.fmis_core.sync_push import push_rows
+from core.backend.fmis_core.sync_push import PushRequest, PushResponse, push_rows
 from core.backend.fmis_core.sync_stamps import pull_cursor
 from . import overlays
 from .tables import FRIST_TABLES, GEOMETRY_COLUMNS, SYNC_TABLES, TABLE_AREA
@@ -18,24 +18,6 @@ pool = get_pool("bau")
 router = APIRouter()
 # Grundlagen (Leitungskataster …): Hochladen und Bilder, unter /sync/ wegen Traefik
 router.include_router(overlays.router)
-
-
-class PushRequest(BaseModel):
-    tables: dict[str, list[dict[str, Any]]]
-
-
-class RejectedRow(BaseModel):
-    table: str
-    id: str
-    reason: str  # forbidden | invalid | unknown_table
-    detail: str
-    # Stand des Servers, wenn die Änderung wegen der Korrekturfrist abgelehnt wurde
-    current: dict[str, Any] | None = None
-
-
-class PushResponse(BaseModel):
-    accepted: dict[str, int]
-    rejected: list[RejectedRow] = []
 
 
 class PullResponse(BaseModel):

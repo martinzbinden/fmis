@@ -24,7 +24,7 @@ class PushKeepsMissingColumnsTest(unittest.TestCase):
         from psycopg_pool import AsyncConnectionPool
 
         from core.backend.fmis_core.auth import CurrentUser
-        from core.backend.fmis_core.sync_push import push_rows
+        from core.backend.fmis_core.sync_push import PushResponse, push_rows
 
         user = CurrentUser(id="u1", email="test@example.org", role="admin", permissions={"test:write"})
         pool = AsyncConnectionPool(DSN, kwargs={"options": f"-c search_path={SCHEMA}"}, open=False)
@@ -81,6 +81,8 @@ class PushKeepsMissingColumnsTest(unittest.TestCase):
                 r = await push_rows(pool, tables, weak, {"offspring": COLS, "notes": ["id"], "data_history": ["id", "table_name", "row_id"]}, areas)
                 self.assertEqual([x["reason"] for x in r["rejected"]], ["forbidden", "forbidden"])
                 self.assertEqual([x.get("revert", False) for x in r["rejected"]], [device is None] * 2)
+                # das Antwortmodell lässt kein Feld weg (sonst erreicht `revert` das Gerät nicht)
+                self.assertEqual(PushResponse(**r).model_dump(exclude_unset=True), r)
             self.assertEqual(await stored(), ("m", "schwarz", None))
         finally:
             async with pool.connection() as conn:

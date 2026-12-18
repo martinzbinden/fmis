@@ -4,8 +4,9 @@ Die Abfragen werden hier nur als Text geprüft. Gegen Postgres läuft `test_sync
 """
 
 import unittest
+from pathlib import Path
 
-from core.backend.fmis_core.sync_push import upsert_sql
+from core.backend.fmis_core.sync_push import PushResponse, upsert_sql
 
 COLS = ["id", "birth_id", "sex", "birth_weight_kg", "updated_at", "color", "tail_length_cm"]
 
@@ -47,6 +48,37 @@ class UpsertSqlTest(unittest.TestCase):
         sql = upsert_sql("fields", ["id", "geom", "updated_at"], {"geom"}, ["id", "geom", "updated_at"])
         self.assertIn("ST_SetSRID(ST_GeomFromGeoJSON(%(geom)s), 4326)", sql)
         self.assertIn('"geom" = excluded."geom"', sql)
+
+
+class ResponseModelTest(unittest.TestCase):
+    """Die Antwort jedes Moduls läuft durch PushResponse: Was das Modell nicht kennt, erreicht das Gerät nicht."""
+
+    RAW = {
+        "accepted": {"expenses": 1},
+        "rejected": [
+            {"table": "expenses", "id": "a", "reason": "forbidden", "detail": "d", "current": None, "revert": True},
+            {"table": "expenses", "id": "b", "reason": "forbidden", "detail": "d", "current": {"id": "b"}, "revert": True},
+            {"table": "expenses", "id": "c", "reason": "frist", "detail": "d", "current": {"id": "c"}},
+            {"table": "expenses", "id": "d", "reason": "invalid", "detail": "d"},
+        ],
+    }
+
+    def test_revert_reaches_the_device(self) -> None:
+        out = PushResponse(**self.RAW).model_dump(mode="json")
+        self.assertEqual([r["revert"] for r in out["rejected"]], [True, True, False, False])
+        self.assertEqual([r["current"] for r in out["rejected"]], [None, {"id": "b"}, {"id": "c"}, None])
+
+    def test_no_field_is_dropped(self) -> None:
+        self.assertEqual(PushResponse(**self.RAW).model_dump(exclude_unset=True), self.RAW)
+
+    def test_modules_do_not_define_their_own_model(self) -> None:
+        files = sorted(Path(__file__).resolve().parents[3].glob("modules/*/backend/app/sync.py"))
+        self.assertTrue(files)
+        for f in files:
+            text = f.read_text()
+            for name in ("PushRequest", "RejectedRow", "PushResponse"):
+                self.assertNotIn(f"class {name}", text, f"{f}: {name} gehört in core/backend/fmis_core/sync_push.py")
+            self.assertIn("from core.backend.fmis_core.sync_push import PushRequest, PushResponse", text, f)
 
 
 if __name__ == "__main__":

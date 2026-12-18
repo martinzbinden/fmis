@@ -15,6 +15,7 @@ from typing import Any, Awaitable, Callable, Iterable, Mapping
 import psycopg
 from fastapi import HTTPException
 from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel
 
 from .auth import CurrentUser
 
@@ -34,6 +35,32 @@ RowGuard = Callable[[Any, str, Mapping[str, Any], CurrentUser], Awaitable[str | 
 # Nach dem Schreiben einer Zeile (gleiche Transaktion), mit dem Stand davor (None = neu):
 # z.B. Benachrichtigungen oder serverseitige Folgeänderungen. Nur für `watch`-Tabellen.
 AfterWrite = Callable[[Any, str, Mapping[str, Any], dict[str, Any] | None, CurrentUser], Awaitable[None]]
+
+
+class PushRequest(BaseModel):
+    tables: dict[str, list[dict[str, Any]]]
+
+
+class RejectedRow(BaseModel):
+    """Eine abgelehnte Zeile, wie sie das Gerät liest (core/frontend/src/outbox.ts, RejectedRow).
+    Hier und nur hier definiert: Die Antwort jedes Moduls läuft durch dieses Modell, und ein Feld, das
+    hier fehlt, erreicht das Gerät nicht. Neue Felder von `reject()` in push_rows deshalb hier nachtragen
+    (test_sync_push.py vergleicht beide)."""
+
+    table: str
+    id: str
+    reason: str  # forbidden | invalid | unknown_table | frist
+    detail: str
+    # Stand des Servers, mit dem das Gerät seine Fassung überschreibt (Korrekturfrist, fehlendes Recht)
+    current: dict[str, Any] | None = None
+    # Gerät soll die Eingabe verwerfen (fehlendes Recht); current null = gibt es auf dem Server nicht.
+    # Nie bei einem freigegebenen Gerät (push_rows, keep_on_device).
+    revert: bool = False
+
+
+class PushResponse(BaseModel):
+    accepted: dict[str, int]
+    rejected: list[RejectedRow] = []
 
 
 class _Veto(Exception):

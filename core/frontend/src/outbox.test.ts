@@ -145,6 +145,35 @@ describe('revertRejected (Korrekturfrist)', () => {
     expect(await ids()).toEqual([])
   })
 
+  it('Antwort des Servers ohne Auftrag (revert false, current null) wirft nichts weg', async () => {
+    await pg.query("insert into weighings values ($1, 70, now(), null)", [B])
+    await put('weighings', B, '2026-10-23T10:20:00Z')
+    const done = await revertRejected(pg, [{ table: 'weighings', id: B, reason: 'forbidden', detail: 'x', current: null, revert: false }], tables)
+    expect(done).toEqual([])
+    expect((await pg.query('select 1 from weighings where id = $1', [B])).rows).toHaveLength(1)
+    expect(await ids()).toEqual([B])
+  })
+
+  it('misslingt das Zurücknehmen einer Zeile, bleibt sie stehen und die übrigen laufen weiter', async () => {
+    await pg.exec('create table marks (id uuid primary key, mark text unique, updated_at timestamptz)')
+    const t = { ...tables, marks: ['id', 'mark', 'updated_at'] }
+    // Stand des Servers für A stösst an das eindeutige Feld der lokalen Zeile B
+    await pg.query("insert into marks values ($1, 'eins', now()), ($2, 'zwei', now())", [A, B])
+    await pg.query("insert into weighings values ($1, 70, now(), null) on conflict (id) do nothing", [C])
+    await put('marks', A, '2026-10-23T10:20:00Z')
+    await put('weighings', C, '2026-10-23T10:20:00Z')
+    const rejected = [
+      { table: 'marks', id: A, reason: 'forbidden', detail: 'x', current: { id: A, mark: 'zwei', updated_at: '2026-10-23T10:00:00Z' }, revert: true },
+      { table: 'weighings', id: C, reason: 'forbidden', detail: 'x', current: null, revert: true },
+    ]
+    const done = await revertRejected(pg, rejected, t)
+    expect(done.map((r) => r.table)).toEqual(['weighings'])
+    expect((await pg.query<{ mark: string }>('select mark from marks where id = $1', [A])).rows[0].mark).toBe('eins')
+    expect(await ids()).toEqual([A])
+    // gemeldet als abgelehnt, nicht als verworfen
+    expect(describeRejected([rejected[0]])).toContain('1 Eintrag wurde vom Server abgelehnt')
+  })
+
   it('verständliche Meldung bei verworfener Eingabe', () => {
     expect(describeRejected([{ table: 'field_declarations', id: A, reason: 'forbidden', detail: 'x', revert: true }])).toContain('Dafür fehlt dir das Recht')
   })
