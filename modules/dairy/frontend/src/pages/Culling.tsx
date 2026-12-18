@@ -25,7 +25,8 @@ import AnimalTag from '@fmis/core/AnimalTag'
 import { tierInfoPath } from '../lib/animalLinks'
 import NumberInput from '@fmis/core/NumberInput'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
-import { loadMilkFeedData, milkFeed, milkFeedInputFor, milkFeedPoints, useMilkFeedSettings, type MilkFeed, type MilkFeedSettings } from '../lib/milkFeed'
+import { loadMilkFeedData, milkFeed, milkFeedInputFor, milkFeedPoints, type MilkFeed, type MilkFeedSettings } from '../lib/milkFeed'
+import { useMilkFeed } from '../hooks/useMilkFeed'
 import { loadLambMilkSettings } from '../lib/lambMilk'
 import { loadRules } from '../lib/stallRules'
 import { MilkFeedChip, MilkFeedSettingsPanel } from '../components/MilkFeedChip'
@@ -80,6 +81,8 @@ interface Row {
   lastBirth: string | null
   /** Milch gegen Futter bis zur nächsten Geburt (lib/milkFeed.ts) */
   milkFeed: MilkFeed
+  /** Werte der Rechnung für dieses Tier (Gruppe heute, sonst Grundwert der Tierart) */
+  milkFeedSettings: MilkFeedSettings
   /** Punkte daraus für den Vorschlag */
   milkFeedPoints: number
   /** Zellzahl je Laktation (rote Linie in der Minigrafik) */
@@ -118,7 +121,8 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
   const [showAll, setShowAll] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showMilkFeed, setShowMilkFeed] = useState(false)
-  const milkFeedSettings = useMilkFeedSettings(moduleKey, species)
+  // je Tier die Werte seiner heutigen Gruppe, ohne Gruppe der Grundwert (hooks/useMilkFeed.ts)
+  const milkFeedSrc = useMilkFeed(moduleKey, species, { members: true })
   const milkData = useQuery((pg) => loadMilkFeedData(pg, todayIso(), loadLambMilkSettings(moduleKey)), [moduleKey]).data
   const weanDay = loadRules(moduleKey, species).absetzenDay
   const [params, setParams] = useSearchParams()
@@ -160,6 +164,7 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
     return contexts
       .map((c) => {
         const reasons = cullingReasons(cullingInput(c, species), thresholds)
+        const mfs = milkFeedSrc.forAnimal(c.animal.id)
         return {
           id: c.animal.id,
           label: animalText(c.animal),
@@ -181,17 +186,18 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
           lastBirth: c.births.map((b) => b.birth_date).sort().at(-1) ?? null,
           sccLevels: c.sccByLactation,
           limit: limitOf(c.animal.id, c.fertility.expected_birth),
+          milkFeedSettings: mfs,
           milkFeed: milkFeed(
             milkData
               ? milkFeedInputFor(milkData, { id: c.animal.id, lastBirth: c.fertility.last_birth, expectedBirth: c.fertility.expected_birth, pregnancy: c.pregnancy }, species, todayIso(), weanDay)
               : { species, today: todayIso(), sample: null, lastBirth: c.fertility.last_birth, dry: false, expectedBirth: c.fertility.expected_birth, pregnancy: c.pregnancy },
-            milkFeedSettings,
+            mfs,
           ),
         }
       })
-      .map((r) => ({ ...r, milkFeedPoints: milkFeedPoints(r.milkFeed.balance, milkFeedSettings.frPerPoint) }))
+      .map((r) => ({ ...r, milkFeedPoints: milkFeedPoints(r.milkFeed.balance, r.milkFeedSettings.frPerPoint) }))
       .sort((a, b) => b.score - a.score || b.reasons.length - a.reasons.length || a.label.localeCompare(b.label))
-  }, [data, thresholds, species, milkData, milkFeedSettings, weanDay, cattle, cattlePrices.prices, moduleKey])
+  }, [data, thresholds, species, milkData, milkFeedSrc, weanDay, cattle, cattlePrices.prices, moduleKey])
 
   const flagged = rows.filter((r) => r.reasons.some((x) => x.weight > 0))
   const visible = showAll || (jumpTo && !flagged.some((r) => r.id === jumpTo)) ? rows : flagged
@@ -316,12 +322,12 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
         </SettingsEditor>
       )}
 
-      {showMilkFeed && <MilkFeedSettingsPanel moduleKey={moduleKey} species={species} value={milkFeedSettings} className="print:hidden" />}
+      {showMilkFeed && <MilkFeedSettingsPanel species={species} calc={milkFeedSrc.calc} className="print:hidden" />}
 
       {loading && !data && <p className="text-center text-gray-500">Lädt…</p>}
 
       {view === 'vorschlag' && data && marks && (
-        <CullingPlanView rows={rows} marks={marks} n={planN} onN={setPlanN} valueThreshold={valueThreshold} onValueThreshold={setValueThreshold} species={species} milkFeedSettings={milkFeedSettings} moduleKey={moduleKey} />
+        <CullingPlanView rows={rows} marks={marks} n={planN} onN={setPlanN} valueThreshold={valueThreshold} onValueThreshold={setValueThreshold} species={species} moduleKey={moduleKey} />
       )}
 
       {view === 'alle' && data && (
@@ -353,7 +359,7 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
               <TrendBadge trend={r.trend} />
             </div>
             <div className="mt-1 text-xs">
-              <MilkFeedChip m={r.milkFeed} s={milkFeedSettings} />
+              <MilkFeedChip m={r.milkFeed} s={r.milkFeedSettings} />
             </div>
             {r.reasons.length > 0 && (
               <div className="mt-2">
@@ -419,11 +425,9 @@ function CullingPlanView({
   valueThreshold,
   onValueThreshold,
   species,
-  milkFeedSettings,
   moduleKey,
 }: {
   moduleKey: string
-  milkFeedSettings: MilkFeedSettings
   rows: Row[]
   marks: Map<string, Mark>
   n: number
@@ -516,7 +520,7 @@ function CullingPlanView({
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                     <span className={`rounded px-1.5 py-0.5 ${pc.cls}`}>{pc.text}</span>
-                    <MilkFeedChip m={r.milkFeed} s={milkFeedSettings} points={r.milkFeedPoints} />
+                    <MilkFeedChip m={r.milkFeed} s={r.milkFeedSettings} points={r.milkFeedPoints} />
                     <span className="text-gray-500">
                       {r.lactation ? `${r.lactation}. Laktation` : 'noch nicht gemolken'}
                       {r.performanceRel != null ? ` · Leistung ${Math.round(r.performanceRel * 100)} %` : ''}

@@ -13,6 +13,7 @@ export default function SettingsEditor<T>({
   className = '',
   readOnly = false,
   invalid,
+  resetLabel = 'Vorgaben wiederherstellen',
   children,
 }: {
   value: T
@@ -25,6 +26,8 @@ export default function SettingsEditor<T>({
   className?: string
   readOnly?: boolean
   invalid?: (draft: T) => string | null
+  /** Beschriftung des Knopfs zu `onReset` */
+  resetLabel?: string
   children: (s: { value: T; set: (next: T) => void; editing: boolean }) => ReactNode
 }) {
   const [editing, setEditing] = useState(false)
@@ -78,7 +81,7 @@ export default function SettingsEditor<T>({
       )}
       {editingNow && onReset && (
         <button type="button" onClick={() => setDraft(onReset())} className="mt-2 min-h-11 rounded-lg border-2 border-gray-400 px-3 text-sm font-semibold text-gray-800">
-          Vorgaben wiederherstellen
+          {resetLabel}
         </button>
       )}
     </div>

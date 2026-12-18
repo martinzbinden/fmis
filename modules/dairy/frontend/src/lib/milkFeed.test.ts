@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_MILK_FEED, fmtMilkFeed, milkFeed, milkFeedPoints, milkFeedWindow, type MilkFeedInput, type MilkFeedSettings } from './milkFeed'
+import { acceptMilkFeed, DEFAULT_MILK_FEED, fmtMilkFeed, milkFeed, milkFeedPoints, milkFeedWindow, normalizeMilkFeed, parseDeviceMilkFeed, type MilkFeedInput, type MilkFeedSettings } from './milkFeed'
+import { deviceAdoption, resolveCalc } from '@fmis/tiere/lib/calcSettings'
 
 // feste Werte für die Rechenbeispiele (unabhängig von den Vorgaben des Betriebs)
 const S: MilkFeedSettings = { ...DEFAULT_MILK_FEED.sheep, milkingsPerDay: 2, milkPrice: 2.5, declinePerMonth: 0, minDailyKg: 0.1 }
@@ -116,5 +117,25 @@ describe('milkFeedWindow (Summen je Spalte)', () => {
   it('nach dem Trockenstellen keine Milch mehr', () => {
     const w = milkFeedWindow({ ...base, sample: { date: '2026-11-15', kg: 1, perMilking: false }, expectedBirth: '2027-01-24' }, S2, 90)
     expect(w.milkKg).toBe(10) // Trockenstellen 60 Tage vor dem 24.1. = 25.11.
+  })
+})
+
+describe('Einstellungen auf allen Geräten (Grundwert ← Gruppe)', () => {
+  it('alte Gerätewerte lesen: unbrauchbares fällt auf die Vorgaben, kaputt = keine', () => {
+    expect(parseDeviceMilkFeed(null, 'sheep')).toBeNull()
+    expect(parseDeviceMilkFeed('{kaputt', 'sheep')).toBeNull()
+    expect(parseDeviceMilkFeed('[1]', 'sheep')).toBeNull()
+    expect(parseDeviceMilkFeed('{"milkPrice":"3.1","feedKgPerDay":-1,"foo":2}', 'sheep')).toEqual({ ...DEFAULT_MILK_FEED.sheep, milkPrice: 3.1 })
+  })
+  it('Entwurf: leere oder negative Felder nehmen den darunterliegenden Wert', () => {
+    const below = { ...DEFAULT_MILK_FEED.sheep, milkPrice: 3 }
+    expect(normalizeMilkFeed({ ...below, milkPrice: Number.NaN, feedKgPerDay: -2, frPerPoint: 0 }, below)).toEqual({ ...below, frPerPoint: 0 })
+  })
+  it('gespeicherte Werte: nur Zahlen ab 0', () => {
+    expect(resolveCalc(DEFAULT_MILK_FEED.cattle, { milkPrice: -1, minDailyKg: '5', feedKgPerDay: 12 }, { milkPrice: 0.8 }, acceptMilkFeed)).toEqual({ ...DEFAULT_MILK_FEED.cattle, feedKgPerDay: 12, milkPrice: 0.8 })
+  })
+  it('Übernahme: nur die Abweichungen der Gerätewerte von den Vorgaben', () => {
+    const device = parseDeviceMilkFeed(JSON.stringify({ ...DEFAULT_MILK_FEED.sheep, milkPrice: 3.2 }), 'sheep')
+    expect(deviceAdoption({ loaded: true, done: false, canWrite: true, kind: 'milkFeed', baseRaw: null, device, defaults: DEFAULT_MILK_FEED.sheep }).write).toEqual({ milkPrice: 3.2 })
   })
 })

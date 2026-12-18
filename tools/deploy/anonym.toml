@@ -1685,6 +1685,7 @@ laufhof_checked_until = "behalten"
 color = "behalten"
 wean_on_entry = "behalten"
 milk_rules = "behalten"
+calc_settings = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
 
@@ -1760,6 +1761,15 @@ imported_group_id = "behalten"
 updated_at = "behalten"
 deleted_at = "behalten"
 scanned_at = "behalten"
+synced_at = "behalten"
+first_synced_at = "behalten"
+
+[tabelle."tiere.species_settings".spalten]
+id = "behalten"
+species = "behalten"
+calc_settings = "behalten"
+updated_at = "behalten"
+deleted_at = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
 

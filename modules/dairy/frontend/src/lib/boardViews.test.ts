@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../db/write', () => ({ upsertRow: vi.fn(), softDeleteRow: vi.fn() }))
-vi.mock('./milkFeed', () => ({ forgetMilkFeedSettings: vi.fn() }))
 
 const { applyView, captureView, parseSettings, viewSignature, viewSync, visibleViews } = await import('./boardViews')
 type BoardView = import('./boardViews').BoardView
@@ -70,6 +69,15 @@ describe('Kartenfelder «Nach Tier» in Ansichten', () => {
     expect(loadProfileOverrides('m', s)).toEqual({})
     // der Vorschlag kommt nicht wieder (gehört dem Gerät, nicht der Ansicht)
     expect(needsModeHint('m', s)).toBe(false)
+  })
+  it('«Milch gegen Futter» gehört nicht mehr zur Ansicht: ältere Ansichten laden ohne ihn, das Gerät behält seinen Schlüssel', () => {
+    const settings = parseSettings(JSON.stringify({ board_kinds: 'gruppen', milk_feed_settings: '{"milkPrice":3}' }))
+    expect(settings).toEqual({ board_kinds: 'gruppen' })
+    const s = memStore({ m_milk_feed_settings: '{"milkPrice":2}' })
+    expect(captureView('m', s)).toEqual({})
+    applyView('m', settings, s)
+    expect(s.m.get('m_milk_feed_settings')).toBe('{"milkPrice":2}')
+    expect(viewSignature(settings)).toBe(viewSignature({ board_kinds: 'gruppen' }))
   })
   it('Signatur älterer Ansichten bleibt gleich, solange die neuen Schlüssel fehlen', () => {
     const old = { board_kinds: 'gruppen', lamb_value: '{}' }

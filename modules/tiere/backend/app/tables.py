@@ -8,8 +8,9 @@ SYNC_TABLES: dict[str, list[str]] = {
     "herd_groups": [
         "id", "name", "species", "milking", "active", "sort_order", "notes", "updated_at",
         "deleted_at", "laufhof_days", "laufhof_extra_days", "laufhof_checked_until", "color",
-        "wean_on_entry", "milk_rules",
+        "wean_on_entry", "milk_rules", "calc_settings",
     ],
+    "species_settings": ["id", "species", "calc_settings", "updated_at", "deleted_at"],
     "herd_stays": [
         "id", "group_id", "slot", "location_id", "parcel_id", "day_only", "from_date", "to_date",
         "notes", "updated_at", "deleted_at",
@@ -47,6 +48,7 @@ SYNC_TABLES: dict[str, list[str]] = {
 TABLE_AREA: dict[str, str] = {
     "locations": "tiere:herden",
     "herd_groups": "tiere:herden",
+    "species_settings": "tiere:herden",
     "herd_stays": "tiere:herden",
     "herd_members": "tiere:herden",
     "herd_counts": "tiere:herden",

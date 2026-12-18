@@ -1,8 +1,11 @@
 import NumberInput from '@fmis/core/NumberInput'
-import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
+import { ReadValue } from '@fmis/core/SettingsEditor'
+import CalcSettingsEditor from '@fmis/tiere/components/CalcSettingsEditor'
+import type { HerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
+import { herdSpeciesOf } from '../hooks/useMilkFeed'
 import type { Species } from '../lib/fertility'
 import { fmtDate } from '../lib/format'
-import { BIRTH_BASIS_LABEL, DEFAULT_MILK_FEED, MILK_FEED_FIELDS, saveMilkFeedSettings, type MilkFeed, type MilkFeedSettings } from '../lib/milkFeed'
+import { acceptMilkFeed, BIRTH_BASIS_LABEL, DEFAULT_MILK_FEED, MILK_FEED_FIELDS, MILK_FEED_KIND, normalizeMilkFeed, type MilkFeed, type MilkFeedSettings } from '../lib/milkFeed'
 
 const fr = (v: number) => Math.round(v).toLocaleString('de-CH')
 
@@ -41,24 +44,38 @@ export function MilkFeedChip({ m, s, short = false, points }: { m: MilkFeed; s: 
   )
 }
 
-/** Einstellungen der Rechnung, gemeinsam für Ausmerzliste und Dashboard. */
-export function MilkFeedSettingsPanel({ moduleKey, species, value, className = '' }: { moduleKey: string; species: Species; value: MilkFeedSettings; className?: string }) {
+/** Einstellungen der Rechnung, gemeinsam für Ausmerzliste und Dashboard: Grundwert der Tierart und Abweichungen je
+ * Tiergruppe, auf allen Geräten gleich (hooks/useMilkFeed.ts). */
+export function MilkFeedSettingsPanel({ species, calc, className = '' }: { species: Species; calc: HerdCalc; className?: string }) {
   return (
-    <SettingsEditor
-      value={value}
-      onSave={(v) => saveMilkFeedSettings(moduleKey, v)}
-      onReset={() => DEFAULT_MILK_FEED[species]}
+    <CalcSettingsEditor
+      kind={MILK_FEED_KIND}
+      species={herdSpeciesOf(species)}
+      defaults={DEFAULT_MILK_FEED[species]}
+      calc={calc}
+      accept={acceptMilkFeed}
+      normalize={normalizeMilkFeed}
       label="Milch gegen Futter"
       className={`rounded-lg bg-white p-3 shadow-sm ${className}`}
       title="Milch gegen Futter bis zur nächsten Geburt: letzte Wägung mit Rückgang fortgeschrieben bis zum Trockenstellen, Futter bis zur Geburt. Eine Näherung."
     >
-      {({ value: v, set, editing }) => (
+      {({ value: v, set, editing, marked }) => (
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
           {MILK_FEED_FIELDS.map((f) => (
-            <label key={f.key} className="flex items-center justify-between gap-2 text-xs text-gray-600">
-              {f.label}
+            <label key={f.key} className="flex min-h-11 items-center justify-between gap-2 text-xs text-gray-600">
+              <span className={marked(f.key) ? 'font-bold text-gray-900' : ''}>
+                {marked(f.key) && <span aria-hidden className="mr-1 text-brand-700">●</span>}
+                {f.label}
+                {marked(f.key) && <span className="sr-only"> (abweichend)</span>}
+              </span>
               {editing ? (
-                <NumberInput step={f.step} value={v[f.key]} onChange={(e) => set({ ...v, [f.key]: Number(e.target.value) })} className="w-24 rounded border border-gray-300 px-2 py-1 text-right text-sm" />
+                <NumberInput
+                  step={f.step}
+                  min={0}
+                  value={v[f.key]}
+                  onChange={(e) => set({ ...v, [f.key]: Number(e.target.value) })}
+                  className="min-h-11 w-24 shrink-0 rounded-lg border-2 border-gray-300 px-2 text-right text-base"
+                />
               ) : (
                 <ReadValue>{v[f.key]}</ReadValue>
               )}
@@ -66,6 +83,6 @@ export function MilkFeedSettingsPanel({ moduleKey, species, value, className = '
           ))}
         </div>
       )}
-    </SettingsEditor>
+    </CalcSettingsEditor>
   )
 }

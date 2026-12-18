@@ -68,7 +68,8 @@ import { planCompanions } from '@fmis/tiere/lib/companions'
 import { estimateAll, loadParentLinks } from '../lib/breedingEstimate'
 import { DEFAULT_LAMB_MILK, loadLambMilkSettings, milkByDam, saveLambMilkSettings, type LambMilkSettings } from '../lib/lambMilk'
 import { speciesOf, speciesTerms } from '../lib/species'
-import { loadMilkFeedData, milkFeed, milkFeedInputFor, milkFeedWindow, useMilkFeedSettings, type MilkFeed, type MilkFeedWindow, type MilkSample } from '../lib/milkFeed'
+import { loadMilkFeedData, milkFeed, milkFeedInputFor, milkFeedWindow, type MilkFeed, type MilkFeedSettings, type MilkFeedWindow, type MilkSample } from '../lib/milkFeed'
+import { useMilkFeed } from '../hooks/useMilkFeed'
 import { loadColumnTotals, periodLabel, saveColumnTotals, type ColumnTotalsSettings } from '../lib/columnTotals'
 import ColumnTotalsMenu from '../components/ColumnTotalsMenu'
 import SearchPick from '@fmis/core/SearchPick'
@@ -258,7 +259,10 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const meatPrices = useMemo(() => ({ lamb: proviande?.young ?? FALLBACK_MEAT_PRICES.lamb, sheep: proviande?.adult ?? FALLBACK_MEAT_PRICES.sheep, week: proviande?.week ?? null }), [proviande])
   const meatDate = meatSettings.slaughterDate || today
   // Milch gegen Futter bis zur nächsten Geburt: Kartenfeld und Formelsuche («Bilanz < 0», «Tagesmilch < 0.8»)
-  const milkFeedSettings = useMilkFeedSettings(moduleKey, species)
+  // Werte je Karte: die der Gruppe, in der die Karte steht (mit Entwurf, wie die Spalten und die Wägeregeln), ohne Gruppe
+  // der Grundwert der Tierart; auf allen Geräten gleich (hooks/useMilkFeed.ts)
+  const milkFeedSrc = useMilkFeed(moduleKey, species)
+  const milkFeedOf = useCallback((id: string | null | undefined): MilkFeedSettings => milkFeedSrc.forGroup(id ? groupOf(id) : null), [milkFeedSrc, groupOf])
   const milkData = useQuery((pg) => loadMilkFeedData(pg, today, lambMilkSettings), [today, lambMilkSettings]).data
   // Profil je Tier (trocken auch aus dem Trockenstellen) und seine Felder; «Eigene Auswahl»: dieselben für alle
   const profileById = useMemo(() => new Map(cards.map((c) => [c.id, cardProfile({ ...c, dry: c.dry || !!milkData?.dry.has(c.id) })])), [cards, milkData])
@@ -281,10 +285,10 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     for (const c of cards)
       m.set(
         c.id,
-        milkFeed(milkFeedInputFor(milkData, { id: c.id, lastBirth: c.lastBirth, expectedBirth: c.expectedBirth, pregnancy: c.pregnancy, dry: c.dry }, species, today, weanDay), milkFeedSettings),
+        milkFeed(milkFeedInputFor(milkData, { id: c.id, lastBirth: c.lastBirth, expectedBirth: c.expectedBirth, pregnancy: c.pregnancy, dry: c.dry }, species, today, weanDay), milkFeedOf(c.id)),
       )
     return m
-  }, [milkData, cards, species, today, milkFeedSettings, weanDay])
+  }, [milkData, cards, species, today, milkFeedOf, weanDay])
   // Summen je Spalte (Σ Summen): Milch und Futter jedes Tiers für den gewählten Zeitraum
   const [totals, setTotals] = useState<ColumnTotalsSettings>(() => loadColumnTotals(moduleKey))
   // Rindvieh: Schlachtwert nach Gewicht und CH-TAX (lib/carcassValue.ts), nur geladen, wenn Karte oder Summe ihn zeigt
@@ -313,10 +317,10 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     for (const c of cards)
       m.set(
         c.id,
-        milkFeedWindow(milkFeedInputFor(milkData, { id: c.id, lastBirth: c.lastBirth, expectedBirth: c.expectedBirth, pregnancy: c.pregnancy, dry: c.dry }, species, today, weanDay), milkFeedSettings, totals.days, c.ageMonths != null && c.ageMonths < 6),
+        milkFeedWindow(milkFeedInputFor(milkData, { id: c.id, lastBirth: c.lastBirth, expectedBirth: c.expectedBirth, pregnancy: c.pregnancy, dry: c.dry }, species, today, weanDay), milkFeedOf(c.id), totals.days, c.ageMonths != null && c.ageMonths < 6),
       )
     return m
-  }, [milkData, cards, species, today, weanDay, milkFeedSettings, totals])
+  }, [milkData, cards, species, today, weanDay, milkFeedOf, totals])
   const meatById = useMemo(() => (activeFields.includes('meat') ? meatAll : new Map<string, MeatValue | null>()), [meatAll, activeFields])
   // Fleischwert in Gebrauch (Karte oder Spaltensumme): dann stehen seine Einstellungen unter «⚙️ Einstellungen»
   const meatUsed = activeFields.includes('meat') || totals.meat
@@ -355,11 +359,13 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     for (const c of lambData.candidates) {
       if (!c.animal_id) continue
       const p = c.dam_key ? lambData.dams.get(c.dam_key)?.performance : undefined
-      const v = computeLambValue({ damRel: p?.performance_rel ?? null, damLactations: p?.n_lactations ?? 0, sireValue: c.sire_key ? (lambData.sireValues.get(c.sire_key) ?? null) : null }, s, lambData.herdLactationKg, milkFeedSettings.milkPrice)
-      if (v) m.set(c.animal_id, { francs: v.francs, pct: v.pct, tip: lambValueTip(v, s, lambData.herdLactationKg, milkFeedSettings.milkPrice) })
+      // Milchpreis: Grundwert der Tierart wie in der Zuchtauswahl (die Gruppe des Jungtiers ist nicht die, in der es später gemolken wird)
+      const milkPrice = milkFeedSrc.base.milkPrice
+      const v = computeLambValue({ damRel: p?.performance_rel ?? null, damLactations: p?.n_lactations ?? 0, sireValue: c.sire_key ? (lambData.sireValues.get(c.sire_key) ?? null) : null }, s, lambData.herdLactationKg, milkPrice)
+      if (v) m.set(c.animal_id, { francs: v.francs, pct: v.pct, tip: lambValueTip(v, s, lambData.herdLactationKg, milkPrice) })
     }
     return m
-  }, [lambData, moduleKey, species, milkFeedSettings.milkPrice])
+  }, [lambData, moduleKey, species, milkFeedSrc.base.milkPrice])
   const builtinPresets = useMemo(() => boardPresets(species === 'sheep'), [species])
   const presetState = usePresets(`${moduleKey}_board`, builtinPresets)
   // Formeln der Vorschläge einmal zerlegen: Treffer je Vorschlag (Zähler) und Einfärben
@@ -503,12 +509,12 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     for (const c of cards) {
       const balance = milkFeedById.get(c.id)?.balance ?? null
       m.set(c.id, {
-        verdict: cardVerdict({ reasons: c.reasons, pregnancy: c.pregnancy, balance, frPerPoint: milkFeedSettings.frPerPoint, ageMonths: c.ageMonths, parity: c.parity, today }),
+        verdict: cardVerdict({ reasons: c.reasons, pregnancy: c.pregnancy, balance, frPerPoint: milkFeedOf(c.id).frPerPoint, ageMonths: c.ageMonths, parity: c.parity, today }),
         money: moneyBalance(species === 'sheep' ? (meatAll.get(c.id)?.net ?? null) : null, balance),
       })
     }
     return m
-  }, [cards, milkFeedById, milkFeedSettings.frPerPoint, today, meatAll, species])
+  }, [cards, milkFeedById, milkFeedOf, today, meatAll, species])
   // Suche aktiv: nur Spalten mit Treffern (die angesprungene Spalte bleibt)
   const searching = q.text.trim() !== ''
   const shownColumns = useMemo(
@@ -532,11 +538,11 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     const m = new Map<string, MilkCurvePoint[]>()
     if (milkCurveOn && milkData)
       for (const c of cards) {
-        const pts = milkCurvePoints(milkData.series.get(c.id), c.lactationStart ?? c.lastBirth, milkFeedSettings.milkingsPerDay)
+        const pts = milkCurvePoints(milkData.series.get(c.id), c.lactationStart ?? c.lastBirth, milkFeedOf(c.id).milkingsPerDay)
         if (pts.length) m.set(c.id, pts)
       }
     return m
-  }, [milkCurveOn, milkData, cards, milkFeedSettings.milkingsPerDay])
+  }, [milkCurveOn, milkData, cards, milkFeedOf])
 
   // Werte aus Nebentabellen je Karte: dieselben Quellen für die Karte und den Export
   const cardExtras = useCallback(
@@ -872,6 +878,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
                   {...cardExtras(c)}
                   meat={shownFor(c).includes('meat') ? (meatById.get(c.id) ?? null) : null}
                   milkPoints={milkPointsById.get(c.id)}
+                  milkFeedSettings={milkFeedOf(c.id)}
                   gainLimits={gainLimits}
                   meatLimits={species === 'sheep' ? meatLimitList : undefined}
                   fields={shownFor(c)}
@@ -1157,7 +1164,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
 
       {showSettings && milkFeedOn && (
         <div className={toolsOpen ? '' : 'hidden sm:block'}>
-          <MilkFeedSettingsPanel moduleKey={moduleKey} species={species} value={milkFeedSettings} />
+          <MilkFeedSettingsPanel species={species} calc={milkFeedSrc.calc} />
         </div>
       )}
 
@@ -1612,6 +1619,7 @@ function ColumnCard({
   lambValue,
   lamb,
   milkPoints,
+  milkFeedSettings,
   gainLimits,
   meatLimits,
   fields,
@@ -1644,6 +1652,8 @@ function ColumnCard({
   lambValue?: CardLambValue | null
   lamb?: Lamb | null
   milkPoints?: MilkCurvePoint[]
+  /** Werte «Milch gegen Futter» der Gruppe dieser Karte (Tooltip wie die Rechnung) */
+  milkFeedSettings?: MilkFeedSettings
   gainLimits?: GainLimits
   /** Grenzen im Balken (feste Skala) */
   meatLimits?: MeatLimit[]
@@ -1653,7 +1663,6 @@ function ColumnCard({
   pointerDown: (cardId: string, handle: boolean) => (e: React.PointerEvent) => void
 }) {
   void col
-  const milkFeedSettings = useMilkFeedSettings(moduleKey, speciesOf(moduleKey))
   return (
     <BoardCardView
       card={card}

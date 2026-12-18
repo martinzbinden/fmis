@@ -4,8 +4,9 @@ export const SYNC_TABLES = {
   locations: ['id', 'name', 'site', 'kind', 'sort_order', 'active', 'notes', 'updated_at', 'deleted_at', 'laufhof', 'capacity'],
   herd_groups: [
     'id', 'name', 'species', 'milking', 'active', 'sort_order', 'notes', 'updated_at', 'deleted_at',
-    'laufhof_days', 'laufhof_extra_days', 'laufhof_checked_until', 'color', 'wean_on_entry', 'milk_rules',
+    'laufhof_days', 'laufhof_extra_days', 'laufhof_checked_until', 'color', 'wean_on_entry', 'milk_rules', 'calc_settings',
   ],
+  species_settings: ['id', 'species', 'calc_settings', 'updated_at', 'deleted_at'],
   herd_stays: [
     'id', 'group_id', 'slot', 'location_id', 'parcel_id', 'day_only', 'from_date', 'to_date',
     'notes', 'updated_at', 'deleted_at',
@@ -37,6 +38,7 @@ export type SyncTable = keyof typeof SYNC_TABLES
 export const DATE_ONLY_COLUMNS: Record<SyncTable, Set<string>> = {
   locations: new Set(),
   herd_groups: new Set(['laufhof_checked_until']),
+  species_settings: new Set(),
   herd_stays: new Set(['from_date', 'to_date']),
   herd_members: new Set(['from_date', 'to_date']),
   herd_counts: new Set(['from_date', 'to_date']),

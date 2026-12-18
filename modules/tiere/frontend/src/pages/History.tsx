@@ -12,6 +12,7 @@ import { filterFocus } from '@fmis/core/searchFocus'
 const TABLE_LABEL: Record<string, string> = {
   locations: 'Standort',
   herd_groups: 'Herdengruppe',
+  species_settings: 'Grundwerte Tierart',
   herd_stays: 'Aufenthalt',
   herd_members: 'Tier in Gruppe',
   herd_counts: 'Bestand',
@@ -56,6 +57,8 @@ function describeEntry(entry: DataHistory): string {
       return [s(snap.event_date), s(snap.kind), s(snap.count)].filter(Boolean).join(' ') || entry.row_id
     case 'destinations':
       return s(snap.name) ?? entry.row_id
+    case 'species_settings':
+      return s(snap.species) ?? entry.row_id
     default:
       return entry.row_id
   }

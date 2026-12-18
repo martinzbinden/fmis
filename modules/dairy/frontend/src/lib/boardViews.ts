@@ -8,9 +8,10 @@
 
 import type { PGlite } from '@electric-sql/pglite'
 import { upsertRow, softDeleteRow } from '../db/write'
-import { forgetMilkFeedSettings } from './milkFeed'
 
-/** Schlüssel nach «<moduleKey>_» (siehe Board.tsx, cardFields, cardProfiles, columnLayout, columnTotals, meatValue, lambMilk, milkFeed, core/query) */
+/** Schlüssel nach «<moduleKey>_» (siehe Board.tsx, cardFields, cardProfiles, columnLayout, columnTotals, meatValue, lambMilk, core/query).
+ * «Milch gegen Futter» gehört seit 12.2026 nicht mehr dazu: gilt auf allen Geräten je Tiergruppe (hooks/useMilkFeed.ts);
+ * ältere Ansichten mit `milk_feed_settings` laden ohne diesen Schlüssel (parseSettings übergeht ihn). */
 export const VIEW_KEYS = [
   'board_card_fields',
   'board_hidden_columns',
@@ -23,14 +24,16 @@ export const VIEW_KEYS = [
   'board_sort_auto',
   'meat_settings',
   'lamb_milk',
-  'milk_feed_settings',
   'lamb_value',
   // ab 12.2026 (lib/cardProfiles.ts): fehlen sie in einer älteren Ansicht, gilt mit gespeicherter Feldauswahl «eigene»
   'board_card_mode',
   'board_card_profiles',
 ] as const
 
-/** Schlüssel bis 12.2026: die Signatur älterer Ansichten bleibt gleich, solange die neueren nicht gesetzt sind */
+/** Reihenfolge der Signatur: unverändert seit 12.2026, damit gemerkte Stände vergleichbar bleiben. `milk_feed_settings`
+ * steht noch darin, ist aber immer leer. Die ersten 13 Schlüssel = bis 12.2026: die Signatur älterer Ansichten bleibt
+ * gleich, solange die neueren nicht gesetzt sind. */
+const SIG_KEYS = [...VIEW_KEYS.slice(0, 11), 'milk_feed_settings', ...VIEW_KEYS.slice(11)] as const
 const V1_KEYS = 13
 
 export type ViewSettings = Partial<Record<(typeof VIEW_KEYS)[number], string>>
@@ -67,12 +70,11 @@ export function applyView(moduleKey: string, settings: ViewSettings, store: Stor
         // voll oder gesperrt: gilt bis zum Neuladen nicht
       }
     }
-  forgetMilkFeedSettings(moduleKey)
 }
 
 /** Vergleichbarer Text einer Ansicht (feste Reihenfolge der Schlüssel). */
 export function viewSignature(settings: ViewSettings): string {
-  const all = VIEW_KEYS.map((k) => settings[k] ?? null)
+  const all = SIG_KEYS.map((k) => (settings as Record<string, string | undefined>)[k] ?? null)
   return JSON.stringify(all.slice(V1_KEYS).every((v) => v == null) ? all.slice(0, V1_KEYS) : all)
 }
 

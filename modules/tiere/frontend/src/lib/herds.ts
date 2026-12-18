@@ -20,9 +20,10 @@ import { addDaysIso, isoDate } from './format'
 import { activeAt, defaultCategory, doubleMemberships, locateAnimal } from './herdModel'
 import { planCompanions, type CompanionPlan } from './companions'
 import { planSave } from './groupScan'
-import type { FlockEvent, HerdCount, HerdGroup, HerdLaufhof, HerdLocation, HerdMember, HerdStay, StaySlot } from '../types'
+import type { FlockEvent, HerdCount, HerdGroup, HerdLaufhof, HerdLocation, HerdMember, HerdSpecies, HerdStay, SpeciesSettings, StaySlot } from '../types'
 import { derivedCounts } from './flock'
 import { serializeMilkRules, type MilkRules } from './milkRules'
+import { calcKindLabel, setCalcEntry, speciesSettingsId, SPECIES_GROUPS_LABEL } from './calcSettings'
 
 const dates = <T extends { from_date: unknown; to_date: unknown }>(r: T) => ({
   ...r,
@@ -405,6 +406,43 @@ export async function saveGroupMilkRules(group: HerdGroup, rules: MilkRules): Pr
   const milk_rules = serializeMilkRules(rules)
   if ((group.milk_rules ?? null) === milk_rules) return
   await undoAction(`Wägeregeln «${group.name}»`, () => writeBatch((w) => w.upsert('herd_groups', { id: group.id, milk_rules } as never)))
+}
+
+/** Grundwerte der Rechenwerte je Tierart (lib/calcSettings.ts): Tierart → Spalte calc_settings (roh). Zählt nur die
+ * Zeile mit der festen id der Tierart. */
+export async function loadSpeciesSettings(): Promise<Map<string, string | null>> {
+  const pg = await getSyncedDb()
+  const { rows } = await pg.query<SpeciesSettings>('select * from species_settings where deleted_at is null')
+  const out = new Map<string, string | null>()
+  for (const r of rows) if (r.id === speciesSettingsId(r.species)) out.set(r.species, r.calc_settings ?? null)
+  return out
+}
+
+/** Abweichung einer Gruppe für einen Satz Rechenwerte setzen (null/leer = entfernen, zurück zum Grundwert); nur diese
+ * Spalte, die übrigen Sätze darin bleiben, mit «Rückgängig». Liest die Spalte frisch, nicht aus `group`. */
+export async function saveGroupCalc(group: Pick<HerdGroup, 'id' | 'name'>, kind: string, partial: Record<string, unknown> | null): Promise<void> {
+  const pg = await getSyncedDb()
+  const { rows } = await pg.query<{ calc_settings: string | null }>('select calc_settings from herd_groups where id = $1', [group.id])
+  if (!rows[0]) throw new Error(`Gruppe «${group.name}» nicht gefunden`)
+  const before = rows[0].calc_settings ?? null
+  const calc_settings = setCalcEntry(before, kind, partial)
+  if (calc_settings === before) return
+  await undoAction(`${calcKindLabel(kind)} «${group.name}»`, () => writeBatch((w) => w.upsert('herd_groups', { id: group.id, calc_settings } as never)))
+}
+
+/** Grundwert einer Tierart für einen Satz Rechenwerte setzen (null/leer = eingebaute Vorgaben); legt die Zeile mit der
+ * festen id an, falls es sie noch nicht gibt. `label` ersetzt den Titel für «Rückgängig». */
+export async function saveSpeciesCalc(species: HerdSpecies, kind: string, partial: Record<string, unknown> | null, label?: string): Promise<void> {
+  const pg = await getSyncedDb()
+  const id = speciesSettingsId(species)
+  const { rows } = await pg.query<{ calc_settings: string | null; deleted_at: string | null }>('select calc_settings, deleted_at from species_settings where id = $1', [id])
+  const before = rows[0] && !rows[0].deleted_at ? (rows[0].calc_settings ?? null) : null
+  const calc_settings = setCalcEntry(before, kind, partial)
+  if (rows[0] && !rows[0].deleted_at && calc_settings === before) return
+  if (!rows[0] && calc_settings == null) return
+  await undoAction(label ?? `${calcKindLabel(kind)}: ${SPECIES_GROUPS_LABEL[species]}`, () =>
+    writeBatch((w) => w.upsert('species_settings', { id, species, calc_settings, deleted_at: null })),
+  )
 }
 
 /** Laufhofgänge an den Tagen `dates` nachtragen — nur wo noch keiner steht, bestehende bleiben

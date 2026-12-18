@@ -16,7 +16,7 @@ import TapInfo from '../components/TapInfo'
 import { speciesOf } from '../lib/species'
 import { InbreedingBadge } from './AnimalDetail'
 import NumberInput from '@fmis/core/NumberInput'
-import { useMilkFeedSettings } from '../lib/milkFeed'
+import { useMilkFeed } from '../hooks/useMilkFeed'
 import { DEFAULT_LAMB_VALUE, LAMB_VALUE_FIELDS, lambValue, lambValueTip, loadLambValueSettings, saveLambValueSettings, type LambValue, type LambValueSettings } from '../lib/lambValue'
 import SettingsEditor, { ReadValue } from '@fmis/core/SettingsEditor'
 import PageTitle from '@fmis/core/PageTitle'
@@ -68,8 +68,9 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
   const [sexFilter, setSexFilter] = useState<SexFilter>('w')
   const [decisionFilter, setDecisionFilter] = useState<DecisionFilter>('alle')
   const [showSettings, setShowSettings] = useState(false)
-  // Geldwert als Zuchttier (lib/lambValue.ts): Milchpreis aus «Milch gegen Futter»
-  const milkPrice = useMilkFeedSettings(moduleKey, species).milkPrice
+  // Geldwert als Zuchttier (lib/lambValue.ts): Milchpreis aus «Milch gegen Futter», Grundwert der Tierart (die Liste
+  // nennt einen Preis für alle; die heutige Gruppe eines Jungtiers ist nicht die, in der es später gemolken wird)
+  const milkPrice = useMilkFeed(moduleKey, species).base.milkPrice
   const [valueSettings, setValueSettings] = useState<LambValueSettings>(() => loadLambValueSettings(moduleKey, species))
   const [saving, setSaving] = useState<string | null>(null)
 

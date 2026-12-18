@@ -229,7 +229,7 @@ export const TABLE_LABELS: Record<string, string> = {
   watchlist_entries: 'Merklisten-Eintrag', reminders: 'Erinnerung', journal_photos: 'Foto', claw_exams: 'Klauen', claw_findings: 'Klauenbefund', lamb_selection: 'Lämmer-Selektion',
   breeding_values: 'Zuchtwert', conformation_scores: 'Exterieur', weanings: 'Absetzen', animal_weights: 'Gewicht', carcass_estimates: 'Schlachtwert-Schätzung', stall_decisions: 'Stall-Entscheid', culling_marks: 'Ausmerzliste', yogurt_batches: 'Joghurt-Milch', board_views: 'Dashboard-Ansicht', movement_docs: 'Begleitdokument',
   // Tiere
-  locations: 'Ort', herd_groups: 'Gruppe', herd_stays: 'Aufenthalt', herd_members: 'Gruppenzuteilung', herd_counts: 'Tierzahl', herd_laufhof: 'Laufhof', flock_events: 'Geflügel-Ereignis', destinations: 'Bestimmungsort',
+  locations: 'Ort', herd_groups: 'Gruppe', species_settings: 'Grundwerte Tierart', herd_stays: 'Aufenthalt', herd_members: 'Gruppenzuteilung', herd_counts: 'Tierzahl', herd_laufhof: 'Laufhof', flock_events: 'Geflügel-Ereignis', destinations: 'Bestimmungsort',
   // Bau
   projects: 'Projekt', variants: 'Variante', features: 'Element', survey_points: 'Messpunkt', overlays: 'Plan',
   // Betrieb

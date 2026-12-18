@@ -54,6 +54,18 @@ export interface HerdGroup {
   wean_on_entry?: boolean | null
   /** Wägeregeln der Milchschafe (schema/0010, lib/milkRules.ts): JSON; null = Vorgaben */
   milk_rules?: string | null
+  /** Rechenwerte, die von den Grundwerten der Tierart abweichen (schema/0011, lib/calcSettings.ts): JSON; null = keine */
+  calc_settings?: string | null
+}
+
+/** Grundwerte der Rechenwerte je Tierart (schema/0011, lib/calcSettings.ts); id = speciesSettingsId(species). */
+export interface SpeciesSettings {
+  id: string
+  species: HerdSpecies
+  /** JSON { "<kind>": { feld: wert } }, nur Abweichungen von den eingebauten Vorgaben; null = keine */
+  calc_settings: string | null
+  updated_at: string
+  deleted_at: string | null
 }
 
 export type StaySlot = 'stall' | 'weide'

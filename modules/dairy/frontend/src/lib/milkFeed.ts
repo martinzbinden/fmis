@@ -14,7 +14,6 @@
 //
 // Rein (ohne Datenbank), damit sich alles testen lässt; die Wägungen lädt loadMilkSamples.
 
-import { useSyncExternalStore } from 'react'
 import type { PGlite } from '@electric-sql/pglite'
 import { GESTATION_DAYS, type Species } from './fertility'
 import { addDays, daysBetween } from './format'
@@ -310,53 +309,38 @@ export function milkFeedInputFor(
   }
 }
 
-// Einstellungen je Gerät (localStorage), gemeinsam für Ausmerzliste und Dashboard
-const listeners = new Set<() => void>()
-const cache = new Map<string, MilkFeedSettings>()
-const storageKey = (moduleKey: string) => `${moduleKey}_milk_feed_settings`
+// Einstellungen: auf allen Geräten gleich, Grundwert je Tierart und Abweichung je Tiergruppe (Modul tiere,
+// lib/calcSettings.ts, Satz 'milkFeed'); die Seiten lösen sie mit hooks/useMilkFeed.ts je Tier auf.
+export const MILK_FEED_KIND = 'milkFeed'
 
-export function readMilkFeedSettings(moduleKey: string, species: Species): MilkFeedSettings {
-  const hit = cache.get(moduleKey)
-  if (hit) return hit
-  const out = { ...DEFAULT_MILK_FEED[species] }
-  try {
-    const raw = JSON.parse(localStorage.getItem(storageKey(moduleKey)) ?? 'null') as Partial<Record<keyof MilkFeedSettings, unknown>> | null
-    if (raw)
-      for (const k of Object.keys(out) as (keyof MilkFeedSettings)[]) {
-        const v = Number(raw[k])
-        if (raw[k] != null && Number.isFinite(v) && v >= 0) out[k] = v
-      }
-  } catch {
-    // Vorgaben
-  }
-  cache.set(moduleKey, out)
+/** Gespeicherte Werte: endliche Zahlen ab 0 (wie bisher im Gerät). */
+export const acceptMilkFeed = (_key: string, v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v >= 0
+
+/** Entwurf aus dem Editor: unbrauchbare Felder (leer, negativ) nehmen den Wert aus `fallback`. */
+export function normalizeMilkFeed(s: MilkFeedSettings, fallback: MilkFeedSettings): MilkFeedSettings {
+  const out = { ...s }
+  for (const k of Object.keys(fallback) as (keyof MilkFeedSettings)[]) if (!acceptMilkFeed(k, out[k])) out[k] = fallback[k]
   return out
 }
 
-export function saveMilkFeedSettings(moduleKey: string, s: MilkFeedSettings): void {
-  cache.set(moduleKey, s)
+/** Bis 12.2026 lagen die Werte je Gerät unter diesem Schlüssel; nur noch für die einmalige Übernahme gelesen. */
+export const deviceMilkFeedKey = (moduleKey: string) => `${moduleKey}_milk_feed_settings`
+
+/** Werte des Geräts aus dem alten Schlüssel; null = keine oder unlesbar. */
+export function parseDeviceMilkFeed(raw: string | null, species: Species): MilkFeedSettings | null {
+  if (raw == null) return null
   try {
-    localStorage.setItem(storageKey(moduleKey), JSON.stringify(s))
+    const v = JSON.parse(raw) as Partial<Record<keyof MilkFeedSettings, unknown>> | null
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+    const out = { ...DEFAULT_MILK_FEED[species] }
+    for (const k of Object.keys(out) as (keyof MilkFeedSettings)[]) {
+      const n = Number(v[k])
+      if (v[k] != null && Number.isFinite(n) && n >= 0) out[k] = n
+    }
+    return out
   } catch {
-    // nur bis zum Neuladen
+    return null
   }
-  listeners.forEach((l) => l())
-}
-
-/** Nach dem Laden einer Dashboard-Ansicht (lib/boardViews.ts): neu aus dem localStorage lesen. */
-export function forgetMilkFeedSettings(moduleKey: string): void {
-  cache.delete(moduleKey)
-  listeners.forEach((l) => l())
-}
-
-export function useMilkFeedSettings(moduleKey: string, species: Species): MilkFeedSettings {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    () => readMilkFeedSettings(moduleKey, species),
-  )
 }
 
 /** Felder für die Einstellungen (Ausmerzliste und Dashboard). */

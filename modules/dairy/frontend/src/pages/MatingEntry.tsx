@@ -16,7 +16,8 @@ import { loadInbreeding } from '../lib/pedigreeData'
 import { InbreedingBadge } from './AnimalDetail'
 import { daysBetween, fmtDate, isoDate, localTodayIso } from '../lib/format'
 import { CYCLE_DAYS, MARKER_COLORS, currentMarker, isMarkerColor, markerLabel, nextMarkerColor, type MarkerColor } from '../lib/markerColor'
-import { loadMilkSamples, readMilkFeedSettings } from '../lib/milkFeed'
+import { loadMilkSamples } from '../lib/milkFeed'
+import { useMilkFeed } from '../hooks/useMilkFeed'
 import { recentMating } from '../lib/matingEntry'
 import { speciesOf, speciesTerms } from '../lib/species'
 import type { Animal } from '../types'
@@ -101,7 +102,8 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
   const [notes, setNotes] = useState('')
   // Farbe des Deckgurts; folgt beim Wechsel des Vatertiers dessen gültiger Farbe
   const [color, setColor] = useState<MarkerColor | null>(null)
-  const milkSettings = useMemo(() => readMilkFeedSettings(moduleKey, species), [moduleKey, species])
+  // «Milch gegen Futter» je Tier: Werte seiner heutigen Gruppe, ohne Gruppe der Grundwert (hooks/useMilkFeed.ts)
+  const milkFeedSrc = useMilkFeed(moduleKey, species, { members: true })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<number | null>(null)
@@ -386,6 +388,7 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
                 const raw = data.milk.get(id)
                 const sample = raw && (!start || raw.date >= start) ? raw : undefined
                 const sampleAge = sample ? daysBetween(sample.date, today) : null
+                const milkSettings = milkFeedSrc.forAnimal(id)
                 const dayKg = sample ? sample.kg * (sample.perMilking ? milkSettings.milkingsPerDay : 1) : null
                 const duplicate = duplicateText(id)
                 const warnings = duplicate ? [] : animalWarnings(id, eventsOf(data.events, id), { kind: 'mating', date: from }, species)
