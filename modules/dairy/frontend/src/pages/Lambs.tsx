@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { animalProvider, herdLocator, refreshHerdData } from '@fmis/core/animals'
+import { animalProvider, herdLocator, refreshHerdData, type AnimalRef } from '@fmis/core/animals'
 import { getCurrentUserEmail } from '@fmis/core/auth'
 import { useDb } from '@fmis/core/DbContext'
 import { animalText, shortEarTag } from '@fmis/core/earTag'
@@ -9,6 +9,8 @@ import { errorText, notifyError, notifySuccess } from '@fmis/core/toast'
 import { undoAction } from '@fmis/core/undo'
 import { loadFatteningSettings } from '@fmis/livestock/lib/fattening'
 import { loadHerdData, moveAnimals, type HerdData } from '@fmis/tiere/lib/herds'
+import { activeAt } from '@fmis/tiere/lib/herdModel'
+import WeanOffer, { useWeanOffer } from '@fmis/tiere/components/WeanOffer'
 import { useQuery } from '../hooks/useQuery'
 import { upsertRow } from '../db/write'
 import { inTransaction } from '../db/transaction'
@@ -32,13 +34,14 @@ import type { JournalCategory } from '../types'
 import { filterFocus } from '@fmis/core/searchFocus'
 import PageTitle from '@fmis/core/PageTitle'
 
-type Action = '' | 'absetzen' | 'eimer' | 'waegen' | 'muetter' | 'fuetterung' | 'behandlung' | 'beobachtung'
+type Action = '' | 'absetzen' | 'eimer' | 'gruppe' | 'waegen' | 'muetter' | 'fuetterung' | 'behandlung' | 'beobachtung'
 const ACTIONS: { key: Exclude<Action, ''>; icon: string; label: string }[] = [
   { key: 'waegen', icon: '⚖️', label: 'Wägen' },
   { key: 'fuetterung', icon: '🍼', label: 'Schoppen / Fütterung' },
   { key: 'behandlung', icon: '💉', label: 'Drenchen / Behandlung' },
   { key: 'absetzen', icon: '✂️', label: 'Absetzen' },
   { key: 'eimer', icon: '🪣', label: 'Eimer / bei der Mutter' },
+  { key: 'gruppe', icon: '🚪', label: 'Tiergruppe' },
   { key: 'beobachtung', icon: '👁️', label: 'Beobachtung' },
   { key: 'muetter', icon: '🔖', label: 'Mütter auf Merkliste' },
 ]
@@ -55,6 +58,7 @@ type Status = 'alle' | 'saugend' | 'abgesetzt'
 /** Lamm mit Anzeige: Nummer/Ohrmarke, ohne Ohrmarke der Meldezeitpunkt der Ablammung */
 type Row = Lamb & { title: string; /** in der Zeile: ohne «Mutter …», die steht als Link darunter */ shown: string }
 const label = (l: Row) => l.title
+const NO_MEMBERS: HerdData['members'] = []
 
 /** Lämmer (Kälber): Übersicht mit Filtern, Mehrfachauswahl und Aktionen. Eine gewählte
  * Aktion zeigt nur die Tiere, für die sie in Frage kommt. ?aktion=…, ?mutter=<id,…> wählt
@@ -82,9 +86,11 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
     [data],
   )
 
-  // Tiergruppe je Tier (Modul Tiere, lädt langsamer)
+  // Tiergruppe je Tier und je Mutter (Modul Tiere, lädt langsamer)
   const [groupOf, setGroupOf] = useState<Map<string, string>>(new Map())
-  const taggedIds = lambs.flatMap((l) => (l.animalId ? [l.animalId] : [])).join(',')
+  const taggedIds = [...new Set(lambs.flatMap((l) => [...(l.animalId ? [l.animalId] : []), ...(l.damId ? [l.damId] : [])]))].join(',')
+  // nach dem Zügeln von hier aus neu lesen
+  const [herdTick, setHerdTick] = useState(0)
   useEffect(() => {
     let live = true
     const load = () => herdLocator()?.groupNames?.(taggedIds.split(',').filter(Boolean), today).then((m) => live && setGroupOf(m))
@@ -94,13 +100,16 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
     return () => {
       live = false
     }
-  }, [taggedIds, today])
+  }, [taggedIds, today, herdTick])
 
   const [action, setAction] = useState<Action>(() => (ACTIONS.some((a) => a.key === params.get('aktion')) ? (params.get('aktion') as Action) : ''))
   const [status, setStatus] = useState<Status>(() => (params.get('aktion') === 'absetzen' ? 'saugend' : 'alle'))
   const [dueOnly, setDueOnly] = useState(() => params.get('aktion') === 'absetzen' && !params.get('mutter') && !params.get('tier'))
   const [sex, setSex] = useState<'' | 'w' | 'm'>('')
   const [group, setGroup] = useState('')
+  // saugt, steht aber in einer anderen Gruppe als die Mutter (oder in keiner)
+  const [apartOnly, setApartOnly] = useState(false)
+  const apart = (l: Lamb) => !!(l.nursing && l.animalId && l.damId && groupOf.get(l.damId) && groupOf.get(l.animalId) !== groupOf.get(l.damId))
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [sort, setSort] = useState<Sort>('jung')
@@ -128,6 +137,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
       (eligible(l) &&
       (status === 'alle' || (status === 'saugend' ? l.nursing : !l.nursing)) &&
       (!dueOnly || l.ageDays >= WEAN_FROM_DAYS) &&
+      (!apartOnly || apart(l)) &&
       (!sex || l.sex === sex) &&
       (!group || (group === '-' ? !groupOf.get(l.animalId ?? '') : groupOf.get(l.animalId ?? '') === group)) &&
       (!search.trim() ||
@@ -166,7 +176,10 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
     setTilesOpen(false)
     if (a === 'absetzen') setStatus('saugend')
   }
-  const done = () => setSelected(new Set())
+  const done = () => {
+    setSelected(new Set())
+    setHerdTick((n) => n + 1)
+  }
   // Wägen: Tätigkeit nur als eine Zeile, Filter aufklappbar, Eingabe direkt unter der Auswahl
   const [tilesOpen, setTilesOpen] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
@@ -193,6 +206,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   const activeFilters: { key: string; label: string; clear: () => void }[] = [
     ...(status !== 'alle' ? [{ key: 'status', label: status === 'saugend' ? '🍼 saugend' : 'abgesetzt', clear: () => setStatus('alle') }] : []),
     ...(dueOnly ? [{ key: 'due', label: `ab ${WEAN_FROM_DAYS} Tagen`, clear: () => setDueOnly(false) }] : []),
+    ...(apartOnly ? [{ key: 'apart', label: 'nicht bei der Mutter', clear: () => setApartOnly(false) }] : []),
     ...(sex ? [{ key: 'sex', label: sex === 'w' ? '♀' : '♂', clear: () => setSex('') }] : []),
     ...(group ? [{ key: 'group', label: group === '-' ? 'ohne Gruppe' : group, clear: () => setGroup('') }] : []),
     ...(sort !== 'jung' ? [{ key: 'sort', label: SORTS.find((o) => o.key === sort)?.label ?? '', clear: () => setSort('jung') }] : []),
@@ -271,6 +285,9 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
                 <button type="button" onClick={() => setDueOnly((v) => !v)} className={chip(dueOnly)}>
                   ab {WEAN_FROM_DAYS} Tagen
                 </button>
+                <button type="button" onClick={() => setApartOnly((v) => !v)} aria-pressed={apartOnly} className={chip(apartOnly)}>
+                  nicht bei der Mutter
+                </button>
                 {(['', 'w', 'm'] as const).map((s) => (
                   <button key={s || 'x'} type="button" onClick={() => setSex(s)} aria-pressed={sex === s} aria-label={s === '' ? 'beide Geschlechter' : s === 'w' ? 'nur weibliche' : 'nur männliche'} className={chip(sex === s)}>
                     {s === '' ? '♀♂' : s === 'w' ? '♀' : '♂'}
@@ -310,6 +327,9 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
             ))}
             <button type="button" onClick={() => setDueOnly((v) => !v)} className={chip(dueOnly)}>
               ab {WEAN_FROM_DAYS} Tagen
+            </button>
+            <button type="button" onClick={() => setApartOnly((v) => !v)} aria-pressed={apartOnly} className={chip(apartOnly)}>
+              nicht bei der Mutter
             </button>
             {(['', 'w', 'm'] as const).map((s) => (
               <button key={s || 'x'} type="button" onClick={() => setSex(s)} aria-pressed={sex === s} aria-label={s === '' ? 'beide Geschlechter' : s === 'w' ? 'nur weibliche' : 'nur männliche'} className={chip(sex === s)}>
@@ -482,6 +502,8 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
             <WeanPanel moduleKey={moduleKey} lambs={chosen} word={word} onDone={done} onOpenChoices={setOpenChoice} />
           ) : action === 'eimer' ? (
             <BucketPanel lambs={chosen} word={word} onDone={done} />
+          ) : action === 'gruppe' ? (
+            <GroupPanel moduleKey={moduleKey} lambs={chosen} word={word} onDone={done} />
           ) : action === 'muetter' ? (
             damsOf(chosen).length === 0 ? (
               <p className="text-sm text-amber-800">Von den gewählten {word.many} ist keine Mutter bekannt.</p>
@@ -639,6 +661,82 @@ function WeanPanel({
       </div>
       {target && untagged > 0 && <p className="text-xs text-amber-800">{untagged} ohne Ohrmarke: in den Tiergruppen als Anzahl ohne Nummer von Hand anpassen.</p>}
       <HoldButton disabled={busy} label={busy ? 'speichert …' : `Gedrückt halten: ${chosenLambs.length} absetzen`} onDone={() => void run()} />
+    </div>
+  )
+}
+
+/** Gewählte Jungtiere in eine Tiergruppe stellen. Vorgabe: die Gruppe der Mutter, wenn alle Mütter in derselben stehen.
+ * Kommen saugende ohne Mutter in eine Absetzgruppe, bietet das Feld das Absetzen an (wie alle Dialoge zum Zügeln). */
+function GroupPanel({ moduleKey, lambs: chosenLambs, word, onDone }: { moduleKey: string; lambs: Row[]; word: { one: string; many: string }; onDone: () => void }) {
+  const today = localTodayIso()
+  const sheep = speciesOf(moduleKey) === 'sheep'
+  const [date, setDate] = useState(today)
+  const [herd, setHerd] = useState<HerdData | null>(null)
+  const [refs, setRefs] = useState<AnimalRef[]>([])
+  const [picked, setPicked] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void loadHerdData().then(setHerd)
+    void (animalProvider(moduleKey)?.listAnimals() ?? Promise.resolve([])).then(setRefs)
+  }, [moduleKey])
+  const groups = useMemo(() => (herd?.groups ?? []).filter((g) => g.active && g.species === (sheep ? 'schafe' : 'rinder')), [herd, sheep])
+  const groupAt = (animalId: string | null) => (animalId ? (herd?.members.find((m) => m.animal_id === animalId && activeAt(m, date))?.group_id ?? null) : null)
+  // Gruppe der Mütter, wenn es genau eine ist
+  const damGroups = [...new Set(chosenLambs.map((l) => groupAt(l.damId)))]
+  const damGroup = damGroups.length === 1 && damGroups[0] && groups.some((g) => g.id === damGroups[0]) ? damGroups[0] : ''
+  const target = picked ?? damGroup
+  const toGroup = groups.find((g) => g.id === target) ?? null
+  const ids = useMemo(() => new Set(chosenLambs.flatMap((l) => (l.animalId ? [l.animalId] : []))), [chosenLambs])
+  const animals = useMemo(() => refs.filter((r) => ids.has(r.id)), [refs, ids])
+  const moving = toGroup ? animals.filter((a) => groupAt(a.id) !== toGroup.id) : []
+  const untagged = chosenLambs.filter((l) => !l.animalId).length
+  const weanMoves = useMemo(() => (toGroup ? animals.map((animal) => ({ animal, toGroup })) : []), [toGroup, animals])
+  const wean = useWeanOffer(herd?.members ?? NO_MEMBERS, weanMoves, date)
+
+  async function run() {
+    if (!toGroup || !herd || !moving.length) return
+    setBusy(true)
+    try {
+      await undoAction(`${moving.length} ${moving.length === 1 ? word.one : word.many} → «${toGroup.name}»`, async () => {
+        await moveAnimals(herd, { toGroup, fromGroup: null, date, animals: moving, counts: {}, dryOff: false })
+        await wean.save()
+      })
+      notifySuccess(`${moving.length} ${moving.length === 1 ? word.one : word.many} in «${toGroup.name}»`)
+      onDone()
+    } catch (e) {
+      notifyError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-2 text-sm">
+      <div className="font-medium text-gray-800">
+        {chosenLambs.length} {chosenLambs.length === 1 ? word.one : word.many} in eine Tiergruppe stellen: {chosenLambs.map(label).join(', ')}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="min-h-11 rounded-lg border border-gray-300 px-2" aria-label="Datum" />
+        <select value={target} onChange={(e) => setPicked(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2" aria-label="Tiergruppe">
+          <option value="">{herd ? 'Tiergruppe wählen …' : 'Tiergruppen laden …'}</option>
+          {groups.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+              {g.id === damGroup ? ' (bei der Mutter)' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+      {toGroup && animals.length > moving.length && (
+        <p className="text-xs text-gray-600">
+          {animals.length - moving.length} {animals.length - moving.length === 1 ? 'steht' : 'stehen'} schon in «{toGroup.name}».
+        </p>
+      )}
+      {untagged > 0 && <p className="text-xs text-amber-800">{untagged} ohne Ohrmarke: in den Tiergruppen als Anzahl ohne Nummer von Hand anpassen.</p>}
+      <WeanOffer offer={wean} />
+      <button type="button" disabled={busy || !toGroup || !moving.length} onClick={() => void run()} className="min-h-12 w-full rounded-lg bg-brand-700 px-4 font-semibold text-white active:bg-brand-800 disabled:opacity-50">
+        {busy ? 'speichert …' : toGroup ? `${moving.length} in «${toGroup.name}» stellen` : 'Tiergruppe wählen'}
+      </button>
     </div>
   )
 }
