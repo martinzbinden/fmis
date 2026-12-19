@@ -46,6 +46,12 @@ fi
 # Nie etwas anderes als die lokale Adresse bedienen (Testpasswort und Testdaten gehören auf keinen Server).
 grep -qx "DOMAIN=$NAME" "$ENVDATEI" || { echo "Abbruch: $ENVDATEI zeigt nicht auf $NAME" >&2; exit 1; }
 
+# KI-Schnittstelle /mcp (docs/ki-schnittstelle.md): Hier kommt jede Anfrage über das Docker-Netz des lokalen Traefik
+# (Traefik sieht die Bridge des Netzes, das Backend den Traefik-Container, beides 172.16.0.0/12), nicht aus dem
+# Heimnetz. Ohne eigenen Eintrag in .env.test darum dieses Netz zulassen; nur auf diesem Rechner.
+grep -q '^KI_NETZ=' "$ENVDATEI" || export KI_NETZ=172.16.0.0/12
+grep -q '^KI_NETZE=' "$ENVDATEI" || export KI_NETZE=172.16.0.0/12,127.0.0.0/8,::1/128
+
 case "${1:-start}" in
   start)
     FMIS_COMMIT="$(git rev-parse HEAD 2>/dev/null || true)" compose up -d --build

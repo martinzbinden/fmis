@@ -10,6 +10,8 @@ dependencies = [
     "email-validator>=2.0",
     "pyjwt>=2.9",
     "aiosmtplib>=3.0",
+    # KI-Schnittstelle /mcp (core/backend/fmis_core/ki/): API von 2.x (MCPServer), bewusst festgenagelt
+    "mcp==2.4.0",
 ]
 
 [build-system]

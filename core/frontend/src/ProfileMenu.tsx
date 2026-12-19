@@ -1,4 +1,5 @@
-import { useAuthUser, useRealUser } from './AuthContext'
+import { useAuthUser, useRealPermission, useRealUser } from './AuthContext'
+import KiZugang from './KiZugang'
 import HeaderMenu, { MenuItem } from './HeaderMenu'
 import AdminMenuEntries from './AdminMenu'
 import SidePanel from './SidePanel'
@@ -156,6 +157,8 @@ export function ProfilePanel() {
   const view = useViewAs()
   const n = useNotifications()
   const shared = useIsSharedSession()
+  // KI-Zugang: nur Admins (wie die Verwaltung), nur persönliche Anmeldung; der Server prüft beides nochmals
+  const isAdmin = useRealPermission('core:users:manage')
   const titles: Record<string, string> = Object.fromEntries((cachedModules() ?? []).map((m) => [m.key, m.title]))
   // Bereich → Recht → Stufen (ansehen, ändern)
   const byArea = new Map<string, Map<string, Set<string>>>()
@@ -208,6 +211,8 @@ export function ProfilePanel() {
           <AwakeSettings />
 
           {!shared && <MyLinksEditor />}
+
+          {!shared && isAdmin && <KiZugang />}
 
           <h3 className={h}>Rechte{view ? ' (in dieser Ansicht)' : ''}</h3>
           <ul className="space-y-1.5 text-sm">

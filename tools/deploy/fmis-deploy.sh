@@ -199,12 +199,17 @@ PY
     DUMP="$(mktemp --suffix=.sql.gz)"
     trap 'rm -f "$DUMP"' EXIT
     local dump="$DUMP"
-    docker exec "$prod_db" pg_dump -U "$DB_USER" "$DB_NAME" | gzip >"$dump"
+    # --no-privileges: Rechte (GRANT … TO fmis_ki der KI-Schnittstelle) nicht mitnehmen; das Backend setzt sie beim
+    # Start neu, und fehlt die Rolle im Ziel, bräche das Einspielen (ON_ERROR_STOP) sonst ab.
+    docker exec "$prod_db" pg_dump --no-privileges -U "$DB_USER" "$DB_NAME" | gzip >"$dump"
     gzip -t "$dump"
     dc_dev stop backend
     docker exec "$dev_db" dropdb -U "$DB_USER" --force --if-exists "$DB_NAME"
     docker exec "$dev_db" createdb -U "$DB_USER" -T template0 "$DB_NAME"
     gunzip -c "$dump" | docker exec -i "$dev_db" psql -q -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 >/dev/null
+    # KI-Schlüssel von Prod gelten in der Testumgebung nicht (core/backend/fmis_core/ki/, docs/ki-schnittstelle.md)
+    docker exec "$dev_db" psql -q -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -c \
+      'do $$ begin if to_regclass($t$public.api_tokens$t$) is not null then delete from public.ki_zugriffe; delete from public.api_tokens; end if; end $$' >/dev/null
     echo "$(now_iso) ${target:0:7}" >"$BOX/datenstand.txt"
 
     dc_dev up -d
@@ -263,7 +268,8 @@ PY
     mkdir -p "$BACKUPS"
     local backup
     backup="$BACKUPS/fmis-$(date +%Y%m%d-%H%M%S)-freigabe-${sha:0:7}.sql.gz"
-    docker exec "$(container_of "$PROD_DIR" postgres)" pg_dump -U "$DB_USER" "$DB_NAME" | gzip >"$backup"
+    # --no-privileges wie oben: die Sicherung lässt sich auch dort einspielen, wo es die Rolle fmis_ki (noch) nicht gibt
+    docker exec "$(container_of "$PROD_DIR" postgres)" pg_dump --no-privileges -U "$DB_USER" "$DB_NAME" | gzip >"$backup"
     gzip -t "$backup" || fail "Sicherung unlesbar — nichts eingespielt"
     log "Sicherung $backup"
 

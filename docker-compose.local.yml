@@ -9,6 +9,10 @@ services:
   backend:
     ports:
       - "8000:8000"
+    environment:
+      # KI-Schnittstelle /mcp direkt auf Port 8000: Anfragen kommen über die Docker-Bridge (172.16.0.0/12)
+      KI_NETZE: ${KI_NETZE:-172.16.0.0/12,127.0.0.0/8,::1/128}
+      KI_HOSTS: ${KI_HOSTS:-localhost:8000,127.0.0.1:8000}
 
   frontend:
     # Ohne Traefik ist Frontend (8080) nicht same-origin mit Backend (8000) —

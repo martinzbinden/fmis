@@ -1,110 +1,93 @@
-# KI-Schnittstelle (MCP) – Plan
+# KI-Schnittstelle (MCP)
 
-Stand 1.12.2026, Entwurf. Noch nichts gebaut. Entscheide des Benutzers stehen unten unter «Offen».
+Stand 19.12.2026: Etappe 1 gebaut (nur lesen). Code in `core/backend/fmis_core/ki/`, Oberfläche im Profil
+(`core/frontend/src/KiZugang.tsx`).
 
-## Ziel
+## Entscheide des Benutzers (19.12.2026)
 
-Eine KI (z. B. Claude) kann fmis-Daten **lesen**, mit den Rechten der Person, die sie benutzt, und
-**Vorschläge zum Schreiben** einreichen, die in der App erst nach Prüfung und Bestätigung wirken.
-Kein zweiter Schreibweg neben der App.
+1. Zugang nur für Admins (Recht `core:users:manage`, wie die übrige Verwaltung).
+2. Nur am Laptop (Claude Code, Gemini CLI): persönlicher Bearer-Schlüssel, kein OAuth.
+3. `/mcp` nur aus dem Heimnetz.
+4. Freie Leseabfrage per SQL: ja.
+5. Kein Personendatenfilter (kein Schema `ki`, keine Sichten aus `anonym.toml`). Trotzdem: technisch nur lesend,
+   Anmelde-Geheimnisse und Zugänge sind nicht lesbar (Sperrliste unten).
 
-## Ausgangslage (aus dem Code)
+## Was gebaut ist
 
-- Die Fachlogik für Eingaben liegt im Frontend (z. B. `assignEarTag` in
-  `modules/dairy/frontend/src/lib/earTagPending.ts`). Der Server nimmt über `/<modul>/sync/push` fertige
-  Zeilen an und prüft Rechte, Korrekturfrist und Importrecht. Ein direkter Schreibzugriff der KI würde diese
-  Logik umgehen. Darum: Schreiben nur als Vorschlag über den Einfüge-Import (`core/frontend/src/pasteImport.ts`).
-- Auch die Lese-Logik liegt grösstenteils im Frontend (pglite-SQL plus TypeScript: `loadLambs`/`buildLambs`,
-  `journal.ts` mit «ersetzt durch», `culling.ts`, `fertility.ts`). Das Postgres-Schema auf dem Server ist
-  dasselbe (ein Schema je Modul-Instanz, `search_path=<modul>,public`), einfache Abfragen lassen sich direkt
-  übernehmen, die TypeScript-Teile müssen nachgebaut werden.
-- Anmeldung heute: Mail-Link oder SSO (Authelia) → JWT (HS256, bis 365 Tage, nicht einzeln widerrufbar).
-  Rechte `<modul>:<bereich>:<aktion>` aus `roles.permissions`, bei jeder Anfrage frisch gelesen
-  (`core/backend/fmis_core/auth.py`). Es gibt keine persönlichen API-Schlüssel, keine Ratenbegrenzung und kein
-  Zugriffsprotokoll.
-- Die API ist von aussen erreichbar (Traefik-Router `-api` ohne Authelia, geschützt durch das Bearer-Token,
-  nur gelistete Pfade).
-- Welche Spalten Personendaten sind, ist vollständig in `tools/deploy/anonym.toml` eingestuft (Test
-  `core/backend/fmis_core/test_anonym_regeln.py`).
+| Teil | Wo |
+|---|---|
+| Schlüssel `public.api_tokens` (nur SHA-256), Protokoll `public.ki_zugriffe` | `schema/0020_ki_zugang.sql` |
+| Schlüssel anlegen/auflisten/widerrufen, letzte 20 Zugriffe: `/core/ki-zugang` (Admin, persönliche Anmeldung, nicht vom freigegebenen Gerät) | `ki/verwaltung.py` |
+| Eingang `/mcp`: Schalter `KI_MCP`, Heimnetz `KI_NETZE`, Schlüssel frisch je Anfrage, 60 Anfragen/Minute je Schlüssel | `ki/zugang.py` |
+| MCP-Server (Paket `mcp` 2.4.0, `MCPServer`, Streamable HTTP, zustandslos, JSON-Antworten) | `ki/werkzeuge.py` |
+| Datenbank-Rolle `fmis_ki`: eigene Verbindung je Aufruf, Transaktion READ ONLY, Rechte beim Start neu gesetzt und geprüft | `ki/datenbank.py` |
+| Regeln ohne Datenbank (Netz, Schlüssel, Bremse, Limit, Sperrliste) mit Tests | `ki/regeln.py`, `test_ki_regeln.py`, `test_ki_sperrliste.py` |
+| Traefik-Router `-mcp` (Heimnetz) und `-mcp-sperre` (sonst 403) | `docker-compose.yml` |
 
-## Entwurf
+Werkzeuge: `uebersicht` (Module, Schemata, Tabellen mit Zeilenzahl, Regeln), `tabelle(schema, tabelle)` (Spalten,
+Schlüssel, 3 Beispielzeilen), `sql(abfrage, limit?)` (eine Anweisung, Vorgabe 200 Zeilen, höchstens 2000, 5 s),
+`tiere_suchen(text, modul?)` (Milchschafe/Milchkühe nach Ohrmarke, Laufnummer, Name). Alle über `fmis_ki`.
 
-### 1. Zugang: persönlicher KI-Schlüssel
+Ein KI-Schlüssel gilt nur für `/mcp` (die übrige API nimmt nur JWTs der App), ein JWT gilt nicht für `/mcp`.
 
-- Neue Tabelle `public.api_tokens` (id, user_id, name, token_hash SHA-256, scopes `{lesen, vorschlagen, sql}`,
-  created_at, expires_at, last_used_at, revoked_at). Der Schlüssel wird einmal angezeigt, gespeichert wird nur
-  der Hash (wie `login_tokens`).
-- Anlegen und Widerrufen im Profil («KI-Zugang»). Laufzeit vorgegeben 90 Tage.
-- Rechte = Rechte der Rolle der Person (frisch je Anfrage) ∩ Scopes des Schlüssels. Nie mehr als die Person
-  selbst. Gesperrte Person → Schlüssel wirkungslos.
-- Ratenbegrenzung je Schlüssel (z. B. 60 Aufrufe/Minute) und Protokoll `public.ki_zugriffe` (Zeit, Schlüssel,
-  Werkzeug, Anzahl Zeilen, Dauer; keine Inhalte). Im Profil sichtbar: letzte Zugriffe.
+### Heimnetz, zwei Schichten
 
-### 2. Datenschutz-Grenze in der Datenbank, nicht im Code
+- Traefik: Router `-mcp` mit `ClientIP(KI_NETZ)` (Vorgabe `192.168.0.0/24`), Priorität 40; alles andere auf `/mcp`
+  fängt `-mcp-sperre` (Priorität 30, `ipallowlist` nur `127.0.0.1/32` → 403). Kein Authelia auf `/mcp`.
+- Backend: Adresse des Aufrufers (von Traefik: rechtester Eintrag in `X-Forwarded-For`, sonst die Gegenstelle) muss in
+  `KI_NETZE` liegen (Vorgabe `192.168.0.0/24,127.0.0.0/8,::1/128`), sonst 403.
+- Stand 19.12.2026 auf dem Server geprüft: Traefik v3 ist der äusserste Proxy (kein weiterer davor) und sieht im
+  Zugriffsprotokoll echte Adressen aus dem Heimnetz und von aussen. Käme je ein Proxy davor, sähen beide Schichten
+  dessen Adresse – dann neu prüfen. Gegenprobe von aussen: `curl -i https://<host>/mcp` über Mobilnetz muss 403 geben.
 
-- Eigenes Schema `ki` mit Sichten (views) je erlaubter Tabelle, erzeugt aus `anonym.toml`:
-  Spalten mit `behalten` und `bereinigen` kommen hinein, `ersetzen:*` und `leeren` nicht; ganz geleerte
-  Tabellen (Verlauf, Mail, Benachrichtigungen, Zugänge, Dienstplan-Personen) gar nicht.
-- Eigene Datenbank-Rolle `fmis_ki`: nur `SELECT` auf `ki.*`, Lesetransaktion, `statement_timeout`.
-  Alle Lese-Werkzeuge laufen über diese Rolle. Was nicht in einer Sicht steht, kann die KI nicht lesen,
-  auch bei einem Fehler im Werkzeug.
-- Freitext aus `bereinigen`-Spalten geht durch denselben Muster-Filter wie in der Testumgebung
-  (Mail, Telefon, IBAN ersetzt).
-- Test: Jede Sicht enthält nur erlaubte Spalten; eine neue Spalte ohne Einstufung bricht den Test
-  (wie heute bei der Anonymisierung).
-- Damit sieht die KI: Tiere, Ohrmarken, Geburten, Gruppen, Journal (ohne «wer»), Milch, Parzellen, Nutzungen,
-  Düngung, Maschinen, Arbeiten ohne Kundschaft. Nicht: Personen, Dienstplan, Abwesenheiten, Kundschaft, Mail,
-  Benutzer.
+### Sperrliste (fmis_ki hat darauf kein Recht)
 
-### 3. Lese-Werkzeuge (erste Runde)
+`public.api_tokens`, `public.ki_zugriffe`, `public.login_tokens`, `public.device_sessions`, `public.mail_link`,
+`public.user_links`, `betrieb.duty_feed_tokens`, `betrieb.shop_link`. Dazu jede Sicht, die aus einer davon liest.
+`public.users` enthält keinen Passwort-Hash und bleibt lesbar. Push-Abos gibt es nicht. `test_ki_sperrliste` bricht,
+sobald eine Spalte mit verdächtigem Namen (token, secret, passwort, hash, key, credential, auth, endpoint …) in einer
+lesbaren Tabelle steht und nicht in `regeln.HARMLOS(_SPALTEN)` begründet ist.
 
-Je Werkzeug Prüfung des Modulrechts (`<modul>:<bereich>:read`).
+### Rolle fmis_ki
 
-| Werkzeug | Inhalt | Logik |
-|---|---|---|
-| `tiere_suchen` | Text/Ohrmarke/Laufnummer → Treffer je Modul | SQL |
-| `tier` | Stammdaten, Gruppe, letzte Geburt, Trächtigkeit, letzte Journaleinträge | SQL + «ersetzt durch» aus `journal.ts` |
-| `geburten` | Geburten mit Nachkommen in einem Zeitraum | SQL |
-| `offene_ohrmarken` | Lämmer/Kälber ohne Ohrmarke | Nachbau `loadPendingOffspring` |
-| `tiergruppen` | Gruppen mit Mitgliedern und Zahlen | SQL |
-| `journal` | Behandlungen/Beobachtungen je Tier oder Zeitraum | Nachbau `journal.ts` |
-| `parzellen` | Parzellen, Nutzung, Düngung je Jahr | SQL |
-| `sql` | Freie Leseabfrage auf `ki.*` (nur Scope `sql`) | Rolle `fmis_ki`, Zeilenlimit |
+Beim Start nach den Migrationen (idempotent, eine Transaktion): LOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE,
+NOINHERIT, keine Mitgliedschaften, `default_transaction_read_only=on`, `statement_timeout=5s`. Passwort aus
+`JWT_SECRET` abgeleitet (HMAC-SHA256), als SCRAM-Hash gesetzt, nirgends gespeichert. Rechte: USAGE auf public und
+die Modul-Schemata, SELECT auf deren Tabellen und Sichten, Sperrliste entzogen; TEMPORARY auf der Datenbank für PUBLIC
+entzogen. Danach Selbstprüfung (keine Schreibrechte, kein CREATE, keine Sequenzen, Sperrliste nicht lesbar); schlägt
+sie fehl, wird die Rolle NOLOGIN und `/mcp` antwortet 503. Ohne Superuser-Recht der App bleibt die Schnittstelle aus.
 
-Später nach Bedarf: Lämmer-Übersicht (`buildLambs`), Fruchtbarkeit, Ausmerzung, Milchwägung.
+### Sicherung und Kopie Prod → Test
 
-### 4. Vorschläge (Schreiben mit Bestätigung)
+Ein Dump enthielte `GRANT … TO fmis_ki` und bräche beim Einspielen dort ab, wo die Rolle fehlt.
+`tools/deploy/fmis-deploy.sh` macht darum beide `pg_dump` (Kopie für die Testumgebung, Sicherung vor der Freigabe)
+mit `--no-privileges`; die Rechte setzt das Backend beim Start neu. Nach dem Einspielen in die Testumgebung werden
+`api_tokens` und `ki_zugriffe` geleert (Prod-Schlüssel gelten dort nicht). Die gemeinsame Testumgebung
+(Repo riedackerhof-dev-umgebung) leert beide Tabellen laut `anonym.toml`; ob ihr Werkzeug Rechte mitkopiert, ist dort
+zu prüfen.
 
-- Werkzeug `vorschlag_einreichen(bereich, quelle, daten)` legt einen Block im Format des Einfüge-Imports in
-  `public.ki_vorschlaege` ab (id, user_id, token_id, bereich, quelle, daten jsonb, status offen | übernommen |
-  verworfen, Ergebnis, Zeitstempel). Der Server prüft nur Form und Recht des Bereichs.
-- Die App zeigt offene Vorschläge am 📥 (Punkt) und lädt sie in «Strukturierte Daten einfügen»: gewohnte
-  Prüfung im Gerät (neu / ähnlich / doppelt / Fehler), Bestätigung, `apply` mit der App-Logik, Sync.
-  Danach meldet die App Status und Anzahl zurück.
-- `quelle` wird gespeichert und im Verlauf sichtbar («KI-Vorschlag #…»), dazu später ein Feld für die Herkunft
-  in `data_history`.
-- Werkzeug `vorschlag_status(id)`: offen / übernommen (n Zeilen) / verworfen.
-- Fehlt für ein Vorhaben ein Bereich, wird er im Repo gebaut (wie `ohrmarken`) – nicht über die Schnittstelle.
+## Einrichten am Laptop
 
-### 5. Technik
+Profil → «KI-Zugang» → Name und Laufzeit (Vorgabe 90 Tage, höchstens 365) → «Neuer Schlüssel». Der Schlüssel wird
+genau einmal angezeigt, mit fertigen Zeilen zum Kopieren:
 
-- MCP-Server im fmis-Backend: Python-Paket `mcp` (FastMCP, Transport «Streamable HTTP»), eingehängt unter
-  `/mcp`; neuer Pfad im Traefik-Router `-api`. Eigenes Verzeichnis `core/backend/fmis_core/ki/`.
-- Claude Code: `claude mcp add --transport http fmis https://fmis.riedackerhof.ch/mcp --header "Authorization: Bearer <Schlüssel>"`.
-- Claude in der App/im Web (Konnektor) verlangt OAuth. Möglich über Authelia als OIDC-Anbieter; später,
-  eigener Schritt (bei der Umsetzung gegen die aktuelle MCP-Spezifikation prüfen).
-- Zuerst auf dev-fmis (anonymisierte Daten, sobald die gemeinsame Testumgebung steht).
+    claude mcp add --transport http fmis https://fmis.riedackerhof.ch/mcp --header "Authorization: Bearer <Schlüssel>"
+    gemini mcp add --transport http --header "Authorization: Bearer <Schlüssel>" fmis https://fmis.riedackerhof.ch/mcp
 
-## Etappen
+oder in `~/.gemini/settings.json`:
 
-1. Schlüssel, Protokoll, Ratenbegrenzung, Schema `ki` + Rolle `fmis_ki` + Test, 4–5 Lese-Werkzeuge.
-2. Eingangskorb mit Anzeige in der App, `vorschlag_einreichen`/`vorschlag_status`.
-3. Weitere Werkzeuge nach Bedarf; OAuth für Claude in App/Web.
+    { "mcpServers": { "fmis": { "httpUrl": "https://fmis.riedackerhof.ch/mcp",
+                                "headers": { "Authorization": "Bearer <Schlüssel>" } } } }
 
-## Offen (Entscheid Benutzer)
+(Form nach der Doku von Gemini CLI, `docs/tools/mcp-server.md`; mit Gemini CLI selbst noch nicht ausprobiert.)
 
-1. Wer bekommt Zugang: zuerst nur Admin, oder auch andere Rollen?
-2. Nur Claude Code am Laptop (Schlüssel im Kopf), oder auch Claude am Handy/im Web (OAuth, Etappe 3)?
-3. `/mcp` von aussen erreichbar (wie die API, mit Schlüssel und Ratenbegrenzung) oder nur im Heimnetz/VPN?
-4. Freie Leseabfrage (`sql`) ja oder nein?
-5. Grenze Personendaten wie oben (keine «wer»-Spalten, kein Dienstplan, keine Kundschaft) bestätigen.
+Lokale Testinstanz: `tools/testinstanz.sh` setzt `KI_NETZ`/`KI_NETZE` auf das Docker-Netz `172.16.0.0/12`,
+weil dort jede Anfrage über den lokalen Traefik kommt. Adresse `https://fmis-test.riedackerhof.localhost/mcp`.
+
+## Offen
+
+- Etappe 2: Vorschläge zum Schreiben (Eingangskorb `ki_vorschlaege`, Prüfung in «Strukturierte Daten einfügen»).
+- Etappe 3: OAuth (Authelia als OIDC) für Claude in App/Web; weitere Werkzeuge (Lämmer, Journal mit «ersetzt durch»).
+- Ratenbremse nur im Speicher je Prozess (heute ein uvicorn-Prozess); mit mehreren Workern gälte sie je Worker.
+- Eine einzelne sehr grosse Zelle (z.B. `repeat('x', 500000000)`) lädt das Backend ganz in den Speicher, bevor das
+  Grössenlimit greift. Nur Admins aus dem Heimnetz; bei Bedarf später begrenzen.

@@ -15,6 +15,8 @@ from core.backend.fmis_core import user_links as core_user_links
 from core.backend.fmis_core import reader_scan as core_reader_scan
 from core.backend.fmis_core import release as core_release
 from core.backend.fmis_core import mailbox as core_mailbox
+from core.backend.fmis_core.ki import verwaltung as core_ki_verwaltung
+from core.backend.fmis_core.ki import zugang as core_ki_zugang
 from core.backend.fmis_core.db import close_pools, get_pool, open_pools, run_migrations
 from core.backend.fmis_core.module_registry import MODULE_SPECS
 from core.backend.fmis_core.modules_admin import require_module_enabled
@@ -108,7 +110,9 @@ async def lifespan(app: FastAPI):
     shop = asyncio.create_task(betrieb_shop.periodic())
     # Mail-Abruf (core/backend/fmis_core/mailbox.py; nur wenn eingerichtet, nicht in der Testumgebung)
     mail = asyncio.create_task(core_mailbox.periodic())
-    yield
+    # KI-Schnittstelle /mcp (core/backend/fmis_core/ki/): Rolle fmis_ki nach den Migrationen einrichten, MCP-Sitzungen
+    async with core_ki_zugang.lebenszyklus():
+        yield
     mail.cancel()
     shop.cancel()
     school.cancel()
@@ -135,6 +139,9 @@ app.include_router(core_user_links.router)
 app.include_router(core_release.router)
 app.include_router(core_mailbox.router)
 app.include_router(core_reader_scan.router)
+# KI-Zugang im Profil (Schlüssel) und die Schnittstelle selbst; /mcp prüft Netz und Schlüssel selbst (ki/zugang.py)
+app.include_router(core_ki_verwaltung.router)
+app.add_route("/mcp", core_ki_zugang.KiZugang(), include_in_schema=False)
 
 for _spec in MODULE_SPECS:
     app.include_router(

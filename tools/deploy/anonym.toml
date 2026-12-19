@@ -47,6 +47,12 @@ leeren = true
 [tabelle."public.device_sessions"] # freigegebene Geräte (Hash, Netzadresse, Person): Zugang
 leeren = true
 
+[tabelle."public.api_tokens"]     # KI-Schlüssel (Hash, Person): Zugang
+leeren = true
+
+[tabelle."public.ki_zugriffe"]    # Protokoll der KI-Zugriffe (Abfragetexte): gehört zu den Schlüsseln
+leeren = true
+
 [tabelle."public.roles".spalten]
 id = "behalten"
 name = "behalten"

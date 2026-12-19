@@ -70,6 +70,13 @@ services:
       # Gerät nicht mit dem Server teilen muss (modules/tiere/backend/app/reader_pools.py)
       READER_POOL_POLL_S: ${READER_POOL_POLL_S:-90}
       MAIL_ALLOWLIST: ${MAIL_ALLOWLIST:-}
+      # KI-Schnittstelle /mcp (core/backend/fmis_core/ki/, docs/ki-schnittstelle.md): "false" schaltet sie ab
+      # (404, keine Datenbank-Rolle fmis_ki). KI_NETZE: Adressen, aus denen /mcp erreichbar ist (zweite Schicht
+      # hinter dem Router ${ROUTER}-mcp unten, kommagetrennte CIDR). KI_HOSTS: erlaubte Host-Köpfe (Schutz vor DNS-
+      # Rebinding), dazu immer der Host von PUBLIC_URL.
+      KI_MCP: ${KI_MCP:-true}
+      KI_NETZE: ${KI_NETZE:-192.168.0.0/24,127.0.0.0/8,::1/128}
+      KI_HOSTS: ${KI_HOSTS:-${DOMAIN:-fmis.riedackerhof.ch},${DOMAIN_ALIAS:-${DOMAIN:-fmis.riedackerhof.ch}}}
     volumes:
       # Fotos als Dateien (core/backend/fmis_core/photo_files.py)
       - photos_data:/data/photos
@@ -125,6 +132,30 @@ services:
       - traefik.http.routers.${ROUTER:-fmis}-sso.tls=${TRAEFIK_TLS:-false}
       - traefik.http.routers.${ROUTER:-fmis}-sso.priority=20
       - traefik.http.routers.${ROUTER:-fmis}-sso.service=${ROUTER:-fmis}-api
+      # KI-Schnittstelle /mcp: nur aus dem Heimnetz (KI_NETZ, eine CIDR; ClientIP prüft die Gegenstelle von
+      # Traefik, nicht X-Forwarded-For). Ohne Authelia (Claude Code/Gemini CLI können das nicht), geschützt durch den
+      # KI-Schlüssel und die Netzprüfung im Backend (KI_NETZE). Bewusst NICHT im Router -api oben.
+      # Höchste Priorität, damit /mcp nie beim API- oder Frontend-Router landet; was nicht aus KI_NETZ kommt, fängt
+      # der Router -mcp-sperre (Priorität darunter, über -sso und -api) und beantwortet es mit 403: die
+      # Middleware lässt nur 127.0.0.1 durch, und von dort kommt über Traefik nie eine Anfrage.
+      # Traefik ist auf dem Server der äusserste Proxy (v3, Ports 80/443 direkt): ClientIP ist die echte Adresse des
+      # Aufrufers. Stünde je ein anderer Proxy davor, wäre diese Schicht wirkungslos.
+      - >-
+        traefik.http.routers.${ROUTER:-fmis}-mcp.rule=(Host(`${DOMAIN:-fmis.riedackerhof.ch}`) || Host(`${DOMAIN_ALIAS:-${DOMAIN:-fmis.riedackerhof.ch}}`)) &&
+        PathPrefix(`/mcp`) && ClientIP(`${KI_NETZ:-192.168.0.0/24}`)
+      - traefik.http.routers.${ROUTER:-fmis}-mcp.entrypoints=${TRAEFIK_ENTRYPOINT:-web}
+      - traefik.http.routers.${ROUTER:-fmis}-mcp.tls=${TRAEFIK_TLS:-false}
+      - traefik.http.routers.${ROUTER:-fmis}-mcp.priority=40
+      - traefik.http.routers.${ROUTER:-fmis}-mcp.service=${ROUTER:-fmis}-api
+      - >-
+        traefik.http.routers.${ROUTER:-fmis}-mcp-sperre.rule=(Host(`${DOMAIN:-fmis.riedackerhof.ch}`) || Host(`${DOMAIN_ALIAS:-${DOMAIN:-fmis.riedackerhof.ch}}`)) &&
+        PathPrefix(`/mcp`)
+      - traefik.http.routers.${ROUTER:-fmis}-mcp-sperre.entrypoints=${TRAEFIK_ENTRYPOINT:-web}
+      - traefik.http.routers.${ROUTER:-fmis}-mcp-sperre.tls=${TRAEFIK_TLS:-false}
+      - traefik.http.routers.${ROUTER:-fmis}-mcp-sperre.priority=30
+      - traefik.http.routers.${ROUTER:-fmis}-mcp-sperre.service=${ROUTER:-fmis}-api
+      - traefik.http.routers.${ROUTER:-fmis}-mcp-sperre.middlewares=${ROUTER:-fmis}-mcp-sperre@docker
+      - traefik.http.middlewares.${ROUTER:-fmis}-mcp-sperre.ipallowlist.sourcerange=127.0.0.1/32
       - traefik.http.services.${ROUTER:-fmis}-api.loadbalancer.server.port=8000
 
   frontend:
