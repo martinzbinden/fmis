@@ -25,7 +25,9 @@ import {
   aufenthalteVonTiere,
   einstellungsId,
   einstellungVonFmis,
+  herdeWeideNachFmis,
   herdenVonTiere,
+  type HerdeWeide,
   nachFmis,
   TIERE_KATEGORIE,
   vonFmis,
@@ -37,6 +39,8 @@ import {
 const GERAET_KEY = 'wiesenjournal_agff_geraet'
 /** Herdengruppen, die es im Modul Tiere schon gibt (neue bekommen Tierart und Bestand) */
 const geladeneHerden = new Set<string>()
+/** gespeicherte Weidewerte der Herden (herden_weide, Weideleistung) */
+const herdenWeide = new Map<string, HerdeWeide>()
 
 // pglite liefert numeric als Text, date/timestamptz als Date
 const NUMERIC = 1700
@@ -114,8 +118,12 @@ export async function snapshotLaden(): Promise<Snapshot> {
   const gaben = new Set(s.fertilization_entries.map((e) => e.id))
   s.fertilization_shares = s.fertilization_shares.filter((x) => gaben.has(String((x as Record<string, unknown>).entry_id)))
   s.einstellungen = (await lesen(pg, 'select * from journal_einstellungen')).map((r) => einstellungVonFmis(r as never)) as Row[]
+  herdenWeide.clear()
+  for (const r of await lesen(pg, 'select id, bedarf_mj, stallanteil_pct from herden_weide where deleted_at is null'))
+    herdenWeide.set(String(r.id), { bedarf_mj: (r.bedarf_mj as number | null) ?? null, stallanteil_pct: (r.stallanteil_pct as number | null) ?? 0 })
+  const weide = new Map(herdenWeide)
   try {
-    const tiere = await tiereLaden()
+    const tiere = { ...(await tiereLaden()), weide }
     s.herden = herdenVonTiere(tiere) as unknown as Row[]
     for (const g of tiere.groups) geladeneHerden.add(g.id)
     s.herden_aufenthalte = aufenthalteVonTiere(tiere) as unknown as Row[]
@@ -175,6 +183,13 @@ async function schreiben(changes: Change[], store: () => Store | null): Promise<
         loeschen,
       })
     } else if (c.table === 'herden') {
+      // Weidewerte der übrigen Herden (Weideleistung): eigene Tabelle des Wiesenjournals, nur wenn eigene Werte da sind
+      const w = herdeWeideNachFmis(r as never, herdenWeide.get(r.id))
+      if (w) {
+        if (loeschen) herdenWeide.delete(r.id)
+        else herdenWeide.set(r.id, { bedarf_mj: w.bedarf_mj, stallanteil_pct: w.stallanteil_pct })
+        wj.push({ table: 'herden_weide', row: w, loeschen })
+      }
       const k = TIERE_KATEGORIE[r.kategorie as AnimalCategory]
       if (!k) continue
       // neu = noch nicht im Modul Tiere (beim letzten Laden nicht dabei)
@@ -200,8 +215,8 @@ async function schreiben(changes: Change[], store: () => Store | null): Promise<
         tiere.push({ table: 'herd_counts', row: { id: crypto.randomUUID(), group_id: r.id, category: k.category, count: r.anzahl, from_date: localTodayIso(), to_date: null, notes: null }, loeschen: false })
     } else if (c.table !== 'trips') {
       // trips: im FMIS sind Fahrten GPS-Spuren des Moduls Betrieb; nichts zu schreiben. Jede andere AGFF-Tabelle
-      // (Weideleistung, Tierverkauf …) hat im FMIS keine Migration: lieber ein Speicherfehler als stiller Verlust.
-      // Lager (lagerorte, stock_entnahmen) geht seit schema/0031 über WJ_TABELLEN oben.
+      // hat im FMIS keine Migration: lieber ein Speicherfehler als stiller Verlust. Lager (schema/0031) und
+      // Weideleistung (schema/0032) gehen über WJ_TABELLEN oben.
       throw new Error(`«${c.table}» gibt es im FMIS-Wiesenjournal nicht (AGFF-Funktion ohne FMIS-Tabelle, docs/wiesenjournal-agff.md)`)
     }
   }

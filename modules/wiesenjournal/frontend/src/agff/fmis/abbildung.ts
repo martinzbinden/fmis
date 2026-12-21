@@ -9,6 +9,9 @@
 // - JSON-Felder (usage_entries.ernte, daily_farm_log.brix, lagerorte.plan, stock_entnahmen.chargen/ballen): im Store
 //   Objekte, im FMIS JSON-Text (schema/0030, 0031)
 // - einstellungen: im FMIS «journal_einstellungen» mit uuid aus dem Schlüssel und Wert als JSON-Text
+// - Weideleistung (futtermittel, stallrationen, weide_wochen, ballenarten, weide_parzellen, milchkontrollen,
+//   tierverkaeufe): eigene Tabellen 1:1 (schema/0032); deren JSON-Felder sind schon in der AGFF Text
+// - herden.bedarf_mj / stallanteil_pct (übrige Herden der Weideleistung): Tabelle herden_weide je Herde (schema/0032)
 // - herden / herden_aufenthalte: abgeleitet aus den Herdengruppen des Moduls Tiere (herd_groups, herd_stays; Farbe
 //   herd_groups.color ↔ herden.farbe). Dort
 //   laufen Stall und Weide nebeneinander; das AGFF-Journal kennt je Tag nur einen Ort. Darum gilt die Weide, der
@@ -23,7 +26,12 @@ export const UMBENENNEN: Record<string, Record<string, string>> = {
 }
 
 /** Tabellen des Wiesenjournals, die 1:1 (bis auf UMBENENNEN) in den Store gehen */
-export const WJ_TABELLEN = ['parcels', 'usage_entries', 'fertilizer_types', 'fertilization_entries', 'fertilization_shares', 'daily_farm_log', 'weed_observations', 'auslauf_ausnahmen', 'lagerorte', 'stock_entnahmen'] as const
+export const WJ_TABELLEN = [
+  'parcels', 'usage_entries', 'fertilizer_types', 'fertilization_entries', 'fertilization_shares', 'daily_farm_log', 'weed_observations', 'auslauf_ausnahmen',
+  'lagerorte', 'stock_entnahmen',
+  // Weideleistung (schema/0032)
+  'futtermittel', 'stallrationen', 'weide_wochen', 'ballenarten', 'weide_parzellen', 'milchkontrollen', 'tierverkaeufe',
+] as const
 export type WjTabelle = (typeof WJ_TABELLEN)[number]
 
 type Zeile = Record<string, unknown> & { id: string }
@@ -83,6 +91,11 @@ export const VORGABEN: Partial<Record<WjTabelle, Record<string, unknown>>> = {
   auslauf_ausnahmen: { grund: 'andere' },
   lagerorte: { art: 'heustock', aktiv: true, sort_order: 0 },
   stock_entnahmen: { tage: 7, bezug: 'fs' },
+  futtermittel: { gruppe: 'grund', quelle: 'eigen', aktiv: true, sort_order: 0 },
+  stallrationen: { posten: '[]' },
+  weide_wochen: { weidetage: 0, kaelbermilch_kg_tag: 0, hausmilch_kg_tag: 0, abgeschlossen: false, hinweise_ok: '[]' },
+  ballenarten: { bestimmt: 'geschaetzt', sort_order: 0 },
+  tierverkaeufe: { kategorie: 'jungtier', gewicht_art: 'sg' },
 }
 
 /** AGFF-Zeile → Spalten der FMIS-Tabelle (nur die bekannten; der Schreibweg behält alle übrigen). */
@@ -132,6 +145,29 @@ export interface TiereDaten {
   locations: { id: string; laufhof: string | null }[]
   /** je Gruppe: Tiere je Journal-Kategorie heute (aus Mitgliedern und Beständen) */
   bestand: Map<string, Map<AnimalCategory, number>>
+  /** je Gruppe: Weidewerte der Weideleistung (Tabelle herden_weide des Wiesenjournals), fehlt = Richtwerte */
+  weide?: Map<string, HerdeWeide>
+}
+
+/** Zeile von herden_weide (schema/0032): id = herd_groups.id */
+export interface HerdeWeide {
+  bedarf_mj: number | null
+  stallanteil_pct: number
+}
+
+/** Weidewerte einer Herde als Zeile von herden_weide; null = nichts zu schreiben (gleich wie gespeichert, oder
+ * Richtwerte und noch keine Zeile). `bisher` = gespeicherte Werte. */
+export function herdeWeideNachFmis(
+  r: { id: string; bedarf_mj?: number | null; stallanteil_pct?: number | null; deleted_at?: string | null },
+  bisher: HerdeWeide | undefined,
+): (Zeile & HerdeWeide) | null {
+  const bedarf_mj = r.bedarf_mj ?? null
+  const stallanteil_pct = r.stallanteil_pct ?? 0
+  const loeschen = !!r.deleted_at
+  if (!bisher) {
+    if (loeschen || (bedarf_mj == null && stallanteil_pct === 0)) return null
+  } else if (!loeschen && bisher.bedarf_mj === bedarf_mj && bisher.stallanteil_pct === stallanteil_pct) return null
+  return { id: r.id, bedarf_mj, stallanteil_pct, deleted_at: r.deleted_at ?? null }
 }
 
 /** Markierung an abgeleiteten Zeilen: woher sie kommen (persist.ts schreibt nur Weide-Aufenthalte zurück) */
@@ -157,7 +193,9 @@ export function herdenVonTiere(t: TiereDaten): Herde[] {
       // Laufhof-Schema der AGFF-Herden (0.64) bewusst leer: im FMIS steht es an der Tiergruppe (herd_groups.laufhof_days …)
       // und wirkt über das Auslaufjournal; leer rechnet das AGFF-Journal wie ohne Schema (docs/wiesenjournal-agff.md).
       // Farbe (AGFF 0.66): herd_groups.color, Schlüssel derselben Palette; null = automatisch.
-      return { id: g.id, name: g.name, kategorie, anzahl: anzahl || null, sort_order: g.sort_order, aktiv: g.active, notes: g.notes, laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null, farbe: g.color ?? null, updated_at: g.updated_at, deleted_at: null }
+      // Weidewerte der Weideleistung (übrige Herden): herden_weide, ohne Zeile die Richtwerte (null, 0)
+      const w = t.weide?.get(g.id)
+      return { id: g.id, name: g.name, kategorie, anzahl: anzahl || null, sort_order: g.sort_order, aktiv: g.active, notes: g.notes, laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null, farbe: g.color ?? null, bedarf_mj: w?.bedarf_mj ?? null, stallanteil_pct: w?.stallanteil_pct ?? 0, updated_at: g.updated_at, deleted_at: null }
     })
 }
 

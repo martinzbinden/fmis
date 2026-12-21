@@ -22,6 +22,8 @@ const DruckPage = lazy(() => import('./agff/pages/DruckPage'))
 const FragenPage = lazy(() => import('./agff/pages/FragenPage'))
 const MorePage = lazy(() => import('./agff/pages/MorePage'))
 const LagerPage = lazy(() => import('./agff/pages/LagerPage'))
+const WeideleistungPage = lazy(() => import('./agff/pages/WeideleistungPage'))
+const JahresvergleichPage = lazy(() => import('./agff/pages/JahresvergleichPage'))
 
 function Agff({ children, jahrWahl }: { children: ReactNode; jahrWahl?: boolean }) {
   return (
@@ -74,6 +76,8 @@ const wiesenjournalModule: ModuleDescriptor = {
     fragen: 'Suchen und Fragen',
     mehr: 'Mehr',
     lager: 'Lager',
+    weideleistung: 'Weideleistung',
+    jahresvergleich: 'Jahresvergleich',
     liste: 'Journal',
     parzellen: 'Parzellen',
     auswertung: 'Auswertung',
@@ -94,6 +98,8 @@ const wiesenjournalModule: ModuleDescriptor = {
     { path: 'fragen', element: <Agff jahrWahl><FragenPage /></Agff> },
     { path: 'mehr', element: <Agff><MorePage /></Agff> },
     { path: 'lager', element: <Agff><LagerPage /></Agff> },
+    { path: 'weideleistung', element: <Agff><WeideleistungPage /></Agff> },
+    { path: 'jahresvergleich', element: <Agff><JahresvergleichPage /></Agff> },
     // Kein Nav-Eintrag (Bottom-Bar ist voll) — verlinkt von Parzellen/Auswertung.
     { path: 'duengerarten', element: <FertilizerTypes /> },
     { path: 'tracking', element: <Moved to="/betrieb/tracking" /> },

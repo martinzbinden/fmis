@@ -82,6 +82,37 @@ SYNC_TABLES: dict[str, list[str]] = {
         "lagerort_id", "art", "quelle_element", "chargen", "ziel_lagerort_id", "ballen",
         "notes", "updated_at", "deleted_at",
     ],
+    # Weideleistung des AGFF-Journals (schema/0032_agff_weideleistung.sql); futtermittel vor stallrationen
+    "futtermittel": [
+        "id", "name", "gruppe", "ts_pct", "nel_mj", "rp_g", "apde_g", "quelle", "quelle_ref", "aktiv", "sort_order",
+        "notes", "updated_at", "deleted_at",
+    ],
+    "stallrationen": [
+        "id", "gilt_ab", "herde_id", "posten", "notes", "updated_at", "deleted_at",
+    ],
+    "weide_wochen": [
+        "id", "bis", "weidetage", "kuehe", "milch_kg", "milch_tage", "kaelbermilch_kg_tag", "hausmilch_kg_tag",
+        "fett_pct", "eiweiss_pct", "laktose_pct", "harnstoff_mg_dl", "zellzahl", "laktationstage", "weidestunden",
+        "flaeche_a", "abgeschlossen", "hinweise_ok", "notes", "updated_at", "deleted_at",
+    ],
+    "ballenarten": [
+        "id", "name", "gewicht_kg", "ts_pct", "bestimmt", "sort_order", "notes", "updated_at", "deleted_at",
+    ],
+    "weide_parzellen": [
+        "id", "parcel_id", "jahr", "weidebeginn", "weideende", "schnitte", "umtriebe", "notes", "updated_at",
+        "deleted_at",
+    ],
+    "milchkontrollen": [
+        "id", "datum", "kuehe", "laktationstage", "milch_kg_kuh", "kuehe_unter60", "kuehe_60_200", "kuehe_ueber200",
+        "erstlaktierende", "mehrlaktierende", "notes", "updated_at", "deleted_at",
+    ],
+    "tierverkaeufe": [
+        "id", "datum", "herde_id", "kategorie", "anzahl", "gewicht_kg", "gewicht_art", "ausbeute_pct", "erloes_chf",
+        "notes", "updated_at", "deleted_at",
+    ],
+    "herden_weide": [
+        "id", "bedarf_mj", "stallanteil_pct", "updated_at", "deleted_at",
+    ],
     "data_history": [
         "id", "table_name", "row_id", "action", "changed_by", "changed_at",
         "snapshot", "updated_at",
@@ -110,6 +141,15 @@ TABLE_AREA: dict[str, str] = {
     # Lager gehört zur Ernte (Schnitte werden eingelagert): gleicher Bereich wie die Nutzungen
     "lagerorte": "wiesenjournal:nutzung",
     "stock_entnahmen": "wiesenjournal:nutzung",
+    # Weideleistung: gleicher Bereich wie die Koppeln (paddocks)
+    "futtermittel": "wiesenjournal:weide",
+    "stallrationen": "wiesenjournal:weide",
+    "weide_wochen": "wiesenjournal:weide",
+    "ballenarten": "wiesenjournal:weide",
+    "weide_parzellen": "wiesenjournal:weide",
+    "milchkontrollen": "wiesenjournal:weide",
+    "tierverkaeufe": "wiesenjournal:weide",
+    "herden_weide": "wiesenjournal:weide",
     "data_history": "wiesenjournal:history",
 }
 

@@ -8,6 +8,11 @@ describe('fmisPfad', () => {
     expect(fmisPfad('/lager?ort=abc')).toBe('/wiesenjournal/lager?ort=abc')
   })
 
+  it('Weideleistung und Jahresvergleich liegen im Modul', () => {
+    expect(fmisPfad('/weideleistung')).toBe('/wiesenjournal/weideleistung')
+    expect(fmisPfad('/jahresvergleich')).toBe('/wiesenjournal/jahresvergleich')
+  })
+
   it('lässt Adressen im Modul und relative Adressen unverändert', () => {
     expect(fmisPfad('/wiesenjournal/lager')).toBe('/wiesenjournal/lager')
     expect(fmisPfad('lager')).toBe('lager')

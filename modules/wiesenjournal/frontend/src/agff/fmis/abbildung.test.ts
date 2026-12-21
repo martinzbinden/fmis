@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aufenthalteVonTiere, einstellungsId, herdenVonTiere, laufhofZeichen, nachFmis, vonFmis, type TiereDaten } from './abbildung'
+import { aufenthalteVonTiere, einstellungsId, herdenVonTiere, herdeWeideNachFmis, laufhofZeichen, nachFmis, vonFmis, type TiereDaten } from './abbildung'
 
 const g = (id: string, species = 'schafe') => ({ id, name: `Gruppe ${id}`, species, active: true, sort_order: 0, notes: null, updated_at: '2026-01-01T00:00:00Z', deleted_at: null })
 const stay = (id: string, slot: 'stall' | 'weide', from: string, to: string | null, extra: Partial<TiereDaten['stays'][number]> = {}) => ({
@@ -51,6 +51,41 @@ describe('Abbildung FMIS ↔ AGFF', () => {
     expect(e).toMatchObject({ chargen: ['u1', 'u2'], ballen })
     const z = nachFmis('stock_entnahmen', e, ['id', 'bis', 'tage', 'bezug', 'art', 'chargen', 'ballen'])
     expect(z).toEqual({ id: 's', bis: '2026-08-01', tage: 7, bezug: 'fs', art: 'umgelagert', chargen: '["u1","u2"]', ballen: JSON.stringify(ballen) })
+  })
+
+  it('Weideleistung: Tabellen 1:1, JSON-Felder bleiben Text, Vorgaben für neue Zeilen (schema/0032)', () => {
+    const posten = JSON.stringify([{ futtermittel_id: 'f1', kg_fs: 4 }])
+    const r = vonFmis('stallrationen', { id: 'r', gilt_ab: '2027-04-01', herde_id: null, posten })!
+    expect(r.posten).toBe(posten)
+    expect(nachFmis('stallrationen', { id: 'r', gilt_ab: '2027-04-01', posten: null }, ['id', 'gilt_ab', 'herde_id', 'posten'])).toEqual({ id: 'r', gilt_ab: '2027-04-01', posten: '[]' })
+    expect(nachFmis('futtermittel', { id: 'f', name: 'Heu Test' }, ['id', 'name', 'gruppe', 'quelle', 'aktiv', 'sort_order'])).toEqual({
+      id: 'f', name: 'Heu Test', gruppe: 'grund', quelle: 'eigen', aktiv: true, sort_order: 0,
+    })
+    const w = nachFmis('weide_wochen', { id: 'w', bis: '2027-05-02', milch_kg: 3100, updated_at: 'x' }, ['id', 'bis', 'milch_kg', 'weidetage', 'abgeschlossen', 'hinweise_ok'])
+    expect(w).toEqual({ id: 'w', bis: '2027-05-02', milch_kg: 3100, weidetage: 0, abgeschlossen: false, hinweise_ok: '[]' })
+    expect(nachFmis('tierverkaeufe', { id: 't', datum: '2027-09-01' }, ['id', 'datum', 'kategorie', 'gewicht_art'])).toEqual({ id: 't', datum: '2027-09-01', kategorie: 'jungtier', gewicht_art: 'sg' })
+  })
+
+  it('Herde: Weidewerte (Bedarf, Anteil Stallfutter) aus herden_weide, ohne Zeile die Richtwerte', () => {
+    const t: TiereDaten = { groups: [g('g1', 'rinder'), g('g2', 'rinder')], stays: [], locations: [], bestand: new Map(), weide: new Map([['g1', { bedarf_mj: 45, stallanteil_pct: 20 }]]) }
+    expect(herdenVonTiere(t).map((h) => [h.id, h.bedarf_mj, h.stallanteil_pct])).toEqual([
+      ['g1', 45, 20],
+      ['g2', null, 0],
+    ])
+  })
+
+  it('Herde: Weidewerte nur schreiben, wenn sie sich ändern oder eigene Werte neu dazukommen', () => {
+    // Richtwerte und keine Zeile: nichts
+    expect(herdeWeideNachFmis({ id: 'g', bedarf_mj: null, stallanteil_pct: 0 }, undefined)).toBeNull()
+    // eigener Wert: neue Zeile
+    expect(herdeWeideNachFmis({ id: 'g', bedarf_mj: 40 }, undefined)).toEqual({ id: 'g', bedarf_mj: 40, stallanteil_pct: 0, deleted_at: null })
+    // gleich wie gespeichert (z. B. nur der Name der Herde geändert): nichts
+    expect(herdeWeideNachFmis({ id: 'g', bedarf_mj: 40, stallanteil_pct: 0 }, { bedarf_mj: 40, stallanteil_pct: 0 })).toBeNull()
+    // zurück auf Richtwert: Zeile bleibt, Wert leer
+    expect(herdeWeideNachFmis({ id: 'g', bedarf_mj: null, stallanteil_pct: 0 }, { bedarf_mj: 40, stallanteil_pct: 0 })).toEqual({ id: 'g', bedarf_mj: null, stallanteil_pct: 0, deleted_at: null })
+    // Herde gelöscht: vorhandene Zeile mitlöschen, sonst nichts
+    expect(herdeWeideNachFmis({ id: 'g', deleted_at: '2027-01-01T00:00:00Z' }, { bedarf_mj: 40, stallanteil_pct: 0 })).toMatchObject({ deleted_at: '2027-01-01T00:00:00Z' })
+    expect(herdeWeideNachFmis({ id: 'g', bedarf_mj: 40, deleted_at: '2027-01-01T00:00:00Z' }, undefined)).toBeNull()
   })
 
   it('Einstellungen: gleiche id für denselben Schlüssel, Form einer uuid', async () => {

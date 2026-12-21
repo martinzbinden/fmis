@@ -106,6 +106,7 @@ const ITEMS = [
   { to: '/parzellen', label: 'Parzellen', icon: '🌱' },
   { to: '/fragen', label: 'Suchen und Fragen', icon: '🔎' },
   { to: '/lager', label: 'Lager (Lagerorte, Bestand)', icon: '🏚️' },
+  { to: '/weideleistung', label: 'Weideleistung (Saison, Ration, Entnahmen)', icon: '📈' },
   { to: '/druck', label: 'Drucken (AGFF-Formular)', icon: '🖨️' },
   { to: '/liste', label: 'Journal als Liste', icon: '📋' },
   { to: '/auswertung', label: 'Auswertung Nährstoffe', icon: '📊' },
@@ -132,7 +133,7 @@ export default function MorePage() {
       <KleineParzellen />
       <KurznamenKarte />
       <p className="px-1 text-xs text-gray-600">
-        Seiten Heute, Raster plus, Jahr, Steckbrief, Druck, Fragen und Lager aus dem AGFF-Wiesenjournal (EUPL-1.2), verbunden mit den Daten des FMIS.
+        Seiten Heute, Raster plus, Jahr, Steckbrief, Druck, Fragen, Lager und Weideleistung aus dem AGFF-Wiesenjournal (EUPL-1.2), verbunden mit den Daten des FMIS.
         Kartengrundlage © swisstopo, Niederschlag MeteoSchweiz über graswachstum.ch.
       </p>
     </div>
