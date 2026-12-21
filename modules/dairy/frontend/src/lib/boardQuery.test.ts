@@ -1,6 +1,7 @@
+import { matchesQuery as engineMatches, parseQuery as engineParse } from '@fmis/core/query/engine'
 import { describe, expect, it } from 'vitest'
 import type { BoardCard } from './board'
-import { describeCondition, matchesQuery, parseQuery, suggest, type QueryContext } from './boardQuery'
+import { boardQueryFields, describeCondition, matchesQuery, parseQuery, suggest, type QueryContext } from './boardQuery'
 
 const card = (p: Partial<BoardCard>): BoardCard =>
   ({
@@ -120,5 +121,22 @@ describe('Vorgefertigte Filtervorschläge sind Formeln', () => {
     expect(hits('Tage bis Geburt <= 30', card({ expectedBirth: '2026-12-01' }))).toBe(true)
     expect(hits('Tage bis Geburt <= 30', card({ expectedBirth: '2027-02-01' }))).toBe(false)
     expect(hits('Tage bis Geburt <= 30', card({ expectedBirth: null }))).toBe(false)
+  })
+})
+
+describe('Gewicht und Tageszunahme (nur Rindvieh)', () => {
+  const card = (kg: number, gain: number | null) => ({ weight: { latest: { kg }, gain: gain == null ? null : { gain } } }) as unknown as BoardCard
+  const cattle = (q: string, c: BoardCard) => engineMatches(c, engineParse(boardQueryFields(false), q), ctx, () => [])
+
+  it('vergleicht letzte Messung und Zunahme, ohne Messung kein Treffer', () => {
+    expect(cattle('Gewicht > 350', card(360, null))).toBe(true)
+    expect(cattle('Gewicht > 350 kg', card(340, null))).toBe(false)
+    expect(cattle('Zunahme < 600 g', card(300, 550))).toBe(true)
+    expect(cattle('Zunahme < 600', card(300, null))).toBe(false)
+    expect(cattle('Gewicht > 100', {} as BoardCard)).toBe(false)
+  })
+
+  it('bei den Schafen unbekannt', () => {
+    expect(engineParse(boardQueryFields(true), 'Gewicht > 40').errors[0].reason).toMatch(/kein bekanntes Feld/)
   })
 })

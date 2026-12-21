@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyFilters, matchesFilter } from '@fmis/core/filters/filterModel'
-import { boardFields, boardPresets, breedingBadge, buildColumns, cardsInColumn, columnKey, sortCards, type BoardCard } from './board'
+import { boardFields, boardPresets, boardSorts, breedingBadge, buildColumns, cardsInColumn, columnKey, sortCards, type BoardCard } from './board'
 import { clearTargets, draftSize, effectiveGroup, groupByTarget, pruneDraft, setTargets, summarizeDraft } from './boardDraft'
 
 const card = (p: Partial<BoardCard> = {}): BoardCard => ({
@@ -248,5 +248,21 @@ describe('Badge Belegung / Trächtigkeit', () => {
   it('leer nur, wenn nach der Belegung festgestellt', () => {
     expect(breedingBadge({ lastService: svc('2026-09-01'), lastBirth: null, pregnancy: preg('nein', '2026-10-20') }, today)).toMatchObject({ kind: 'leer' })
     expect(breedingBadge({ lastService: svc('2026-11-01'), lastBirth: null, pregnancy: preg('nein', '2026-10-20') }, today)).toMatchObject({ kind: 'belegt', days: 18 })
+  })
+})
+
+describe('Sortieren nach Gewicht und Tageszunahme', () => {
+  const c = (id: string, kg: number | null, gain: number | null) =>
+    ({ id, laufNr: id, earTag: id, weight: kg == null ? null : { latest: { kg }, gain: gain == null ? null : { gain } } }) as unknown as BoardCard
+  const cards = [c('1', null, null), c('2', 300, 900), c('3', 450, null), c('4', 380, 600)]
+
+  it('schwerste bzw. höchste Zunahme zuerst, ohne Wert ans Ende', () => {
+    expect(sortCards(cards, 'weight').map((x) => x.id)).toEqual(['3', '4', '2', '1'])
+    expect(sortCards(cards, 'gain').map((x) => x.id)).toEqual(['2', '4', '1', '3'])
+  })
+
+  it('nur beim Rindvieh wählbar', () => {
+    expect(boardSorts(false).map((s) => s.key)).toContain('gain')
+    expect(boardSorts(true).map((s) => s.key)).not.toContain('weight')
   })
 })

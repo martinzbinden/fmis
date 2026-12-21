@@ -100,6 +100,16 @@ export const QUERY_FIELDS: QueryField<BoardCard, QueryContext>[] = [
   { kind: 'choice', key: 'liste', label: 'Merkliste', aliases: ['liste', 'merkliste'], options: (c, ctx) => ctx.listNames(c) },
 ]
 
+/** Nur beim Rindvieh: nur dort stehen Gewichte auf den Karten (lib/weights.ts). */
+const CATTLE_FIELDS: QueryField<BoardCard, QueryContext>[] = [
+  { kind: 'num', key: 'gewicht', label: 'Gewicht (letzte Messung)', unit: 'kg', aliases: ['gewicht', 'lebendgewicht'], example: 'Gewicht > 350', get: (c) => c.weight?.latest.kg ?? null },
+  { kind: 'num', key: 'zunahme', label: 'Tageszunahme', unit: 'g/Tag', aliases: ['tageszunahme', 'zunahme', 'tzn'], example: 'Zunahme < 600', units: { g: 1 }, get: (c) => c.weight?.gain?.gain ?? null },
+]
+const CATTLE_QUERY_FIELDS = [...QUERY_FIELDS, ...CATTLE_FIELDS]
+
+/** Suchfelder des Dashboards dieser Tierart */
+export const boardQueryFields = (sheep: boolean) => (sheep ? QUERY_FIELDS : CATTLE_QUERY_FIELDS)
+
 export const BOARD_EXAMPLES = [
   { q: 'ZZ > 200', text: 'Zellzahl über 200 Tsd. pro ml (Ø 12 Monate)' },
   { q: 'ZZ > 200 und leer', text: 'hohe Zellzahl und nicht trächtig' },
@@ -115,6 +125,14 @@ export const BOARD_EXAMPLES = [
   { q: 'Zuchtlämmer', text: 'Jungtiere mit Zuchtauswahl «Zucht» (auch «Auswahl offen», «Zuchtauswahl = eher ja»)' },
   { q: '101', text: 'Nummer, Ohrmarke oder Name enthält «101»' },
 ]
+
+const CATTLE_BOARD_EXAMPLES = [
+  ...BOARD_EXAMPLES,
+  { q: 'Gewicht > 350', text: 'letzte Messung über 350 kg (schwerste zuerst)' },
+  { q: 'Zunahme < 600', text: 'Tageszunahme unter 600 g (tiefste zuerst)' },
+]
+/** Beispiele der Hilfe zum Suchfeld */
+export const boardExamples = (sheep: boolean) => (sheep ? BOARD_EXAMPLES : CATTLE_BOARD_EXAMPLES)
 
 export const boardTexts = (c: BoardCard) => [c.laufNr, c.shortTag, c.earTag, c.name]
 

@@ -42,7 +42,7 @@ import QueryInput, { QueryChips } from '@fmis/core/query/QueryInput'
 import SortMenu from '@fmis/core/query/SortMenu'
 import { QUERY_SORT_KEY, useListQuery } from '@fmis/core/query/useListQuery'
 import { isAnimalPath, readBoardSession, sessionToRestore, writeBoardSession } from '../lib/boardSession'
-import { BOARD_EXAMPLES, boardPresets, boardTexts, QUERY_FIELDS, type QueryContext } from '../lib/boardQuery'
+import { boardExamples, boardPresets, boardQueryFields, boardTexts, type QueryContext } from '../lib/boardQuery'
 import { buildLanes, loadList, moveKey, orderColumns, saveList } from '../lib/columnLayout'
 import { useColumnReorder } from '../hooks/useColumnReorder'
 import CardLegend from '../components/CardLegend'
@@ -51,7 +51,7 @@ import { answerModeHint, CARD_PROFILES, cardProfile, loadCardMode, loadProfileOv
 import { dueInfo, milkCurvePoints, type MilkCurvePoint } from '../lib/cardInfo'
 import { loadWeights } from '../lib/weights'
 import { GAIN_LIMITS_SPEC, type GainLimits } from '../lib/lambGainLimits'
-import { columnKey, buildCards, buildColumns, cardsInColumn, SORTS, sortCards, type BoardCard, type BoardColumn, type SortKey } from '../lib/board'
+import { columnKey, buildCards, buildColumns, cardsInColumn, boardSorts, sortCards, type BoardCard, type BoardColumn, type SortKey } from '../lib/board'
 import { clearTargets, draftSize, effectiveGroup, groupByTarget, lambsAlong, pruneDraft, setTargets, summarizeDraft, type DraftMoves, type LambsAlong } from '../lib/boardDraft'
 import { SIRE_TRAIT } from '../lib/breedingTraits'
 import { CULLING_SPEC } from '../lib/cullingSettings'
@@ -362,11 +362,14 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     }),
     [groups, lists, meatAll, milkFeedById, today],
   )
-  const q = useListQuery({ storage: `${moduleKey}_board`, fields: QUERY_FIELDS, ctx: queryCtx, texts: boardTexts, defaultSort: 'nr', validSorts: SORTS.map((x) => x.key), initial: { text: restore.text, overridden: restore.sortOverridden } })
+  const queryFields = boardQueryFields(species === 'sheep')
+  const sorts = boardSorts(species === 'sheep')
+  const q = useListQuery({ storage: `${moduleKey}_board`, fields: queryFields, ctx: queryCtx, texts: boardTexts, defaultSort: 'nr', validSorts: sorts.map((x) => x.key), initial: { text: restore.text, overridden: restore.sortOverridden } })
   const sort = q.sortKey
   // Sortierter Wert steht auf der Karte, auch wenn das Feld nicht gewählt ist (in beiden Modi)
   const autoField = useMemo<CardFieldKey | null>(() => {
     const byFilter = sort === QUERY_SORT_KEY && q.auto && ['tagebel', 'belegungen'].includes(q.auto.field.key)
+    if (sort === 'weight' || sort === 'gain' || (sort === QUERY_SORT_KEY && q.auto && ['gewicht', 'zunahme'].includes(q.auto.field.key))) return 'weight'
     return sort === 'lambValue' ? 'lambValue' : sort === 'service' || byFilter ? 'service' : null
   }, [sort, q.auto])
   const shownFields = useMemo(() => {
@@ -396,7 +399,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const builtinPresets = useMemo(() => boardPresets(species === 'sheep'), [species])
   const presetState = usePresets(`${moduleKey}_board`, builtinPresets)
   // Formeln der Vorschläge einmal zerlegen: Treffer je Vorschlag (Zähler) und Einfärben
-  const presetMatchers = useMemo(() => presetState.presets.map((p) => ({ p, parsed: engineParse(QUERY_FIELDS, p.formula) })), [presetState.presets])
+  const presetMatchers = useMemo(() => presetState.presets.map((p) => ({ p, parsed: engineParse(queryFields, p.formula) })), [presetState.presets, queryFields])
   const counts = useMemo(() => Object.fromEntries(presetMatchers.map(({ p, parsed }) => [p.id, cards.filter((c) => engineMatches(c, parsed, queryCtx, boardTexts)).length])), [presetMatchers, cards, queryCtx])
   const results = useMemo(() => {
     const m = new Map<string, FilterResult>()
@@ -603,7 +606,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
       const table = buildExportTable(list, fields, (c) => ({ ...cardExtras(c), due: dueInfo(c, species, today) }))
       if (what === 'csv') downloadFile(file, tableCsv(table), CSV_TYPE)
       else {
-        const sortText = sort === QUERY_SORT_KEY ? `nach Filter (${q.suggestion?.label ?? ''})` : (SORTS.find((x) => x.key === sort)?.label ?? sort)
+        const sortText = sort === QUERY_SORT_KEY ? `nach Filter (${q.suggestion?.label ?? ''})` : (sorts.find((x) => x.key === sort)?.label ?? sort)
         const info = [`Sortierung: ${sortText}`, q.text.trim() ? `Suche: ${q.text.trim()}` : null].filter(Boolean).join(' · ')
         const bytes = await buildBoardPdf({ title: titleOf, table, date: today, info, notes: what === 'notizen' })
         downloadFile(file, bytes, PDF_TYPE)
@@ -969,11 +972,11 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
           <QueryInput
             className="min-w-0 flex-1 basis-[calc(100%-3.25rem)] sm:flex-none sm:basis-auto [&>div:first-child]:min-w-0 [&>div:first-child]:flex-1"
             inputClassName="w-full sm:w-96 sm:max-w-[70vw]"
-            fields={QUERY_FIELDS}
+            fields={queryFields}
             value={q.text}
             onChange={q.setText}
             choices={{ gruppe: groups.map((g) => g.name), liste: lists.map((l) => l.name) }}
-            examples={BOARD_EXAMPLES}
+            examples={boardExamples(species === 'sheep')}
             placeholder="Suchen: Nummer, Name oder ZZ > 200"
             intro="Im Suchfeld findest du Tiere nach Nummer, Ohrmarke oder Name."
             extraHelp={
@@ -1004,7 +1007,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
             </svg>
           </button>
           <span className={`${toolsOpen ? 'contents' : 'hidden'} sm:contents`}>
-          <SortMenu options={SORTS} value={sort} onChange={q.setSort} autoLabel={q.suggestion?.label ?? null} autoOn={q.autoOn} onAutoChange={q.setAutoOn} flash={q.flash} />
+          <SortMenu options={sorts} value={sort} onChange={q.setSort} autoLabel={q.suggestion?.label ?? null} autoOn={q.autoOn} onAutoChange={q.setAutoOn} flash={q.flash} />
           <div role="radiogroup" aria-label="Spalten zeigen" className="flex overflow-hidden rounded-lg border-2 border-gray-300 bg-white text-sm">
             {(
               [
@@ -1080,7 +1083,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         colored={presetState.colored}
         onColored={presetState.setColored}
         counts={counts}
-        fields={QUERY_FIELDS}
+        fields={queryFields}
         onEdit={presetState.edit}
         onAdd={(p) => presetState.add(p)}
         onRemove={presetState.remove}

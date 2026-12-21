@@ -341,7 +341,7 @@ export function boardPresets(species: Species): FilterDef[] {
   ]
 }
 
-export type SortKey = 'nr' | 'age' | 'birth' | 'expected' | 'service' | 'score' | 'lambValue'
+export type SortKey = 'nr' | 'age' | 'birth' | 'expected' | 'service' | 'score' | 'lambValue' | 'weight' | 'gain'
 
 export const SORTS: { key: SortKey; label: string }[] = [
   { key: 'nr', label: 'Nummer' },
@@ -351,7 +351,12 @@ export const SORTS: { key: SortKey; label: string }[] = [
   { key: 'service', label: 'Letzte Belegung (jüngste zuerst)' },
   { key: 'score', label: 'Ausmerz-Punkte (meiste zuerst)' },
   { key: 'lambValue', label: 'Zucht-Mehrwert Jungtiere (höchster zuerst)' },
+  { key: 'weight', label: 'Gewicht (schwerste zuerst)' },
+  { key: 'gain', label: 'Tageszunahme (höchste zuerst)' },
 ]
+
+/** Sortierungen dieser Tierart: Gewicht und Tageszunahme nur beim Rindvieh */
+export const boardSorts = (sheep: boolean) => (sheep ? SORTS.filter((s) => s.key !== 'weight' && s.key !== 'gain') : SORTS)
 
 const collator = new Intl.Collator('de', { numeric: true })
 const byNr = (a: BoardCard, b: BoardCard) => collator.compare(a.laufNr ?? '￿', b.laufNr ?? '￿') || collator.compare(a.earTag, b.earTag)
@@ -364,6 +369,10 @@ export function sortCards(cards: BoardCard[], key: SortKey, lambValue?: (c: Boar
   switch (key) {
     case 'lambValue':
       return out.sort((a, b) => nullsLast(lambValue?.(a) ?? null, lambValue?.(b) ?? null, (x, y) => y - x) || byNr(a, b))
+    case 'weight':
+      return out.sort((a, b) => nullsLast(a.weight?.latest.kg ?? null, b.weight?.latest.kg ?? null, (x, y) => y - x) || byNr(a, b))
+    case 'gain':
+      return out.sort((a, b) => nullsLast(a.weight?.gain?.gain ?? null, b.weight?.gain?.gain ?? null, (x, y) => y - x) || byNr(a, b))
     case 'age':
       return out.sort((a, b) => nullsLast(a.ageMonths, b.ageMonths, (x, y) => y - x) || byNr(a, b))
     case 'birth':
