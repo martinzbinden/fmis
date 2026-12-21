@@ -102,6 +102,19 @@ describe('Abbildung FMIS ↔ AGFF', () => {
     expect(herdenVonTiere(t)[0]).toMatchObject({ laufhof_tage: null, laufhof_extra: null, laufhof_erfasst_bis: null })
   })
 
+  it('Herde: Geflügelgruppe ist im Journal «Legehennen», auch ohne Tiere', () => {
+    const t: TiereDaten = {
+      groups: [{ ...g('h1'), species: 'gefluegel' }, { ...g('h2'), species: 'gefluegel' }],
+      stays: [],
+      locations: [],
+      bestand: new Map([['h1', new Map([['legehennen', 30]])]]),
+    }
+    expect(herdenVonTiere(t).map((h) => [h.id, h.kategorie, h.anzahl])).toEqual([
+      ['h1', 'legehennen', 30],
+      ['h2', 'legehennen', null],
+    ])
+  })
+
   it('Herde: Farbe aus herd_groups.color, ohne Farbe automatisch (null)', () => {
     const t: TiereDaten = { groups: [{ ...g('g1', 'rinder'), color: 'magenta' }, g('g2'), { ...g('g3'), color: null }], stays: [], locations: [], bestand: new Map() }
     expect(herdenVonTiere(t).map((h) => [h.id, h.farbe])).toEqual([

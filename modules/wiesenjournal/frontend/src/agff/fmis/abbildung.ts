@@ -186,7 +186,8 @@ export function herdenVonTiere(t: TiereDaten): Herde[] {
     .filter((g) => !g.deleted_at)
     .map((g) => {
       const b = t.bestand.get(g.id) ?? new Map()
-      let kategorie: AnimalCategory = g.species === 'rinder' ? 'kuehe' : 'schafe'
+      // ohne Tiere: Kategorie nach Tierart der Gruppe (Geflügel ist im Journal «Legehennen»)
+      let kategorie: AnimalCategory = g.species === 'rinder' ? 'kuehe' : g.species === 'gefluegel' ? 'legehennen' : 'schafe'
       let max = 0
       for (const [k, n] of b) if (n > max) [kategorie, max] = [k, n]
       const anzahl = [...b.values()].reduce((s, n) => s + n, 0)
@@ -239,10 +240,12 @@ export function aufenthalteVonTiere(t: TiereDaten): (HerdenAufenthalt & Herkunft
 }
 
 /** Tiere-Kategorie für einen neuen Bestand aus einer Journal-Kategorie */
-export const TIERE_KATEGORIE: Partial<Record<AnimalCategory, { species: 'schafe' | 'rinder'; category: string }>> = {
+export const TIERE_KATEGORIE: Partial<Record<AnimalCategory, { species: 'schafe' | 'rinder' | 'gefluegel'; category: string }>> = {
   kuehe: { species: 'rinder', category: 'kuehe' },
   galtkuehe: { species: 'rinder', category: 'galtkuehe' },
   rinder: { species: 'rinder', category: 'rinder' },
   kaelber: { species: 'rinder', category: 'kaelber' },
   schafe: { species: 'schafe', category: 'auen_galt' },
+  // Geflügelgruppen (Modul Tiere seit 13.12.2026): Bestand nur aus Ein-/Ausstallungen, keine Anzahl von hier
+  legehennen: { species: 'gefluegel', category: 'legehennen' },
 }

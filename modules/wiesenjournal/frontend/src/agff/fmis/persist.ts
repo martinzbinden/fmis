@@ -17,7 +17,8 @@ import { writeBatch as tiereBatch } from '@fmis/tiere/db/write'
 import { compositionAt, journalCategory } from '@fmis/tiere/lib/herdModel'
 import { localTodayIso } from '@fmis/core/dates'
 import { errorText, notifyError } from '@fmis/core/toast'
-import { loadHerdData } from '@fmis/tiere/lib/herds'
+import { flockRow, loadHerdData } from '@fmis/tiere/lib/herds'
+import { derivedCounts } from '@fmis/tiere/lib/flock'
 import { massgeblicheGruppen } from '../../lib/auslaufWirksam'
 import { auslaufAusGruppen, gleicheGruppen, type GruppenJeTag } from './auslaufAussen'
 import type { AnimalCategory } from '../types'
@@ -85,13 +86,20 @@ function geraetSchreiben(key: string, value: unknown) {
 
 async function tiereLaden(): Promise<TiereDaten> {
   const pg = await getTiereDb()
-  const [groups, stays, members, counts, locations] = await Promise.all([
+  const [groups, stays, members, gespeichert, locations, flock] = await Promise.all([
     lesen(pg, 'select * from herd_groups where deleted_at is null'),
     lesen(pg, 'select * from herd_stays where deleted_at is null'),
     lesen(pg, 'select * from herd_members where deleted_at is null'),
     lesen(pg, 'select * from herd_counts where deleted_at is null'),
     lesen(pg, 'select id, laufhof from locations where deleted_at is null'),
+    lesen(pg, 'select * from flock_events where deleted_at is null order by event_date'),
   ])
+  // Geflügel: Bestand nur aus den Ein-/Ausstallungen (wie loadHerdData im Modul Tiere), gespeicherte Anzahlen gelten nicht
+  const gefluegel = new Set(groups.filter((g) => g.species === 'gefluegel').map((g) => String(g.id)))
+  const counts = [
+    ...gespeichert.filter((c) => !gefluegel.has(String(c.group_id))),
+    ...derivedCounts(groups as never, flock.map((e) => flockRow(e as never))),
+  ]
   const heute = localTodayIso()
   const bestand = new Map<string, Map<AnimalCategory, number>>()
   for (const g of groups) {
@@ -210,8 +218,8 @@ async function schreiben(changes: Change[], store: () => Store | null): Promise<
         },
         loeschen,
       })
-      // neue Herde mit Anzahl: Bestand ohne Nummern ab heute
-      if (neu && typeof r.anzahl === 'number' && r.anzahl > 0 && !loeschen)
+      // neue Herde mit Anzahl: Bestand ohne Nummern ab heute (Geflügel nicht: dort zählen nur Ein-/Ausstallungen)
+      if (neu && k.species !== 'gefluegel' && typeof r.anzahl === 'number' && r.anzahl > 0 && !loeschen)
         tiere.push({ table: 'herd_counts', row: { id: crypto.randomUUID(), group_id: r.id, category: k.category, count: r.anzahl, from_date: localTodayIso(), to_date: null, notes: null }, loeschen: false })
     } else if (c.table !== 'trips') {
       // trips: im FMIS sind Fahrten GPS-Spuren des Moduls Betrieb; nichts zu schreiben. Jede andere AGFF-Tabelle
