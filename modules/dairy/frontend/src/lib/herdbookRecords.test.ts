@@ -106,11 +106,11 @@ describe('K10 Belegungen', () => {
   it('erkennt KB bei Kühen', () => {
     const l = line('K10', 207, [
       [23, 'CH120900000203'], [69, ' 7'], [80, '20251002'], [88, '3'], [89, ' 1'],
-      [91, 'CH120165843099'], [105, 'SF '], [108, 'ARMON'],
+      [91, 'CH120900000999'], [105, 'SF '], [108, 'ARMON'],
     ])
     expect(parseK10(l)).toEqual({
       ear_tag: 'CH120900000203', parity: 7, service_date: '2025-10-02', service_to: null,
-      kind: 'kb', seq: 1, sire_ear_tag: 'CH120165843099', sire_breed: 'SF', sire_name: 'ARMON',
+      kind: 'kb', seq: 1, sire_ear_tag: 'CH120900000999', sire_breed: 'SF', sire_name: 'ARMON',
     })
   })
 

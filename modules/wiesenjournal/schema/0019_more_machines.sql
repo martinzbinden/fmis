@@ -14,7 +14,7 @@ insert into machines (id, name, kind, manufacturer, model, type_no, serial_no, y
                       capacity, capacity_unit, width_m, owner, notes, tractor_id, sort_order) values
  -- Träger
  ('71000000-0000-0000-0000-000000000103', 'Fendt mit Frontlader', 'traktor', 'Fendt', null, null, null, null, null, null, false,
-  null, null, null, 'Alfred Eymann', 'Modell und Leistung ergänzen.', null, 3),
+  null, null, null, 'Nachbar Betrieb', 'Modell und Leistung ergänzen.', null, 3),
  ('71000000-0000-0000-0000-000000000104', 'Hoflader Weidemann 1060 D/P', 'hoflader', 'Weidemann', '1060 D/P', null, null, null, null, null, false,
   null, null, null, null, 'Knicklenker-Hoflader. Anbaugeräte: Mistzange, Rundballenzange, Schaufel, Palettengabel, Transportkiste.', null, 5),
  -- Anbaugeräte Hoflader

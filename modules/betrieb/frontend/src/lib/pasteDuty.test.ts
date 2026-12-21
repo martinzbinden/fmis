@@ -46,9 +46,9 @@ describe('Dienstplan einfügen', () => {
       [
         { datum: '2026-11-08', person: 'Anna', dienst: 'Kühe' },
         { datum: '2026-11-14', person: 'Anna Muster', dienst: 'Schafe' },
-        { datum: '2026-11-15', person: 'Eymann', dienst: 'Schafe' },
+        { datum: '2026-11-15', person: 'Berta', dienst: 'Schafe' },
         { datum: '2026-11-15', person: 'F+V', dienst: 'Schafe' },
-        { datum: '2026-11-15', person: 'Eymann', dienst: 'Hühner' },
+        { datum: '2026-11-15', person: 'Berta', dienst: 'Hühner' },
       ],
       people, types, shifts,
     )

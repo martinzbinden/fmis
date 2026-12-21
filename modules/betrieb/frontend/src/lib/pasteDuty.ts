@@ -156,7 +156,7 @@ export const dutyPasteImporter: PasteImporter = {
   permission: 'betrieb:dienste:write',
   fields: DUTY_FIELDS,
   example: [
-    { datum: '2026-11-07', person: 'Eymann', dienst: 'Schafe' },
+    { datum: '2026-11-07', person: 'Berta', dienst: 'Schafe' },
     { datum: '2026-11-07', person: 'F+V', dienst: 'Kühe', teil: 'morgens' },
     { datum: '2026-11-08', person: 'Anna', dienst: 'Kühe', hilfe: 'M+M' },
   ],
