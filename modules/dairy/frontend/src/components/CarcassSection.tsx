@@ -10,12 +10,13 @@ import { loadAnimalWeights, type WeightRecord } from '../lib/animalRecords'
 import { DeleteButton } from './AnimalRecords'
 import { fmtDate, localTodayIso } from '../lib/format'
 import { loadCattleData, loadEstimates, useCattlePrices, type EstimateRow } from '../lib/carcassData'
-import { asMeatValue, CATEGORY_LABEL, cattleBasis, cattleBoundary, cattleValue, chtaxLabel, FAT_CLASSES, FLESHINESS, girthToLiveKg, CATTLE_VALUE_SPEC, METHOD_LABEL, type FatClass, type Fleshiness, type WeightMethod } from '../lib/carcassValue'
+import { asMeatValue, CATEGORY_LABEL, cattleBasis, cattleBoundary, cattleValue, chtaxLabel, FAT_CLASSES, FLESHINESS, CATTLE_VALUE_SPEC, METHOD_LABEL, type FatClass, type Fleshiness, type WeightMethod } from '../lib/carcassValue'
 import { FAT_TEXT, FatPicture, FLESH_TEXT, FleshPicture } from './ChTaxPictures'
 import { meatCalcLines } from '../lib/meatValue'
 import { useHerdCalc } from '@fmis/tiere/hooks/useHerdCalc'
 import { useCalcSet } from '../hooks/useCalcSet'
 import { speciesOf } from '../lib/species'
+import { parseWeightInput, saveWeight } from '../lib/weights'
 
 const field = 'min-h-11 rounded-lg border border-gray-300 px-2 py-1.5 text-base'
 const chip = (on: boolean) => `min-h-11 rounded-lg border px-3 text-sm ${on ? 'border-brand-700 bg-brand-50 font-semibold text-brand-900' : 'border-gray-300 bg-white text-gray-800'}`
@@ -153,31 +154,15 @@ export function WeightDialog({ animalId, onClose }: { animalId: string; onClose:
   const [value, setValue] = useState('')
   const [basis, setBasis] = useState<'lg' | 'sg'>('lg')
   const [busy, setBusy] = useState(false)
-  const n = Number(value.replace(',', '.'))
-  const live = method === 'messband' ? girthToLiveKg(n) : n > 0 ? n : null
+  const input = parseWeightInput(method, value)
+  const ok = input && !('error' in input) ? input : null
+  const live = ok?.kg ?? null
   async function save() {
-    if (!live) return
+    if (!ok || !date) return
     setBusy(true)
     try {
-      if (method === 'waage') {
-        await upsertRow(db, 'animal_weights', { id: crypto.randomUUID(), animal_id: animalId, offspring_id: null, weigh_date: date, weight_kg: Math.round(n * 10) / 10, notes: 'Waage', created_by: getCurrentUserEmail() } as never)
-      } else {
-        await upsertRow(db, 'carcass_estimates', {
-          id: crypto.randomUUID(),
-          animal_id: animalId,
-          estimate_date: date,
-          kind: 'gewicht',
-          method,
-          basis: method === 'messband' ? 'lg' : basis,
-          weight_kg: Math.round(live * 10) / 10,
-          girth_cm: method === 'messband' ? n : null,
-          fleshiness: null,
-          fat_class: null,
-          notes: null,
-          created_by: getCurrentUserEmail(),
-        } as never)
-      }
-      notifySuccess('Gewicht gespeichert')
+      const { updated } = await saveWeight(db, { animalId, date, method, value: ok.value, basis })
+      notifySuccess(updated ? 'Gewicht geändert' : 'Gewicht gespeichert')
       onClose()
     } catch (e) {
       notifyError(errorText(e))
@@ -210,12 +195,13 @@ export function WeightDialog({ animalId, onClose }: { animalId: string; onClose:
           </div>
         )}
         {method === 'messband' && <p className="text-gray-700">{live ? `≈ ${live} kg lebend` : 'Umfang 80–230 cm eingeben.'} Formel nach Heinrichs (Holstein-Rinder); bei Fleischrassen eher zu tief.</p>}
+        {input && 'error' in input && <p className="text-red-700">{input.error}</p>}
         <label className="block">
           <span className="text-gray-600">Datum</span>
           <input type="date" className={`${field} w-full`} value={date} max={localTodayIso()} onChange={(e) => setDate(e.target.value)} />
         </label>
         <p className="text-xs text-gray-600">Die jüngste Angabe zählt (Waage, Messband oder Auge) und wird bis zum Schlachttermin mit der Wachstumskurve fortgeschrieben.</p>
-        <button type="button" disabled={busy || !live} onClick={() => void save()} className="min-h-12 w-full rounded-lg bg-brand-700 font-semibold text-white disabled:opacity-40">
+        <button type="button" disabled={busy || !ok || !date} onClick={() => void save()} className="min-h-12 w-full rounded-lg bg-brand-700 font-semibold text-white disabled:opacity-40">
           Speichern
         </button>
       </div>

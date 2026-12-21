@@ -17,6 +17,7 @@ import type { PregnancyStatus } from './pregnancy'
 import type { Watchlist, WatchlistEntry } from './watchlists'
 import type { Preselection } from './lambRecommendation'
 import type { LitterInfo, YoungState } from './milkRowInfo'
+import type { CardWeight } from './weights'
 
 export interface BoardCard {
   id: string
@@ -86,6 +87,8 @@ export interface BoardCard {
   breedingValue: number | null
   /** Zuchtwert aus der Abstammung geschätzt (nur ohne eigenen Wert; nie mit `breedingValue` vermischt) */
   breedingEstimate: BreedingEstimate | null
+  /** Lebendgewichte und Tageszunahme (lib/weights.ts, Kartenfeld «Gewicht»); nur Rindvieh, null ohne Messung */
+  weight?: CardWeight | null
   // Ausmerzen und Gesundheit
   reasons: CullingReason[]
   reasonScore: number
@@ -110,6 +113,8 @@ export interface BoardInput {
   breedingTrait: string
   /** Zuchtauswahl je Tierschlüssel (Ohrmarke) */
   choices?: ReadonlyMap<string, Preselection>
+  /** Tier-ID → Gewichte (nur Rindvieh) */
+  weights?: ReadonlyMap<string, CardWeight>
 }
 
 /** Karten aller aktiven Tiere; Reihenfolge wie `refs`. */
@@ -190,6 +195,7 @@ export function buildCards(input: BoardInput): BoardCard[] {
       lambMilk: input.lambMilk?.get(ref.id) ?? null,
       breedingEstimate: input.breedingEstimates?.get(ref.id) ?? null,
       breedingValue: ctx.breedingValues[input.breedingTrait]?.value ?? null,
+      weight: input.weights?.get(ref.id) ?? null,
       reasons,
       reasonScore: reasonScore(reasons),
       healthDays12m: ctx.healthEvents12m.length,

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { answerModeHint, cardProfile, loadCardMode, loadProfileOverrides, needsModeHint, parseOverrides, profileDefaults, profileFields, saveCardMode, saveProfileOverrides, setProfileFields } from './cardProfiles'
+import { answerModeHint, cardProfile, cardProfiles, loadCardMode, loadProfileOverrides, needsModeHint, parseOverrides, profileDefaults, profileFields, saveCardMode, saveProfileOverrides, setProfileFields } from './cardProfiles'
 
 function memStore(init: Record<string, string> = {}) {
   const m = new Map(Object.entries(init))
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m }
 }
 
-const tier = (p: Partial<Parameters<typeof cardProfile>[0]>) => cardProfile({ sex: 'w', ageMonths: 40, lastBirth: null, lactationStart: null, dry: false, ...p })
+const tier = (p: Partial<Parameters<typeof cardProfile>[0]>, species: 'sheep' | 'cattle' = 'sheep') => cardProfile({ sex: 'w', ageMonths: 40, lastBirth: null, lactationStart: null, dry: false, ...p }, species)
 
 describe('cardProfile', () => {
   it('Lamm: ohne Geburt und unter 12 Monaten, beide Geschlechter', () => {
@@ -30,6 +30,37 @@ describe('cardProfile', () => {
     expect(tier({ ageMonths: 14 })).toBe('galt')
     expect(tier({ ageMonths: null })).toBe('galt')
     expect(tier({ ageMonths: null, sex: null })).toBe('galt')
+  })
+})
+
+describe('Profil «Rinder»', () => {
+  it('nur Rindvieh: weiblich, ab 12 Monaten, ohne Geburt und Laktation', () => {
+    expect(tier({ ageMonths: 12 }, 'cattle')).toBe('rind')
+    expect(tier({ ageMonths: 30, dry: true }, 'cattle')).toBe('rind')
+    expect(tier({ ageMonths: 14 }, 'sheep')).toBe('galt')
+    expect(tier({ ageMonths: 11 }, 'cattle')).toBe('lamm')
+    expect(tier({ ageMonths: 14, sex: 'm' }, 'cattle')).toBe('bock')
+    expect(tier({ ageMonths: 14, sex: null }, 'cattle')).toBe('galt')
+    expect(tier({ ageMonths: null }, 'cattle')).toBe('galt')
+    expect(tier({ lastBirth: '2026-01-01' }, 'cattle')).toBe('laktierend')
+    expect(tier({ lastBirth: '2026-01-01', dry: true }, 'cattle')).toBe('galt')
+    expect(tier({ parity: 2 }, 'cattle')).toBe('galt')
+    expect(tier({ lactationNumber: 1 }, 'cattle')).toBe('galt')
+  })
+  it('Vorgaben: Rinder mit Gewicht; Schafe ohne das neue Profil und ohne das Feld', () => {
+    expect(profileDefaults('rind', 'cattle')).toEqual(['weight', 'service', 'due', 'meat'])
+    expect(profileDefaults('lamm', 'cattle')).toContain('weight')
+    expect(profileDefaults('bock', 'cattle')).toContain('weight')
+    expect(profileDefaults('lamm', 'sheep')).toEqual(['growth', 'choice', 'lambValue'])
+    expect(profileDefaults('bock', 'sheep')).toEqual(['zw', 'meat'])
+    expect(cardProfiles('sheep')).toEqual(['laktierend', 'lamm', 'galt', 'bock'])
+    expect(cardProfiles('cattle')).toEqual(['laktierend', 'lamm', 'rind', 'galt', 'bock'])
+  })
+  it('gespeicherte Abweichungen bleiben gültig, «rind» wird mitgelesen', () => {
+    const old = parseOverrides('{"galt":{"plus":["zw"],"minus":[]},"lamm":{"plus":[],"minus":["choice"]}}')
+    expect(profileFields('lamm', 'cattle', old)).toEqual(['growth', 'weight', 'lambValue'])
+    expect(profileFields('rind', 'cattle', old)).toEqual(['weight', 'service', 'due', 'meat'])
+    expect(parseOverrides('{"rind":{"plus":["zw"],"minus":["meat"]}}')).toEqual({ rind: { plus: ['zw'], minus: ['meat'] } })
   })
 })
 

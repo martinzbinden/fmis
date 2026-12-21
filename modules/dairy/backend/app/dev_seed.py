@@ -14,6 +14,10 @@ Milchkühe (dairy): drei Kühe für den Fleischwert im Dashboard (Kartenfeld
 «Geschätzter Fleischwert», aufgeklappt mit Herleitung): eine klassiert und
 gewogen, eine mit Messband, eine ganz ohne Angaben (Annahme T3, Gewicht nach
 Alter und Rasse). Ohrmarken CH1209999…, alle Werte erfunden.
+
+Dazu vier Rinder ohne Abkalbung für «Rinder messen» und das Kartenfeld «Gewicht»:
+mit Geburtsgewicht und Messband, mit zwei Messungen, ungemessen, und belegt mit
+Waage; ein fünftes ist ein Kalb.
 """
 
 import uuid
@@ -159,6 +163,55 @@ CATTLE_PREFIX = "CH1209999"
 
 
 async def seed_cattle_if_empty(pool: AsyncConnectionPool) -> int:
+    return await _seed_cows(pool) + await _seed_heifers(pool)
+
+
+def _girth_kg(cm: float) -> float:
+    """Lebendgewicht aus dem Brustumfang wie in der App (lib/carcassValue.ts girthToLiveKg)."""
+    return round(102.7 - 2.875 * cm + 0.02689 * cm * cm)
+
+
+async def _seed_heifers(pool: AsyncConnectionPool) -> int:
+    async with pool.connection() as conn:
+        cur = await conn.execute("select count(*) from animals where ear_tag = %s", (f"{CATTLE_PREFIX}09110",))
+        if (await cur.fetchone())[0] > 0:
+            return 0
+        today = date.today()
+        # (Laufnummer, Alter in Tagen, Geburtsgewicht, Messband: (vor Tagen, cm), Waage: (vor Tagen, kg), belegt vor Tagen)
+        heifers = [
+            ("971", 430, 42.0, [(120, 148.0), (15, 162.0)], [], None),
+            ("972", 500, None, [(90, 160.0)], [(8, 395.0)], None),
+            ("973", 610, None, [], [], None),
+            ("974", 660, None, [], [(30, 468.0)], 45),
+            ("975", 150, 40.0, [(12, 112.0)], [], None),
+        ]
+        for i, (lauf, age, birth_kg, girths, scales, served) in enumerate(heifers):
+            animal = _id()
+            born = today - timedelta(days=age)
+            await conn.execute(
+                "insert into animals (id, ear_tag, lauf_nr, breed_code, birth_date, sex, status, notes) values (%s, %s, %s, 'HO', %s, 'w', 'aktiv', %s)",
+                (animal, f"{CATTLE_PREFIX}{911 + i:04d}0", lauf, born, NOTE),
+            )
+            # Geburtsgewicht als Wägung am Geburtstag
+            for day, kg in ([(born, birth_kg)] if birth_kg else []) + [(today - timedelta(days=d), kg) for d, kg in scales]:
+                await conn.execute(
+                    "insert into animal_weights (id, animal_id, weigh_date, weight_kg, notes) values (%s, %s, %s, %s, 'Waage')",
+                    (_id(), animal, day, kg),
+                )
+            for days_ago, cm in girths:
+                await conn.execute(
+                    "insert into carcass_estimates (id, animal_id, estimate_date, kind, method, basis, weight_kg, girth_cm, notes) values (%s, %s, %s, 'gewicht', 'messband', 'lg', %s, %s, %s)",
+                    (_id(), animal, today - timedelta(days=days_ago), _girth_kg(cm), cm, NOTE),
+                )
+            if served:
+                await conn.execute(
+                    "insert into matings (id, animal_id, service_date, kind, sire_name, source, notes) values (%s, %s, %s, 'kb', 'Teststier', 'manual', %s)",
+                    (_id(), animal, today - timedelta(days=served), NOTE),
+                )
+        return len(heifers)
+
+
+async def _seed_cows(pool: AsyncConnectionPool) -> int:
     async with pool.connection() as conn:
         cur = await conn.execute("select count(*) from animals where ear_tag like %s", (CATTLE_PREFIX + "%",))
         if (await cur.fetchone())[0] > 0:

@@ -39,7 +39,7 @@ type Row = Record<string, unknown>
 const s = (v: unknown) => (v == null ? null : String(v))
 
 /** Einträge eines Jungtiers aus der Geburt (offspring_id): Nachkommen, deren Schlüssel zur Ohrmarke passt. */
-async function offspringIdsOf(pg: PGlite, animalId: string): Promise<string[]> {
+export async function offspringIdsOf(pg: PGlite, animalId: string): Promise<string[]> {
   const { rows } = await pg.query<{ ear_tag: string }>('select ear_tag from animals where id = $1', [animalId])
   const key = rows[0] ? animalKey(rows[0].ear_tag) : null
   if (!key) return []

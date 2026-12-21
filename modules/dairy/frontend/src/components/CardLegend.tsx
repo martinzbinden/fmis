@@ -171,7 +171,7 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
   return (
     <Modal title="Legende der Karten" onClose={onClose} dirty={false}>
       <p className="mb-2 text-sm text-gray-700">
-        Musterkarten mit erfundenen Werten. Welche Zeilen auf den Karten stehen, wählst du im Menü «Karte»: <b>Nach Tier (Vorschlag)</b> zeigt jeder Karte das Wichtigste für ihr Tier (Laktierende: Wägung, Gehalte und Milch dieser Laktation; {young}: Gewicht und Zunahmen; Galt: erwartete Geburt und Belegung; {sheep ? 'Böcke' : 'Stiere'}: Zuchtwert und Fleischwert), je Gruppe von Tieren änderbar. <b>Eigene Auswahl für alle</b> zeigt auf allen Karten dieselben Zeilen. Minigrafiken antippen (am PC: mit der Maus darauf zeigen) nennt die wichtigsten Zahlen dazu.
+        Musterkarten mit erfundenen Werten. Welche Zeilen auf den Karten stehen, wählst du im Menü «Karte»: <b>Nach Tier (Vorschlag)</b> zeigt jeder Karte das Wichtigste für ihr Tier (Laktierende: Wägung, Gehalte und Milch dieser Laktation; {young}: Gewicht und Zunahmen; {!sheep && 'Rinder (ab 12 Monaten, ohne Abkalbung): Gewicht, Belegung, erwartete Geburt und Fleischwert; '}Galt: erwartete Geburt und Belegung; {sheep ? 'Böcke' : 'Stiere'}: Zuchtwert und Fleischwert), je Gruppe von Tieren änderbar. <b>Eigene Auswahl für alle</b> zeigt auf allen Karten dieselben Zeilen. Minigrafiken antippen (am PC: mit der Maus darauf zeigen) nennt die wichtigsten Zahlen dazu.
       </p>
       <div className="pointer-events-none mb-3 rounded-xl bg-gray-100 p-2" aria-label="Musterkarte">
         <BoardCardView
@@ -230,6 +230,11 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
         {sheep && (
           <Item title="Fleischwert" sample={chip('bg-stone-200 text-stone-900', '≈ 159 Fr.')}>
             Geschätzter Schlachterlös am Schlachttermin und Proviande-Preis, nach Abzügen. Lämmer nach Alter (bis 120 Tage 15.8 kg, bis 210 Tage 17 kg, älter 20 kg), Schafe nach Laktationstagen (frisch abgelammt 21 kg, ab 200 Tagen 25 kg). Gewichte und Preise stellst du unter «⚙️ Einstellungen» ein (erscheint, wenn der Fleischwert auf der Karte oder in den Summen gewählt ist). Der Balken darunter hat eine feste Skala von 0 bis 330 Fr. (schweres Lamm, 21 kg Schlachtgewicht, Klasse C3). Seine Farbe geht mit dem Wert von Orange über Gelb nach Grün. Die kleinen senkrechten Striche sind Grenzen: schwere Aue (36 kg SG, SM T3) und schweres Lamm (21 kg SG) in den Klassen T3, H3 und C3, jeweils nach Abzügen. Ein Tipp auf den Balken zeigt die Werte. Aufgeklappt (Karte antippen) steht die Rechnung: Gewicht × Preis je kg, Abzüge, Klasse und Preiswoche. Das grüne Feld oben in der Spalte ist die Summe aller Karten (siehe «Fleischwert-Balken der Spalte»).
+          </Item>
+        )}
+        {!sheep && (
+          <Item title="Gewicht" sample={<span className="text-[0.73rem] text-gray-700">412 kg · Messband · vor 3 T.<br />≈ 780 g/Tag seit Geburt</span>}>
+            Letztes Lebendgewicht, gleich ob mit der Waage, dem Messband (aus dem Brustumfang gerechnet) oder von Auge, und vor wie vielen Tagen. Schlachtgewichte von Auge zählen nicht. Die Zunahme rechnet ab dem erfassten Geburtsgewicht, sonst ab der ersten Messung («seit» mit Datum). «≈ … seit Geburt»: nur eine Messung und kein Geburtsgewicht, dann mit dem Mittel der erfassten Geburtsgewichte. Antippen (am PC: Maus darauf) nennt die letzten Messungen. Gemessen wird unter «Rinder messen».
           </Item>
         )}
         {!sheep && (

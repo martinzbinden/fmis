@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { CARD_FIELDS, type CardFieldKey } from '../lib/cardFields'
-import { CARD_PROFILES, profileDefaults, profileLabel, type CardMode, type CardProfile } from '../lib/cardProfiles'
+import { cardProfiles, profileDefaults, profileLabel, type CardMode, type CardProfile } from '../lib/cardProfiles'
 
 /** Aufklappmenü «Karte»: welche Eigenschaften stehen auf den Dashboard-Karten. «Nach Tier»: je Profil (laktierend,
- * Lamm, galt, Bock; lib/cardProfiles.ts) eine eigene Auswahl mit Vorgabe; «Eigene Auswahl»: eine für alle Karten. */
+ * Lamm, Rind, galt, Bock; lib/cardProfiles.ts) eine eigene Auswahl mit Vorgabe; «Eigene Auswahl»: eine für alle Karten. */
 export default function CardFieldsMenu({
   species,
   mode,
@@ -74,9 +74,9 @@ export default function CardFieldsMenu({
           </div>
           {mode === 'tier' && (
             <>
-              <p className="mb-1 px-1 text-xs text-gray-600">Jede Karte zeigt die Felder ihres Tiers: laktierend, {species === 'sheep' ? 'Lamm' : 'Kalb/Jungvieh'} (unter 12 Monaten, ohne Geburt), galt oder {species === 'sheep' ? 'Bock' : 'Stier'}.</p>
-              <div role="tablist" aria-label="Tiere" className="mb-2 grid grid-cols-[1.35fr_1.2fr_0.9fr_0.9fr] gap-1">
-                {CARD_PROFILES.map((p) => (
+              <p className="mb-1 px-1 text-xs text-gray-600">Jede Karte zeigt die Felder ihres Tiers: laktierend, {species === 'sheep' ? 'Lamm' : 'Kalb/Jungvieh'} (unter 12 Monaten, ohne Geburt), {species === 'cattle' && 'Rind (weiblich ab 12 Monaten, ohne Abkalbung), '}galt oder {species === 'sheep' ? 'Bock' : 'Stier'}.</p>
+              <div role="tablist" aria-label="Tiere" className={`mb-2 grid gap-1 ${species === 'cattle' ? 'grid-cols-3' : 'grid-cols-[1.35fr_1.2fr_0.9fr_0.9fr]'}`}>
+                {cardProfiles(species).map((p) => (
                   <button
                     key={p}
                     type="button"

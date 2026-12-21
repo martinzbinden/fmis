@@ -23,12 +23,14 @@ export function captureInfo(path: string, _sheep: boolean): { label: string; ico
       return { label: 'Milchwägung', icon: 'waage' }
     case 'tvd':
       return { label: 'TVD', icon: 'tvd' }
+    case 'messen':
+      return { label: 'Messen', icon: 'waage' }
     default:
       return null
   }
 }
 
-export const CAPTURE_PATHS = ['geburt', 'belegung', 'traechtigkeit', 'klauen', 'journal', 'ohrmarken', 'milchwaegung', 'tvd']
+export const CAPTURE_PATHS = ['geburt', 'belegung', 'traechtigkeit', 'klauen', 'journal', 'ohrmarken', 'milchwaegung', 'tvd', 'messen']
 const DEFAULT_CAPTURE = 'geburt'
 const storageKey = (moduleKey: string) => `fmis_${moduleKey}_last_capture`
 

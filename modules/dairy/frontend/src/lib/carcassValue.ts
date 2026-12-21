@@ -179,8 +179,10 @@ export function modelLiveKg(ageDays: number, mature: number, sex: Sex): number {
 }
 
 /** Lebendgewicht aus dem Brustumfang (cm), Messband. Heinrichs et al. 1992 (Holstein-Rinder), gültig etwa 80–230 cm. */
+export const GIRTH_MIN_CM = 70
+export const GIRTH_MAX_CM = 260
 export function girthToLiveKg(cm: number): number | null {
-  if (!Number.isFinite(cm) || cm < 70 || cm > 260) return null
+  if (!Number.isFinite(cm) || cm < GIRTH_MIN_CM || cm > GIRTH_MAX_CM) return null
   return Math.round(102.7 - 2.875 * cm + 0.02689 * cm * cm)
 }
 

@@ -10,6 +10,7 @@ import Today from './pages/Today'
 import Animals from './pages/Animals'
 import History from './pages/History'
 import Milchwaegung from './pages/Milchwaegung'
+import Messen from './pages/Messen'
 import AnimalDetail from './pages/AnimalDetail'
 import Culling from './pages/Culling'
 import Erfassen from './pages/Erfassen'
@@ -124,6 +125,7 @@ export function createDairyModule(key: string, title: string): ModuleDescriptor 
       selektion: 'Jungtier-Selektion',
       pruefbericht: 'Prüfbericht',
       milchwaegung: 'Milchwägung',
+      messen: 'Rinder messen',
     },
     routes: [
       { path: '', element: views(HOME, <Today moduleKey={key} />) },
@@ -160,6 +162,8 @@ export function createDairyModule(key: string, title: string): ModuleDescriptor 
       { path: 'verlauf', element: <History moduleKey={key} /> },
       { path: 'milchwaegung', element: capture('milchwaegung', <Milchwaegung moduleKey={key} />) },
       { path: 'melken', element: <Navigate to="../milchwaegung" replace /> },
+      // Messband und Waage für viele Rinder; die Schafe wägen ihre Jungtiere unter «Jungtiere»
+      ...(sheep ? [] : [{ path: 'messen', element: capture('messen', <Messen moduleKey={key} />) }]),
       { path: '*', element: <Navigate to="." replace /> },
     ],
     DbProvider: DairyDbProvider,

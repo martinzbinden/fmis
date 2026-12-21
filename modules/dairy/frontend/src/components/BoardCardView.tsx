@@ -16,7 +16,7 @@ import LactationSpark from './LactationSpark'
 import ChartTip from '@fmis/core/ChartTip'
 import MilkCurveSpark from './MilkCurveSpark'
 import LambCurve from './LambCurve'
-import { contentsText, dueInfo, growthInfo, lambCurveTip, meatTip, milkCurveTip, sparkTip, weighingsText, type MilkCurvePoint } from '../lib/cardInfo'
+import { contentsText, dueInfo, gainText, growthInfo, weightText, weightTip, lambCurveTip, meatTip, milkCurveTip, sparkTip, weighingsText, type MilkCurvePoint } from '../lib/cardInfo'
 import { DEFAULT_GAIN_LIMITS, LEVEL_CLASS, type GainLimits } from '../lib/lambGainLimits'
 import type { Lamb } from '../lib/lambs'
 import { speciesOf } from '../lib/species'
@@ -496,10 +496,33 @@ function CardProps({
   )
   const rows: React.ReactNode[] = []
   const species = speciesOf(moduleKey)
+  // Rindvieh: letztes Gewicht aller Methoden. Sagt «Gewicht und Tageszunahme» darunter schon dasselbe (Jungtier nur mit
+  // Waage gewogen, oder gar nicht), fällt die Zeile weg.
+  const weightRow = has('weight') && species === 'cattle' && !(has('growth') && lamb && (card.weight?.measurements.every((m) => m.method === 'waage') ?? true))
+  if (weightRow) {
+    const w = card.weight
+    if (!w) rows.push(line('Gewicht', <span className="font-normal text-gray-600">noch nicht gemessen</span>, 'weight'))
+    else
+      rows.push(
+        // ein Tipp nennt die letzten Messungen (klappt die Karte nicht auf)
+        <ChartTip key="weight" data={weightTip(w, today)} className="block w-full space-y-0.5 text-left">
+          <span className="flex justify-between gap-2">
+            <span className="text-gray-500">Gewicht</span>
+            <span className="text-right font-medium tabular-nums text-gray-900">{weightText(w.latest, today)}</span>
+          </span>
+          {w.gain && (
+            <span className="flex justify-between gap-2">
+              <span className="text-gray-500">Zunahme</span>
+              <span className="text-right font-medium tabular-nums text-gray-900">{gainText(w.gain, today)}</span>
+            </span>
+          )}
+        </ChartTip>,
+      )
+  }
   // Jungtiere: letzte Wägung, Tageszunahme in der Ampelfarbe und der Verlauf (nur Tiere mit Jungtier-Eintrag)
-  if (has('growth') && lamb) {
+  if (has('growth') && lamb && (lamb.weights.length > 0 || !(weightRow && card.weight))) {
     const g = growthInfo(lamb, today, gainLimits ?? DEFAULT_GAIN_LIMITS[species])
-    rows.push(line('Gewicht', g.weighed ? g.text : <span className="font-normal text-gray-600">{g.text}</span>, 'growth'))
+    rows.push(line(weightRow && card.weight ? 'Waage' : 'Gewicht', g.weighed ? g.text : <span className="font-normal text-gray-600">{g.text}</span>, 'growth'))
     if (g.weighed)
       rows.push(
         <div key="growthCurve" className="flex items-center justify-between gap-2">

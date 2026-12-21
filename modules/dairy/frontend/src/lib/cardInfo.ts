@@ -5,9 +5,11 @@ import type { ChartTipData } from '@fmis/core/chartTip'
 import { breedingBadge, type BoardCard } from './board'
 import { GESTATION_DAYS, type Species } from './fertility'
 import { addDays, daysBetween } from './format'
+import { METHOD_LABEL } from './carcassValue'
 import { buildCurve, lastSegment } from './lambCurve'
 import { gainLevel, type GainLevel, type GainLimits } from './lambGainLimits'
-import type { Lamb } from './lambs'
+import type { GainResult, Lamb } from './lambs'
+import { gainTo, type CardWeight, type Measurement } from './weights'
 import type { LactationLevel } from './lactationTrend'
 import type { SccLevel } from './herdContext'
 import type { MilkSample } from './milkFeed'
@@ -170,6 +172,40 @@ export function lambCurveTip(l: Lamb, today: string): ChartTipData {
   ]
   const estimated = l.birthWeight == null && !!l.birthEstimate
   return { title: 'Gewichtsverlauf', rows, note: estimated ? '≈ geschätzt: Geburtsgewicht nicht erfasst (Mittel ähnlicher Lämmer)' : undefined }
+}
+
+// ---------- Gewicht (Rindvieh) ----------
+
+/** «412 kg», «412.5 kg» */
+export const kgText = (kg: number) => `${Number.isInteger(kg) ? kg : d1(kg)} kg`
+
+/** «seit Geburt» bzw. «seit 12.03.» (erste Messung, ohne Geburtsgewicht) */
+export const gainSinceText = (g: GainResult, today: string) => (g.basis === 'waegung' ? `seit ${dmShort(g.fromDate, today)}` : 'seit Geburt')
+
+/** «≈ 780 g/Tag seit Geburt»; «≈» = mit geschätztem Geburtsgewicht */
+export const gainText = (g: GainResult, today: string) => `${g.basis === 'geschaetzt' ? '≈ ' : ''}${g.gain} g/Tag ${gainSinceText(g, today)}`
+
+/** «412 kg · Messband · vor 3 T.» */
+export const weightText = (m: Measurement, today: string) => `${kgText(m.kg)} · ${METHOD_LABEL[m.method]} · ${agoShort(daysBetween(m.date, today))}`
+
+const TIP_MEASUREMENTS = 6
+
+/** Info zum Kartenfeld «Gewicht»: die letzten Messungen (neueste zuerst) und die Tageszunahme. */
+export function weightTip(w: CardWeight, today: string): ChartTipData {
+  const recent = w.measurements.slice(-TIP_MEASUREMENTS).reverse()
+  const g = w.gain ?? gainTo(w, w.latest.date)
+  const notes = [
+    g?.basis === 'geschaetzt' ? `≈ Geburtsgewicht nicht erfasst, gerechnet mit ${kgText(g.fromKg)} (Mittel erfasster Geburtsgewichte)` : null,
+    w.measurements.length > recent.length ? `${w.measurements.length - recent.length} ältere Messungen auf der Tierseite` : null,
+  ].filter(Boolean)
+  return {
+    title: 'Gewicht (lebend)',
+    rows: [
+      ...recent.map((m) => ({ label: dmy(m.date), value: `${kgText(m.kg)} · ${METHOD_LABEL[m.method]}${m.girthCm != null ? ` ${m.girthCm} cm` : ''}` })),
+      ...(g ? [{ label: g.basis === 'waegung' ? `Zunahme seit ${dmy(g.fromDate)}` : 'Zunahme seit Geburt', value: `${g.basis === 'geschaetzt' ? '≈ ' : ''}${g.gain} g/Tag` }] : []),
+    ],
+    note: notes.length ? notes.join(' · ') : undefined,
+  }
 }
 
 // ---------- Milch dieser Laktation ----------

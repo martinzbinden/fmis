@@ -1,6 +1,6 @@
 // Wählbare Eigenschaften der Dashboard-Karten (pages/Board.tsx): die Auswahl gilt je Gerät (localStorage).
 
-export type CardFieldKey = 'service' | 'choice' | 'lambValue' | 'milk' | 'scc' | 'spark' | 'ltl' | 'zw' | 'litter' | 'interval' | 'meat' | 'weaned' | 'lambMilk' | 'lambing' | 'weighings' | 'milkFeed' | 'dailyMilk' | 'contents' | 'milkCurve' | 'growth' | 'due'
+export type CardFieldKey = 'service' | 'choice' | 'lambValue' | 'milk' | 'scc' | 'spark' | 'ltl' | 'zw' | 'litter' | 'interval' | 'meat' | 'weaned' | 'lambMilk' | 'lambing' | 'weighings' | 'milkFeed' | 'dailyMilk' | 'contents' | 'milkCurve' | 'growth' | 'due' | 'weight'
 
 export interface CardFieldDef {
   key: CardFieldKey
@@ -26,6 +26,7 @@ export const CARD_FIELDS: CardFieldDef[] = [
   { key: 'weighings', label: 'Letzte Wägung', hint: 'Zuletzt gewogene Milch (auch private Milchwägung ohne Labor) und vor wie vielen Tagen, Anzahl offizieller Prüfungen (mit Gehalten, SMG) dieser Laktation; Zellzahl der letzten Prüfung, wenn «Gehalte» nicht gewählt ist' },
   { key: 'contents', label: 'Gehalte der letzten Prüfung', hint: 'Fett %, Eiweiss % und Zellzahl der letzten Prüfung mit Labor dieser Laktation und vor wie vielen Tagen; Laktose und Harnstoff in der Info' },
   { key: 'milkCurve', label: 'Milch dieser Laktation (Minigrafik)', hint: 'kg je Tag über die Laktationstage: volle Punkte = Milchprüfung (Tagesmilch), hohle Punkte = Milchwägung × Melkungen pro Tag' },
+  { key: 'weight', label: 'Gewicht', hint: 'Letztes Lebendgewicht (Waage, Messband oder von Auge) mit Methode und vor wie vielen Tagen, dazu die Tageszunahme; die letzten Messungen in der Info', species: 'cattle' },
   { key: 'growth', label: 'Gewicht und Tageszunahme (Minigrafik)', hint: 'Jungtiere: letzte Wägung, vor wie vielen Tagen, Tageszunahme seit Geburt in der Ampelfarbe und der Gewichtsverlauf' },
   { key: 'due', label: 'Erwartete Geburt', hint: 'Datum und in wie vielen Tagen, aus der Belegung oder der Trächtigkeitsuntersuchung' },
   { key: 'dailyMilk', label: 'Tagesmilch, korrigiert um die Lämmer', hint: 'Gemolken (letzte Wägung) plus Milch der saugenden Lämmer; Lämmer am Eimer zählen nicht' },

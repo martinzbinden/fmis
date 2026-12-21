@@ -9,7 +9,8 @@ import { preselectionLabel, type Preselection } from './lambRecommendation'
 import { CATTLE_BANDS, type MeatValue } from './meatValue'
 import type { MilkFeed, MilkSample } from './milkFeed'
 import type { Lamb } from './lambs'
-import type { DueInfo } from './cardInfo'
+import { gainSinceText, type DueInfo } from './cardInfo'
+import { METHOD_LABEL } from './carcassValue'
 import { buildCurve, lastSegment } from './lambCurve'
 
 /** Was die Karte aus Nebentabellen bekommt (gleiche Quellen wie in Board.tsx) */
@@ -85,6 +86,14 @@ type ExportField = Exclude<CardFieldKey, 'spark' | 'milkCurve'>
 
 /** Spalten je Karten-Eigenschaft; die Minigrafiken (spark, milkCurve) bekommen keine */
 const FIELD_COLUMNS: Record<ExportField, Col[]> = {
+  weight: [
+    { label: 'Letztes Gewicht Datum', get: (c) => dateText(c.weight?.latest.date) },
+    { label: 'Letztes Gewicht kg', numeric: true, get: (c) => numText(c.weight?.latest.kg, 1) },
+    { label: 'Gewicht Methode', get: (c) => (c.weight ? METHOD_LABEL[c.weight.latest.method] : '') },
+    { label: 'Gewicht Zunahme g/Tag', numeric: true, get: (c) => numText(c.weight?.gain?.gain) },
+    // ganzes Datum: der Export wird auch später noch gelesen
+    { label: 'Zunahme Grundlage', get: (c) => { const g = c.weight?.gain; return g ? (g.basis === 'geschaetzt' ? 'seit Geburt (Geburtsgewicht geschätzt)' : gainSinceText(g, '')) : '' } },
+  ],
   growth: [
     { label: 'Gewicht Datum', get: (_c, x) => dateText(lastWeight(x)?.date) },
     { label: 'Gewicht kg', numeric: true, get: (_c, x) => numText(lastWeight(x)?.kg, 1) },
@@ -178,7 +187,7 @@ const FIELD_COLUMNS: Record<ExportField, Col[]> = {
 }
 
 /** Reihenfolge wie auf der Karte: Abgesetzte im Kopf, dann die Zeilen von CardProps, Zuchtauswahl darunter */
-const FIELD_ORDER: ExportField[] = ['weaned', 'growth', 'due', 'weighings', 'contents', 'milk', 'scc', 'ltl', 'zw', 'lambValue', 'litter', 'lambing', 'service', 'interval', 'lambMilk', 'meat', 'dailyMilk', 'milkFeed', 'choice']
+const FIELD_ORDER: ExportField[] = ['weaned', 'weight', 'growth', 'due', 'weighings', 'contents', 'milk', 'scc', 'ltl', 'zw', 'lambValue', 'litter', 'lambing', 'service', 'interval', 'lambMilk', 'meat', 'dailyMilk', 'milkFeed', 'choice']
 
 /** Tabelle (Kopf und Zeilen) aus den Karten einer Spalte, in ihrer Reihenfolge, mit den gewählten Eigenschaften. */
 export function buildExportTable(cards: BoardCard[], fields: readonly CardFieldKey[], extras: (c: BoardCard) => CardExtras): ExportTable {

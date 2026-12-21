@@ -40,6 +40,7 @@ export function menuItems(sheep: boolean, weanFromDays: number): MenuItem[] {
     { to: '/import', icon: 'import', label: 'Datenimport', short: 'Import', desc: 'TVD-Tierbestand, Herdebuch- und weitere Dateien hochladen (gemeinsame Seite für alle Module)' },
     { to: 'anpaarung', icon: 'anpaarung', label: 'Anpaarung planen', short: 'Anpaarung', desc: `Erwartete Inzucht je Mutter × ${sire}`, keywords: 'inzucht' },
   ]
+  if (!sheep) items.push({ to: 'messen', kind: 'erfassen', icon: 'waage', label: 'Rinder messen', short: 'Messen', desc: 'Viele Tiere nacheinander: Brustumfang mit dem Messband, Waage oder von Auge, mit Tageszunahme', keywords: 'messband brustumfang gewicht gewichte rinder wägen waage tageszunahme' })
   // Joghurt-Milch gibt es nur bei den Milchkühen (Reiter in «Leistung», pages/Milk.tsx)
   if (!sheep) items.push({ to: 'leistung?ansicht=joghurt', icon: 'milch', label: 'Joghurt-Milch', short: 'Joghurt', desc: 'Kühe für die Joghurt-Milch wählen, gemolken abhaken, Vorgang beenden', keywords: 'joghurt jogurt milch verarbeitung' })
   return items

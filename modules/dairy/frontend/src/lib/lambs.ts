@@ -67,6 +67,15 @@ export function estimateBirthWeight(samples: BirthWeightSample[], who: { sex: 'w
   return null
 }
 
+/** Erfasste Geburtsgewichte (lebend geboren) als Grundlage der Schätzung; `litter` = Wurfgrösse inkl. toter. */
+export function birthWeightSamples(offspring: { birth_id: string; sex: 'w' | 'm' | null; stillborn: boolean; birth_weight_kg: number | null }[]): BirthWeightSample[] {
+  const litters = new Map<string, number>()
+  for (const o of offspring) litters.set(o.birth_id, (litters.get(o.birth_id) ?? 0) + 1)
+  return offspring
+    .filter((o) => !o.stillborn && o.birth_weight_kg != null && o.birth_weight_kg > 0)
+    .map((o) => ({ kg: o.birth_weight_kg!, sex: o.sex, litter: litters.get(o.birth_id) ?? 1 }))
+}
+
 /** Tageszunahme bis zu einer Wägung (`date`, `kg`) und ihre Grundlage: erfasstes Geburtsgewicht, sonst die früheste
  * frühere Wägung, sonst das geschätzte Geburtsgewicht (`basis: 'geschaetzt'`). Null, wenn keine Grundlage oder kein Tag dazwischen. */
 export interface GainResult {
@@ -163,9 +172,7 @@ export function buildLambs(input: LambInput, today: string, fallbackBirthKg?: nu
   }
 
   // erfasste Geburtsgewichte dieser Instanz (lebend geboren) für die Schätzung fehlender
-  const samples: BirthWeightSample[] = input.offspring
-    .filter((o) => !o.stillborn && o.birth_weight_kg != null && o.birth_weight_kg > 0)
-    .map((o) => ({ kg: o.birth_weight_kg!, sex: o.sex, litter: litters.get(o.birth_id)?.length ?? 1 }))
+  const samples = birthWeightSamples(input.offspring)
 
   const out: Lamb[] = []
   const seen = new Set<string>()

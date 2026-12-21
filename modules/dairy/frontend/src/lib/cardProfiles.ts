@@ -1,31 +1,35 @@
 // Kartenfelder «Nach Tier» im Dashboard (pages/Board.tsx): jedes Tier bekommt nach seinem Zustand ein Profil
-// (laktierend, Lamm/Kalb, galt, Bock/Stier) und die Felder dieses Profils. In Gruppen stehen oft Auen und Lämmer
+// (laktierend, Lamm/Kalb, Rind, galt, Bock/Stier; «Rind» nur beim Rindvieh) und die Felder dieses Profils. In Gruppen stehen oft Auen und Lämmer
 // gemischt, deshalb entscheidet das Tier, nicht die Spalte. Gespeichert je Gerät (localStorage), auch in gespeicherten
 // Ansichten (lib/boardViews.ts VIEW_KEYS): der Modus und je Profil nur die Abweichungen von der Vorgabe.
 
 import { CARD_FIELDS, type CardFieldKey } from './cardFields'
 import type { BoardCard } from './board'
 
-export type CardProfile = 'laktierend' | 'lamm' | 'galt' | 'bock'
-export const CARD_PROFILES: CardProfile[] = ['laktierend', 'lamm', 'galt', 'bock']
+export type CardProfile = 'laktierend' | 'lamm' | 'rind' | 'galt' | 'bock'
+export const CARD_PROFILES: CardProfile[] = ['laktierend', 'lamm', 'rind', 'galt', 'bock']
 
 /** 'tier' = Felder je Profil, 'eigene' = eine Auswahl für alle Karten (wie bis 12.2026) */
 export type CardMode = 'tier' | 'eigene'
 
 type FieldSpecies = 'sheep' | 'cattle'
 
+/** Profile dieser Tierart: «rind» gibt es nur beim Rindvieh. */
+export const cardProfiles = (species: FieldSpecies): CardProfile[] => CARD_PROFILES.filter((p) => p !== 'rind' || species === 'cattle')
+
 /** Reiter im Menü «Karte» */
 export function profileLabel(p: CardProfile, species: FieldSpecies): string {
   const sheep = species === 'sheep'
-  return { laktierend: 'Laktierende', lamm: sheep ? 'Lämmer' : 'Kälber/Jungvieh', galt: 'Galt', bock: sheep ? 'Böcke' : 'Stiere' }[p]
+  return { laktierend: 'Laktierende', lamm: sheep ? 'Lämmer' : 'Kälber/Jungvieh', rind: 'Rinder', galt: 'Galt', bock: sheep ? 'Böcke' : 'Stiere' }[p]
 }
 
 /** Vorgaben je Profil, Wichtigstes zuerst (angezeigt wird in der festen Reihenfolge der Karte). */
 export const PROFILE_DEFAULTS: Record<CardProfile, CardFieldKey[]> = {
   laktierend: ['weighings', 'contents', 'milkCurve', 'lambing', 'milk', 'scc', 'spark'],
-  lamm: ['growth', 'choice', 'lambValue'],
+  lamm: ['growth', 'weight', 'choice', 'lambValue'],
+  rind: ['weight', 'service', 'due', 'meat'],
   galt: ['due', 'service', 'milk', 'scc', 'spark', 'litter'],
-  bock: ['zw', 'meat'],
+  bock: ['zw', 'meat', 'weight'],
 }
 
 const forSpecies = (keys: readonly CardFieldKey[], species: FieldSpecies) => keys.filter((k) => CARD_FIELDS.some((f) => f.key === k && (!f.species || f.species === species)))
@@ -36,12 +40,15 @@ export const profileDefaults = (p: CardProfile, species: FieldSpecies): CardFiel
  * - lamm: keine Geburt (auch keine Laktation aus der Milchprüfung) und jünger als 12 Monate, beide Geschlechter
  * - bock: männlich oder kastriert ab 12 Monaten (oder Alter unbekannt)
  * - laktierend: weiblich mit Geburt bzw. Laktationsbeginn, nicht trocken
- * - galt: alle übrigen (trocken, ab 12 Monaten ohne Geburt, fehlende Angaben) */
-export function cardProfile(c: Pick<BoardCard, 'sex' | 'ageMonths' | 'lastBirth' | 'lactationStart' | 'dry'>): CardProfile {
+ * - rind (nur Rindvieh): weiblich, ab 12 Monaten, weder Geburt noch Laktation
+ * - galt: alle übrigen (trocken, beim Schaf ab 12 Monaten ohne Geburt, fehlende Angaben) */
+export function cardProfile(c: Pick<BoardCard, 'sex' | 'ageMonths' | 'lastBirth' | 'lactationStart' | 'dry'> & Partial<Pick<BoardCard, 'parity' | 'lactationNumber'>>, species: FieldSpecies): CardProfile {
   const born = !!c.lastBirth || !!c.lactationStart
   if (!born && c.ageMonths != null && c.ageMonths < 12) return 'lamm'
   if (c.sex === 'm' || c.sex === 'k') return 'bock'
   if (born && !c.dry) return 'laktierend'
+  // nur mit Abkalbezahl oder Laktationsnummer aus dem Herdebuch: eine Kuh, kein Rind
+  if (species === 'cattle' && !born && c.sex === 'w' && c.ageMonths != null && !c.parity && !c.lactationNumber) return 'rind'
   return 'galt'
 }
 

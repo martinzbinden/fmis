@@ -49,6 +49,7 @@ import CardLegend from '../components/CardLegend'
 import { loadCardFields, saveCardFields, type CardFieldKey } from '../lib/cardFields'
 import { answerModeHint, CARD_PROFILES, cardProfile, loadCardMode, loadProfileOverrides, needsModeHint, PROFILE_DEFAULTS, profileFields, saveProfileOverrides, setProfileFields, type CardMode, type CardProfile, type ProfileOverrides } from '../lib/cardProfiles'
 import { dueInfo, milkCurvePoints, type MilkCurvePoint } from '../lib/cardInfo'
+import { loadWeights } from '../lib/weights'
 import { GAIN_LIMITS_SPEC, type GainLimits } from '../lib/lambGainLimits'
 import { columnKey, buildCards, buildColumns, cardsInColumn, SORTS, sortCards, type BoardCard, type BoardColumn, type SortKey } from '../lib/board'
 import { clearTargets, draftSize, effectiveGroup, groupByTarget, lambsAlong, pruneDraft, setTargets, summarizeDraft, type DraftMoves, type LambsAlong } from '../lib/boardDraft'
@@ -81,8 +82,8 @@ import { addToWatchlist, createWatchlist, deleteWatchlist, loadWatchlists, remov
 
 async function loadBoard(pg: PGlite, species: 'cattle' | 'sheep', today: string) {
   const trait = SIRE_TRAIT[species].trait
-  const [context, lists, lambs, links, choices] = await Promise.all([loadHerdContext(pg, species, today), loadWatchlists(pg), loadLambs(pg, today), loadParentLinks(pg, trait), loadChoicesByKey(pg)])
-  return { context, nursing: nursingByDam(lambs), bucket: bucketByDam(lambs), lambsByDam: sucklingLambsByDam(lambs), lambs, breedingEstimates: estimateAll(context, links, trait), choices, ...lists }
+  const [context, lists, lambs, links, choices, weights] = await Promise.all([loadHerdContext(pg, species, today), loadWatchlists(pg), loadLambs(pg, today), loadParentLinks(pg, trait), loadChoicesByKey(pg), species === 'cattle' ? loadWeights(pg, today) : Promise.resolve(undefined)])
+  return { weights, context, nursing: nursingByDam(lambs), bucket: bucketByDam(lambs), lambsByDam: sucklingLambsByDam(lambs), lambs, breedingEstimates: estimateAll(context, links, trait), choices, ...lists }
 }
 
 const hiddenKey = (moduleKey: string) => `${moduleKey}_board_hidden_columns`
@@ -196,6 +197,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
             breedingEstimates: data.breedingEstimates,
             breedingTrait: SIRE_TRAIT[species].trait,
             choices: data.choices,
+            weights: data.weights,
           })
         : [],
     [data, refs, species, today, cullingSet, current, lambMilkByDam],
@@ -282,7 +284,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   // saugende Lämmer je Mutter mit den Werten «Milch der Lämmer» der heutigen Gruppe der Mutter
   const milkData = useMemo(() => (milkRaw ? withSuckling(milkRaw, lambMilkOfDam) : undefined), [milkRaw, lambMilkOfDam])
   // Profil je Tier (trocken auch aus dem Trockenstellen) und seine Felder; «Eigene Auswahl»: dieselben für alle
-  const profileById = useMemo(() => new Map(cards.map((c) => [c.id, cardProfile({ ...c, dry: c.dry || !!milkData?.dry.has(c.id) })])), [cards, milkData])
+  const profileById = useMemo(() => new Map(cards.map((c) => [c.id, cardProfile({ ...c, dry: c.dry || !!milkData?.dry.has(c.id) }, species)])), [cards, milkData, species])
   const fieldsByProfile = useMemo(() => Object.fromEntries(CARD_PROFILES.map((p) => [p, profileFields(p, species, profileOv)])) as Record<CardProfile, CardFieldKey[]>, [species, profileOv])
   /** Felder, die auf irgendeiner Karte stehen können: dafür Daten laden und Einstellungen zeigen */
   const activeFields = useMemo<CardFieldKey[]>(
