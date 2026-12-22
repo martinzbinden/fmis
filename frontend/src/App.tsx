@@ -30,6 +30,8 @@ import { ModuleListError, cachedModules, fetchModules, type ModuleInfo } from '@
 import type { ModuleDescriptor } from '@fmis/core/ModuleDescriptor'
 import livestockModule from '@fmis/livestock/module'
 import { createDairyModule } from '@fmis/dairy/module'
+import MilkReport from '@fmis/dairy/pages/MilkReport'
+import { parseReportPath } from '@fmis/dairy/lib/milkReport'
 import fieldsModule from '@fmis/fields/module'
 import wiesenjournalModule from '@fmis/wiesenjournal/module'
 import betriebModule from '@fmis/betrieb/module'
@@ -80,6 +82,10 @@ export default function App() {
   if (location.pathname === '/verify') {
     return <VerifyToken onVerified={() => setLoggedIn(true)} />
   }
+
+  // Milch melden ohne Anmeldung (QR-Code beim Melkstand): nur Formular, ohne AppShell und lokale Datenbank
+  const report = parseReportPath(location.pathname)
+  if (report) return <MilkReport link={report} />
 
   // Gerät zum gemeinsamen Gerät machen (QR-Freigabe): ohne Sprung ins Portal
   if (location.pathname === '/geraet') {

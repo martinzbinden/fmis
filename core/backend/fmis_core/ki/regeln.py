@@ -266,6 +266,8 @@ SPERRLISTE: dict[str, str] = {
     "public.user_links": "persönliche Links (Adressen können Schlüssel enthalten)",
     "betrieb.duty_feed_tokens": "Kalender-Links (der Schlüssel ist das Geheimnis)",
     "betrieb.shop_link": "Shop-Schnittstelle: Adresse und Schlüssel",
+    "dairy.milk_public_link": "Link der Milchmeldung ohne Anmeldung (der Schlüssel ist das Geheimnis)",
+    "dairy_schafe.milk_public_link": "Link der Milchmeldung ohne Anmeldung (der Schlüssel ist das Geheimnis)",
 }
 
 # Spaltennamen, die nach Geheimnis klingen. Steht so eine Spalte in einer Tabelle ausserhalb der Sperrliste, muss

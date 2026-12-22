@@ -10,6 +10,7 @@ import { TABLE_LABELS } from '@fmis/core/undo'
 import type { UndoRowDescriber, UndoRowDetail } from '@fmis/core/undoDetails'
 import { fmtDate } from './format'
 import { describeRow, JOURNAL_LABEL, loadLookup, type Lookup } from './historyLabels'
+import { KIND_LABEL, purposeLabel } from './milkTank'
 import { METHOD_LABEL, RESULT_LABEL } from './pregnancy'
 
 /** Deutsche Feldnamen der Tabellen rund um Geburten (sonst gilt das Wörterbuch im Kern). */
@@ -26,6 +27,10 @@ export const DAIRY_FIELD_LABELS: Record<string, Record<string, string>> = {
   },
   milking_slots: { animal_id: 'Tier', milk_kg: 'Milch (kg)', weighed: 'gewogen', position: 'Platz', no_weigh: 'nicht wägen' },
   animal_weights: { animal_id: 'Tier', weigh_date: 'Wägedatum' },
+  milk_tank_events: {
+    event_date: 'Datum', occurred_at: 'Zeitpunkt', total_kg: 'Milch gesamt (kg)', tank_kg: 'Milch in Tank (kg)', withdrawn_kg: 'Bezug (kg)', purpose: 'Zweck',
+    delivered_kg: 'abgegeben (kg)', reporter_name: 'Name', reporter_email: 'Konto', created_at: 'erfasst am',
+  },
   pedigree: { animal_key: 'Tiernummer', sire_key: 'Vater', dam_key: 'Mutter', breed_code: 'Rasse' },
   weanings: { animal_id: 'Tier', wean_date: 'Absetzdatum', herd_group: 'Gruppe' },
   matings: {
@@ -94,6 +99,11 @@ export function dairyUndoDescriber(moduleKey: string, lk: Lookup): UndoRowDescri
       if (key === 'source' && value === 'manual') return 'von Hand erfasst'
       if (table === 'pregnancy_checks' && key === 'result') return RESULT_LABEL[value as keyof typeof RESULT_LABEL] ?? String(value)
       if (table === 'pregnancy_checks' && key === 'method') return METHOD_LABEL[value as keyof typeof METHOD_LABEL] ?? String(value)
+      if (table === 'milk_tank_events') {
+        if (key === 'kind') return KIND_LABEL[value as keyof typeof KIND_LABEL] ?? String(value)
+        if (key === 'purpose') return purposeLabel(String(value))
+        if (key === 'source') return value === 'public' ? 'ohne Anmeldung' : 'App'
+      }
       if (table === 'animal_journal' && key === 'category') return JOURNAL_LABEL[String(value)] ?? String(value)
       return undefined
     },

@@ -43,7 +43,8 @@ Ein KI-Schlüssel gilt nur für `/mcp` (die übrige API nimmt nur JWTs der App),
 ### Sperrliste (fmis_ki hat darauf kein Recht)
 
 `public.api_tokens`, `public.ki_zugriffe`, `public.login_tokens`, `public.device_sessions`, `public.mail_link`,
-`public.user_links`, `betrieb.duty_feed_tokens`, `betrieb.shop_link`. Dazu jede Sicht, die aus einer davon liest.
+`public.user_links`, `betrieb.duty_feed_tokens`, `betrieb.shop_link`, `dairy.milk_public_link`,
+`dairy_schafe.milk_public_link`. Dazu jede Sicht, die aus einer davon liest.
 `public.users` enthält keinen Passwort-Hash und bleibt lesbar. Push-Abos gibt es nicht. `test_ki_sperrliste` bricht,
 sobald eine Spalte mit verdächtigem Namen (token, secret, passwort, hash, key, credential, auth, endpoint …) in einer
 lesbaren Tabelle steht und nicht in `regeln.HARMLOS(_SPALTEN)` begründet ist.

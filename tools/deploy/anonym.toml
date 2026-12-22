@@ -2173,3 +2173,27 @@ updated_at = "behalten"
 deleted_at = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
+
+
+[tabelle."dairy.milk_public_link"] # Link der Milchmeldung ohne Anmeldung (Schlüssel im Link): Zugang
+leeren = true
+
+[tabelle."dairy.milk_tank_events".spalten]
+id = "behalten"
+event_date = "behalten"
+occurred_at = "behalten"
+kind = "behalten"
+total_kg = "behalten"
+tank_kg = "behalten"
+withdrawn_kg = "behalten"
+purpose = "behalten"
+delivered_kg = "behalten"
+reporter_name = "ersetzen:name"      # nicht leeren: Pflicht bei source = public (Constraint milk_tank_name)
+reporter_email = "bereinigen"
+source = "behalten"
+notes = "bereinigen"
+created_at = "behalten"
+updated_at = "behalten"
+deleted_at = "behalten"
+synced_at = "behalten"
+first_synced_at = "behalten"

@@ -21,6 +21,8 @@ export function captureInfo(path: string, _sheep: boolean): { label: string; ico
       return { label: 'Ohrmarken', icon: 'ohrmarke' }
     case 'milchwaegung':
       return { label: 'Milchwägung', icon: 'waage' }
+    case 'milch':
+      return { label: 'Milch', icon: 'milch' }
     case 'tvd':
       return { label: 'TVD', icon: 'tvd' }
     case 'messen':
@@ -30,7 +32,7 @@ export function captureInfo(path: string, _sheep: boolean): { label: string; ico
   }
 }
 
-export const CAPTURE_PATHS = ['geburt', 'belegung', 'traechtigkeit', 'klauen', 'journal', 'ohrmarken', 'milchwaegung', 'tvd', 'messen']
+export const CAPTURE_PATHS = ['geburt', 'belegung', 'traechtigkeit', 'klauen', 'journal', 'ohrmarken', 'milchwaegung', 'milch', 'tvd', 'messen']
 const DEFAULT_CAPTURE = 'geburt'
 const storageKey = (moduleKey: string) => `fmis_${moduleKey}_last_capture`
 

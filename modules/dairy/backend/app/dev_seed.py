@@ -21,7 +21,8 @@ Waage; ein fünftes ist ein Kalb.
 """
 
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from psycopg_pool import AsyncConnectionPool
 
@@ -46,7 +47,39 @@ def _key(n: int) -> str:
 
 
 async def seed_if_empty(pool: AsyncConnectionPool) -> int:
+    await seed_tank_if_empty(pool)
     return await _seed_lambs(pool) + await seed_weighings_if_empty(pool)
+
+
+async def seed_tank_if_empty(pool: AsyncConnectionPool) -> int:
+    """Milch-Cockpit (Seite «Milch»): eine Woche Milchmeldungen mit einer Tankleerung, teils ohne Anmeldung."""
+    zone = ZoneInfo("Europe/Zurich")
+    now = datetime.now(zone)
+    # (vor Tagen, Uhrzeit, Art, gesamt, Tank, Bezug, Zweck, abgegeben, Name, Quelle, Notiz)
+    events = [
+        (6, time(18, 30), "gemolken", 98.0, 92.0, None, None, None, "Test Eins", "app", None),
+        (5, time(18, 20), "gemolken", 101.5, 97.5, None, None, None, "Test Zwei", "public", "Eine Kuh separat gemolken"),
+        (4, time(9, 0), "bezug", None, None, 4.5, "haushalt", None, "Test Drei", "public", None),
+        (3, time(8, 15), "leerung", None, None, None, None, 183.0, "Test Eins", "app", None),
+        (3, time(18, 40), "gemolken", 96.0, 90.0, None, None, None, "Test Eins", "app", None),
+        (2, time(18, 25), "gemolken", 99.0, 95.0, None, None, None, "Test Zwei", "public", "Waage zeigte zuerst 0\nneu gestartet"),
+        (1, time(17, 0), "bezug", None, None, 8.0, "aufzucht", None, "Test Eins", "app", None),
+        (1, time(18, 30), "gemolken", 97.5, 91.0, None, None, None, "Test Drei", "public", None),
+    ]
+    async with pool.connection() as conn:
+        cur = await conn.execute("select count(*) from milk_tank_events")
+        if (await cur.fetchone())[0] > 0:
+            return 0
+        for days, at, kind, total, tank, withdrawn, purpose, delivered, name, source, note in events:
+            day = now.date() - timedelta(days=days)
+            when = datetime.combine(day, at, zone)
+            await conn.execute(
+                "insert into milk_tank_events (id, event_date, occurred_at, kind, total_kg, tank_kg, withdrawn_kg, purpose, delivered_kg,"
+                " reporter_name, reporter_email, source, notes, created_at)"
+                " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (_id(), day, when, kind, total, tank, withdrawn, purpose, delivered, name, "test@example.com" if source == "app" else None, source, note, when),
+            )
+        return len(events)
 
 
 async def _seed_lambs(pool: AsyncConnectionPool) -> int:
@@ -163,6 +196,7 @@ CATTLE_PREFIX = "CH1209999"
 
 
 async def seed_cattle_if_empty(pool: AsyncConnectionPool) -> int:
+    await seed_tank_if_empty(pool)
     return await _seed_cows(pool) + await _seed_heifers(pool)
 
 

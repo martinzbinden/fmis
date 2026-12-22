@@ -22,6 +22,7 @@ from core.backend.fmis_core.module_registry import MODULE_SPECS
 from core.backend.fmis_core.modules_admin import require_module_enabled
 from modules.dairy.backend.app import dev_seed as dairy_dev_seed
 from modules.dairy.backend.app import mail_fertalys as dairy_mail_fertalys
+from modules.dairy.backend.app import milk_public as dairy_milk_public
 from modules.dairy.backend.app import photos as dairy_photos
 from modules.dairy.backend.app import reader as dairy_reader
 from modules.dairy.backend.app import sync as dairy_sync
@@ -167,6 +168,13 @@ for _spec in MODULE_SPECS:
             prefix=f"/{_spec.key}",
             dependencies=[Depends(require_module_enabled(_spec.key))],
         )
+        # Milchmeldung: Link verwalten (Admins) und melden OHNE Anmeldung, der geheime Link ist der Schutz
+        app.include_router(
+            dairy_milk_public.build_link_router(_spec.key),
+            prefix=f"/{_spec.key}",
+            dependencies=[Depends(require_module_enabled(_spec.key))],
+        )
+        app.include_router(dairy_milk_public.build_public_router(_spec.key), prefix=f"/{_spec.key}")
 
 # Zusätzliche Router, bewusst nicht Teil von _MODULE_ROUTERS/der Schleife
 # oben (die von "ein Router pro Modul" ausgeht): wiesenjournal's

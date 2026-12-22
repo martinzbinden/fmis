@@ -6,6 +6,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { animalText, shortEarTag } from '@fmis/core/earTag'
 import { tierInfoPath } from './animalLinks'
 import { fmtDate } from './format'
+import { purposeLabel } from './milkTank'
 import { RESULT_LABEL } from './pregnancy'
 import type { DataHistory } from '../types'
 
@@ -107,6 +108,15 @@ export function describeRow(
       return { label: `Ausmerzliste: ${tier(snap.animal_id)} ${snap.mark === 'leben' ? '👍 bleibt' : snap.mark === 'schlachten' ? '👎 schlachten' : ''}`, link: tierLink(snap.animal_id) }
     case 'yogurt_batches':
       return { label: `Joghurt-Milch ${day(snap.batch_date)}: ${kg(snap.milk_kg) ?? '?'}`, link: `/${moduleKey}/leistung?ansicht=joghurt` }
+    case 'milk_tank_events': {
+      const what =
+        snap.kind === 'leerung'
+          ? `Tank geleert${snap.delivered_kg != null ? `, abgegeben ${kg(snap.delivered_kg)}` : ''}`
+          : snap.kind === 'bezug'
+            ? `Bezug ${kg(snap.withdrawn_kg) ?? '?'} ${purposeLabel(s(snap.purpose))}`
+            : `gemolken ${kg(snap.total_kg) ?? '?'}, in Tank ${kg(snap.tank_kg) ?? '?'}`
+      return { label: `Milch ${day(snap.event_date)}: ${what}${snap.reporter_name ? ` · ${s(snap.reporter_name)}` : ''}`, link: `/${moduleKey}/milch` }
+    }
     case 'board_views':
       return { label: `Dashboard-Ansicht «${s(snap.name) ?? '?'}»${snap.shared ? ' (für alle)' : ''}`, link: `/${moduleKey}/dashboard` }
     case 'movement_docs':

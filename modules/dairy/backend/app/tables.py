@@ -115,6 +115,10 @@ SYNC_TABLES: dict[str, list[str]] = {
         "id", "batch_date", "target_kg", "factor", "criterion", "milk_kg", "fat_pct", "protein_pct", "cell_count",
         "cows", "notes", "created_by", "updated_at", "deleted_at",
     ],
+    "milk_tank_events": [
+        "id", "event_date", "occurred_at", "kind", "total_kg", "tank_kg", "withdrawn_kg", "purpose", "delivered_kg",
+        "reporter_name", "reporter_email", "source", "notes", "created_at", "updated_at", "deleted_at",
+    ],
     "board_views": ["id", "name", "owner", "shared", "settings", "created_by", "updated_at", "deleted_at"],
     "movement_docs": [
         "id", "doc_date", "purpose", "destination", "animals", "animal_count", "tvd_reported_on", "notes",
@@ -171,6 +175,7 @@ def table_area(key: str) -> dict[str, str]:
         "pedigree_performance": f"{key}:animals",
         "carcass_estimates": f"{key}:animals",
         "yogurt_batches": f"{key}:milk",
+        "milk_tank_events": f"{key}:milk",
         "board_views": f"{key}:animals",
         "movement_docs": f"{key}:animals",
         "data_history": f"{key}:history",

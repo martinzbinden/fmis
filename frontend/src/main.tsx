@@ -9,14 +9,18 @@ import { checkInstance, datenstandText } from '@fmis/core/instance'
 import { initStallMode } from '@fmis/core/stallMode'
 import { dbLock } from '@fmis/core/dbLock'
 import DbHandoffOverlay from '@fmis/core/DbHandoffOverlay'
+import { parseReportPath } from '@fmis/dairy/lib/milkReport'
 
-void requestPersistentStorage()
+// Milchmeldung ohne Anmeldung (App.tsx): braucht keine lokale Datenbank und soll einem offenen fmis-Tab nichts wegnehmen
+const publicPage = parseReportPath(window.location.pathname) != null
+
+if (!publicPage) void requestPersistentStorage()
 initStallMode()
 
 // Testumgebung: vor dem Öffnen der lokalen Datenbank den Datenstand prüfen (core/instance.ts)
 void checkInstance().then((info) => {
   // Lokale Datenbank für diesen Tab beanspruchen: ältere fmis-Tabs halten sofort an (core/dbLock.ts)
-  void dbLock().acquire().catch((err) => console.error('Sperre der lokalen Datenbank', err))
+  if (!publicPage) void dbLock().acquire().catch((err) => console.error('Sperre der lokalen Datenbank', err))
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <DbHandoffOverlay />
@@ -29,7 +33,8 @@ void checkInstance().then((info) => {
       <BrowserRouter>
         <App />
       </BrowserRouter>
-      <UpdatePrompt />
+      {/* öffentliche Seite: keine Offline-App (mehrere MB) auf fremde Handys laden */}
+      {!publicPage && <UpdatePrompt />}
     </StrictMode>,
   )
 })

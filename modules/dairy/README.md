@@ -54,3 +54,41 @@ Tiers kopiert), Umsortieren mit sichtbarer Lese-Reihenfolge bis zum
 Speichern, Archiv der abgeschlossenen Bänke, manuelle Aufnahme per
 Laufnummer/Ohrmarke als Offline-Fallback. Der Server schreibt Slots nur beim
 Lesen; alle Änderungen danach macht der Client per Sync (keine Konflikte).
+
+## Milch-Cockpit (Seite „Milch", `/<instanz>/milch`)
+
+Tägliche Milchmeldungen in kg, je Instanz (`dairy`, `dairy_schafe`) getrennt. Tabelle `milk_tank_events`
+(`schema/0044`), synchronisiert, Rechte `<instanz>:milk:read|write` wie die Milchwägung:
+
+| `kind` | Felder |
+|---|---|
+| `gemolken` | `total_kg` (Milch gesamt), `tank_kg` (davon in den Tank, 0 erlaubt) |
+| `bezug` | `withdrawn_kg`, `purpose` (`verkauf`, `haushalt`, `aufzucht`) |
+| `leerung` | `delivered_kg` (abgegebene Menge, optional); die Käserei nimmt immer alles |
+
+Dazu Name, Notiz (höchstens 500 Zeichen) und `source` (`app` oder `public`). Der **Tankinhalt** steht nirgends, er wird
+im Browser gerechnet (`frontend/src/lib/milkTank.ts`): `tank_kg` minus `withdrawn_kg` seit der letzten Leerung,
+geordnet nach `occurred_at`. Unter 0 zeigt die Seite 0 und „Angaben prüfen".
+
+**Melden ohne Anmeldung** (QR-Code beim Melkstand): Seite `/milchmeldung/<instanz>/<token>`, ohne AppShell und ohne
+lokale Datenbank. Standard ist aus; Admins (`core:modules:manage`, frische Portal-Prüfung) schalten sie zuunterst auf
+der Seite „Milch" ein, drucken den QR-Code oder erzeugen einen neuen Link (der alte gilt sofort nicht mehr). Das
+Token steht im Klartext in `milk_public_link` (`schema/server/0002`, nur auf dem Server, nicht synchronisiert, auf der
+Sperrliste der KI-Schnittstelle).
+
+| Endpunkt (`backend/app/milk_public.py`) | |
+|---|---|
+| `POST /<instanz>/sync/milch/public/{token}` | ohne Anmeldung: `gemolken` oder `bezug` speichern |
+| `GET`, `PUT /<instanz>/sync/milch/link` | Link lesen, `{"enabled": true/false}` |
+| `POST /<instanz>/sync/milch/link/renew` | neues Token |
+
+Die Pfade liegen unter `/sync/`, weil die Traefik-Regel in `docker-compose.yml` nur aufgezählte Pfade zum Backend
+leitet. Ohne Anmeldung lässt sich nichts lesen, die Antwort enthält nur die eigenen Eingaben. Falsches Token,
+ausgeschaltete Meldung und ausgeschaltetes Modul geben dasselbe 404.
+
+- Grenzwerte (`milk_report.py`): gesamt über 0 bis 3000 kg, Tank 0 bis gesamt, Bezug über 0 bis 10 kg (in der App bis
+  200), Name 2–60 Zeichen, Datum heute oder die letzten 2 Tage (Europe/Zurich). Für einen früheren Tag gemeldet gilt
+  12:00 Uhr als Zeitpunkt.
+- Drosselung, nur im Speicher des Prozesses: je Internetanschluss 30 Versuche pro Stunde (auch mit falschem Link), je
+  Instanz 30 Meldungen pro Stunde und 100 pro 24 Stunden, danach 429.
+- Dieselbe Meldung nach einem Netzunterbruch nochmals gesendet (gleiche `id` vom Gerät) zählt nur einmal.

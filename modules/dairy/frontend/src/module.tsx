@@ -6,6 +6,7 @@ import { registerUndoDescriber } from '@fmis/core/undoDetails'
 import { getDb } from './db/pglite'
 import { createDairySyncClient } from './db/sync'
 import Milk from './pages/Milk'
+import MilkTank from './pages/MilkTank'
 import Today from './pages/Today'
 import Animals from './pages/Animals'
 import History from './pages/History'
@@ -124,6 +125,7 @@ export function createDairyModule(key: string, title: string): ModuleDescriptor 
       anpaarung: 'Anpaarung planen',
       selektion: 'Jungtier-Selektion',
       pruefbericht: 'Prüfbericht',
+      milch: 'Milch',
       milchwaegung: 'Milchwägung',
       messen: 'Rinder messen',
     },
@@ -161,6 +163,7 @@ export function createDairyModule(key: string, title: string): ModuleDescriptor 
       { path: 'pruefbericht', element: <Pruefbericht moduleKey={key} /> },
       { path: 'verlauf', element: <History moduleKey={key} /> },
       { path: 'milchwaegung', element: capture('milchwaegung', <Milchwaegung moduleKey={key} />) },
+      { path: 'milch', element: capture('milch', <MilkTank moduleKey={key} title={title} />) },
       { path: 'melken', element: <Navigate to="../milchwaegung" replace /> },
       // Messband und Waage für viele Rinder; die Schafe wägen ihre Jungtiere unter «Jungtiere»
       ...(sheep ? [] : [{ path: 'messen', element: capture('messen', <Messen moduleKey={key} />) }]),
