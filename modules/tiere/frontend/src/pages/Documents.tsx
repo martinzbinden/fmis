@@ -17,6 +17,7 @@ import {
   type DocInput,
   type TierDocument,
 } from '../lib/documents'
+import { GESUNDHEITSMELDUNG_FORM } from '../lib/healthReportPdf'
 import PageTitle from '@fmis/core/PageTitle'
 
 const field = 'min-h-11 w-full rounded-lg border-2 border-gray-400 px-3 text-base focus:border-brand-700 focus:outline-none'
@@ -74,7 +75,7 @@ function MetaFields({ meta, onChange }: { meta: DocInput; onChange: (m: DocInput
         </label>
       </div>
       {meta.topic === 'transport' && <p className="text-xs text-gray-600">«Transport»: erscheint bei den Tiergruppen neben dem Platzbedarf.</p>}
-      {meta.form_key && <p className="text-xs text-green-800">✍️ FMIS füllt dieses Formular aus (Begleitdokument aus einer Tiergruppe).</p>}
+      {meta.form_key && <p className="text-xs text-green-800">✍️ FMIS füllt dieses Formular aus ({meta.form_key === GESUNDHEITSMELDUNG_FORM ? 'Geflügel: Ausstallung zur Schlachtung' : 'Begleitdokument aus einer Tiergruppe'}).</p>}
     </>
   )
 }

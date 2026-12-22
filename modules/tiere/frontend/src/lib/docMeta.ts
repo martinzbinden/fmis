@@ -2,12 +2,14 @@
 // es ein ausfüllbares Formular ist — bei bekannten Formularen auch welches (FMIS füllt es dann selbst aus).
 // suggestMeta ist rein (Tests: docMeta.test.ts), extractMeta liest das PDF (Text mit pdf.js, Formularfelder mit pdf-lib).
 
+import { isBlvHealthReportText } from './healthReportBlv'
 import { GESUNDHEITSMELDUNG_FORM, isHealthReportForm } from './healthReportPdf'
+import { openPdf } from './pdfText'
 
 export type DocKind = 'merkblatt' | 'formular'
 
-/** Formulare, die FMIS selbst ausfüllt, erkannt an ihren Feldnamen (PDF-Formularfelder). */
-export const FORM_TYPES: { key: string; label: string; detect: (fields: Set<string>) => boolean }[] = [
+/** Formulare, die FMIS selbst ausfüllt, erkannt an ihren Feldnamen (PDF-Formularfelder), flache PDFs am Text. */
+export const FORM_TYPES: { key: string; label: string; detect: (fields: Set<string>, facts?: PdfFacts) => boolean }[] = [
   {
     key: 'begleitdokument_klauentiere',
     label: 'Begleitdokument für Klauentiere (BLV)',
@@ -20,8 +22,8 @@ export const FORM_TYPES: { key: string; label: string; detect: (fields: Set<stri
   },
   {
     key: GESUNDHEITSMELDUNG_FORM,
-    label: 'Gesundheitsmeldung Hausgeflügel zur Schlachtung (AVET 820x37)',
-    detect: isHealthReportForm,
+    label: 'Gesundheitsmeldung Hausgeflügel zur Schlachtung (BLV/AVET)',
+    detect: (f, facts) => isHealthReportForm(f) || (f.size === 0 && !!facts && isBlvHealthReportText(facts.text)),
   },
 ]
 
@@ -79,7 +81,7 @@ export function titleFromFilename(name: string): string {
 
 export function suggestMeta(f: PdfFacts): DocMeta {
   const fields = new Set(f.fields)
-  const form = FORM_TYPES.find((t) => t.detect(fields))
+  const form = FORM_TYPES.find((t) => t.detect(fields, f))
 
   // Titel: Dokumentinfo, wenn sie nach einem Titel aussieht; sonst die grösste Schrift der ersten Seite
   let title = tidy(f.info.Title ?? '')
@@ -101,7 +103,7 @@ export function suggestMeta(f: PdfFacts): DocMeta {
   const edition = years.length ? `Auflage ${Math.max(...years)}` : created ? created : ''
 
   const topic = /transport|verlad|fahrzeit|begleitdokument|tierverkehr|accompagnement|accompagnamento|trasporto/i.test(`${title} ${f.text}`) ? 'transport' : 'allgemein'
-  return { title, source, edition, topic, kind: f.fields.length > 0 ? 'formular' : 'merkblatt', form_key: form?.key ?? null }
+  return { title, source, edition, topic, kind: form || f.fields.length > 0 ? 'formular' : 'merkblatt', form_key: form?.key ?? null }
 }
 
 /** PDF lesen (pdf.js): Dokumentinfo, Formularfelder, Text der ersten Seiten. Bilder: nur der Dateiname. */
@@ -117,10 +119,7 @@ export async function extractMeta(file: Blob, filename: string): Promise<DocMeta
   } catch {
     /* kein lesbares Formular */
   }
-  const pdfjs = await import('pdfjs-dist')
-  const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-  pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-  const doc = await pdfjs.getDocument({ data: bytes }).promise
+  const doc = await openPdf(bytes)
   try {
     const meta = await doc.getMetadata().catch(() => null)
     const lines: PdfFacts['lines'] = []

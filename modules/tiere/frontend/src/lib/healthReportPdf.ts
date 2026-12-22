@@ -1,11 +1,14 @@
 // Gesundheitsmeldung für Hausgeflügel als PDF (pages/HealthReport.tsx).
 //
 // Liegt das kantonale Formular (AVET Bern 820x37, ausfüllbar) in den Merkblättern (form_key GESUNDHEITSMELDUNG_FORM),
-// füllt FMIS dessen Felder; sonst druckt es ein eigenes A4-Blatt mit denselben Angaben und derselben Gliederung.
+// füllt FMIS dessen Felder. Die Fassung des BLV ist ein flaches PDF ohne Felder: Dort schreibt FMIS die Angaben an die
+// ausgemessenen Stellen (lib/healthReportBlv.ts). Sonst druckt es ein eigenes A4-Blatt mit denselben Angaben.
 // Das Formular selbst liegt nur auf der Instanz, nie im Repo.
 
 import type { HealthReport } from './flock'
 import { flockCategoryLabel } from './flock'
+import { blvPlacements, isBlvLayout, type PdfLabel } from './healthReportBlv'
+import { readLabels } from './pdfText'
 
 export const GESUNDHEITSMELDUNG_FORM = 'gesundheitsmeldung_gefluegel'
 
@@ -100,8 +103,7 @@ function drawRemarks(lib: Lib, page: import('pdf-lib').PDFPage, font: import('pd
   page.drawText(t, { x: 68, y: page.getHeight() - 530, size, font, color: lib.rgb(0, 0, 0) })
 }
 
-async function fillAvet(lib: Lib, r: HealthReport, template: ArrayBuffer): Promise<Uint8Array> {
-  const doc = await lib.PDFDocument.load(template)
+async function fillAvet(lib: Lib, r: HealthReport, doc: import('pdf-lib').PDFDocument): Promise<Uint8Array> {
   const form = doc.getForm()
   const { texts, checks } = avetValues(r)
   const fields = new Map(form.getFields().map((f) => [f.getName(), f]))
@@ -120,6 +122,29 @@ async function fillAvet(lib: Lib, r: HealthReport, template: ArrayBuffer): Promi
   drawRemarks(lib, doc.getPage(0), font, r.remarks)
   form.updateFieldAppearances(font)
   form.flatten()
+  return doc.save()
+}
+
+/** Flaches PDF, das die Fassung des BLV sein kann: genau eine Seite A4 hoch, nicht gedreht. */
+function isFlatA4(doc: import('pdf-lib').PDFDocument): boolean {
+  if (doc.getPageCount() !== 1) return false
+  const page = doc.getPage(0)
+  const { width, height } = page.getSize()
+  return Math.abs(width - 595.3) < 2 && Math.abs(height - 841.9) < 2 && page.getRotation().angle === 0
+}
+
+/** Angaben und Kreuze auf das flache Formular des BLV zeichnen. */
+async function fillBlv(lib: Lib, r: HealthReport, doc: import('pdf-lib').PDFDocument): Promise<Uint8Array> {
+  const font = await doc.embedFont(lib.StandardFonts.Helvetica)
+  const page = doc.getPage(0)
+  const color = lib.rgb(0, 0, 0)
+  const { texts, crosses } = blvPlacements(r, (t, size) => font.widthOfTextAtSize(t, size))
+  for (const t of texts) page.drawText(t.text, { x: t.x, y: t.y, size: t.size, font, color })
+  const d = 2.7
+  for (const { x, y } of crosses) {
+    page.drawLine({ start: { x: x - d, y: y - d }, end: { x: x + d, y: y + d }, thickness: 1.2, color })
+    page.drawLine({ start: { x: x - d, y: y + d }, end: { x: x + d, y: y - d }, thickness: 1.2, color })
+  }
   return doc.save()
 }
 
@@ -236,7 +261,28 @@ async function ownSheet(lib: Lib, r: HealthReport): Promise<Uint8Array> {
   return doc.save()
 }
 
-export async function buildHealthReportPdf(r: HealthReport, template: ArrayBuffer | null): Promise<Uint8Array> {
+export interface HealthReportPdf {
+  bytes: Uint8Array
+  /** womit gedruckt: Formularfelder (AVET), flaches Formular (BLV) oder eigenes Blatt */
+  used: 'avet' | 'blv' | 'eigen'
+}
+
+/** `template` ist das in den Merkblättern zugeordnete Formular (form_key GESUNDHEITSMELDUNG_FORM). Ohne Formularfelder
+ * gilt es nur als BLV-Fassung, wenn Format und Lage der Beschriftungen stimmen; sonst entsteht das eigene Blatt. */
+export async function buildHealthReportPdf(
+  r: HealthReport,
+  template: ArrayBuffer | null,
+  labels: (pdf: ArrayBuffer) => Promise<PdfLabel[]> = readLabels,
+): Promise<HealthReportPdf> {
   const lib: Lib = await import('pdf-lib')
-  return template ? fillAvet(lib, r, template) : ownSheet(lib, r)
+  if (template) {
+    const doc = await lib.PDFDocument.load(template)
+    if (doc.getForm().getFields().length > 0) return { bytes: await fillAvet(lib, r, doc), used: 'avet' }
+    if (isFlatA4(doc)) {
+      // pdf.js kann ohne Netz fehlen (Worker nicht im Service-Worker-Cache): dann genügen Zuordnung und Format
+      const found = await labels(template).catch(() => null)
+      if (!found || isBlvLayout(found)) return { bytes: await fillBlv(lib, r, doc), used: 'blv' }
+    }
+  }
+  return { bytes: await ownSheet(lib, r), used: 'eigen' }
 }

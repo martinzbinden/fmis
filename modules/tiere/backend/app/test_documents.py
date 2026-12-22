@@ -4,7 +4,7 @@ import unittest
 
 from fastapi import HTTPException
 
-from modules.tiere.backend.app.documents import _check_url, _sniff
+from modules.tiere.backend.app.documents import _check_url, _sniff, _validate
 
 
 class DocumentsTest(unittest.TestCase):
@@ -17,6 +17,13 @@ class DocumentsTest(unittest.TestCase):
         for url in ("ftp://example.org/a.pdf", "http://127.0.0.1/a.pdf", "http://192.168.0.73/a.pdf", "http://[::1]/a.pdf", "http://169.254.169.254/latest"):
             with self.assertRaises(HTTPException, msg=url):
                 _check_url(url)
+
+    def test_form_keys(self) -> None:
+        # dieselben Schlüssel wie FORM_TYPES in frontend/src/lib/docMeta.ts
+        for key in ("begleitdokument_klauentiere", "tierliste_klauentiere", "gesundheitsmeldung_gefluegel"):
+            self.assertEqual(_validate({"form_key": key})["form_key"], key)
+        with self.assertRaises(HTTPException):
+            _validate({"form_key": "unbekannt"})
 
 
 if __name__ == "__main__":

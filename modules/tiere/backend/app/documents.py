@@ -34,8 +34,8 @@ MAX_BYTES = 30 * 1024 * 1024
 ALLOWED_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
 TOPICS = {"transport", "allgemein"}
 KINDS = {"merkblatt", "formular"}
-# Formulare, die FMIS selbst ausfüllt (Erkennung am Feldmuster: tiere/frontend/src/lib/docMeta.ts)
-FORM_KEYS = {"begleitdokument_klauentiere", "tierliste_klauentiere"}
+# Formulare, die FMIS selbst ausfüllt (Erkennung an Feldmuster oder Text: tiere/frontend/src/lib/docMeta.ts)
+FORM_KEYS = {"begleitdokument_klauentiere", "tierliste_klauentiere", "gesundheitsmeldung_gefluegel"}
 COLUMNS = [
     "id", "title", "filename", "content_type", "size_bytes", "source", "topic", "uploaded_at",
     "url", "kind", "form_key", "edition", "checked_at", "check_status", "check_note",

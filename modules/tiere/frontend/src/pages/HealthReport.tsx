@@ -57,7 +57,7 @@ function Confirm({ label, value, onChange }: { label: string; value: boolean; on
   )
 }
 
-/** Gesundheitsmeldung für Hausgeflügel zur Schlachtung (AVET Bern 820x37) aus einer Ausstallung «Schlachtung»:
+/** Gesundheitsmeldung für Hausgeflügel zur Schlachtung (BLV oder AVET Bern 820x37) aus einer Ausstallung «Schlachtung»:
  * vorausgefüllt aus den Ereignissen der Herde und den Betriebsdaten, alles änderbar; die Bestätigungen 5 und 6 sind
  * nie vorangekreuzt. Liegt das Formular in den Merkblättern, wird es ausgefüllt, sonst ein eigenes Blatt gedruckt. */
 export default function HealthReport() {
@@ -107,13 +107,13 @@ export default function HealthReport() {
     setBusy(true)
     try {
       const template = form ? await fetchFile(form.id).then((b) => b.arrayBuffer()) : null
-      const bytes = await buildHealthReportPdf(r, template)
+      const { bytes, used } = await buildHealthReportPdf(r, template)
       const done: Report = { ...r, createdAt: new Date().toISOString() }
       rememberHolder(r.holder)
       if (canWrite) await saveReport(ev, done)
       setR(done)
       downloadFile(`Gesundheitsmeldung-${r.category}-${ev.event_date}.pdf`, bytes, 'application/pdf')
-      notifySuccess(form ? 'Formular ausgefüllt' : 'Meldung erstellt (eigenes Blatt)')
+      notifySuccess(used !== 'eigen' ? 'Formular ausgefüllt' : form ? 'Meldung als eigenes Blatt erstellt: Das Formular in den Merkblättern ist keine bekannte Fassung.' : 'Meldung erstellt (eigenes Blatt)')
     } catch (e) {
       notifyError(`PDF nicht erstellt: ${errorText(e)}`)
     } finally {
@@ -130,16 +130,16 @@ export default function HealthReport() {
         <PageTitle icon="huhn" className="mt-1">
           Gesundheitsmeldung zur Schlachtung
         </PageTitle>
-        <p className="text-sm text-gray-600">Hausgeflügel, Schlachtbetrieb mit geringer Kapazität — 24 h bis 72 h vor der Schlachtung.</p>
+        <p className="text-sm text-gray-600">Hausgeflügel, Schlachtbetrieb mit geringer Kapazität — 24 h bis 72 h vor der Schlachtung (BLV-Fassung: 12 h bis 72 h).</p>
       </div>
 
       <p className={`rounded-lg p-3 text-sm ${form ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`}>
         {form ? (
-          <>Formular «{form.title}» aus den Merkblättern wird ausgefüllt.</>
+          <>Formular «{form.title}» aus den Merkblättern wird ausgefüllt (Fassung des BLV oder kantonales Formular AVET 820x37). Unterschriften, Verladehinweis und besondere Vorkommnisse von Hand ergänzen.</>
         ) : (
           <>
-            Das kantonale Formular (AVET 820x37) liegt nicht in den <Link to="/tiere/merkblaetter" className="underline">Merkblättern</Link> — FMIS druckt ein
-            eigenes Blatt mit denselben Angaben. Formular von der Seite des Amts für Veterinärwesen herunterladen und dort ablegen, dann füllt FMIS es aus.
+            Das Formular (BLV «Gesundheitsmeldung für Hausgeflügel» oder kantonal AVET 820x37) liegt nicht in den <Link to="/tiere/merkblaetter" className="underline">Merkblättern</Link> — FMIS druckt ein
+            eigenes Blatt mit denselben Angaben. Formular dort als PDF ablegen, dann füllt FMIS es aus. Liegt es schon dort: mit ✎ die Art «Formular: Gesundheitsmeldung …» wählen.
           </>
         )}
         {r.createdAt && <span className="block text-xs">Zuletzt erstellt am {new Date(r.createdAt).toLocaleString('de-CH', { dateStyle: 'medium', timeStyle: 'short' })}.</span>}
@@ -211,7 +211,7 @@ export default function HealthReport() {
               {r.injuries && <Text label="welche" value={r.injuriesText} onChange={(v) => set({ injuriesText: v })} wide />}
             </>
           )}
-          <Text label="Bemerkungen zu Auffälligkeiten während der Mast/Legezeit (eine Zeile)" value={r.remarks} onChange={(v) => set({ remarks: v })} wide />
+          <Text label="Bemerkungen zu Auffälligkeiten während der Mast/Legezeit (kurz, höchstens zwei Zeilen)" value={r.remarks} onChange={(v) => set({ remarks: v })} wide />
         </div>
       </Section>
 

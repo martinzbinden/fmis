@@ -16,7 +16,7 @@ export interface TierDocument {
   uploaded_at: string
   /** Link zur Quelle; damit prüft der Server, ob es eine neue Version gibt */
   url: string | null
-  /** 'formular' = PDF mit Formularfeldern (ausfüllbar) */
+  /** 'formular' = zum Ausfüllen (mit Formularfeldern oder flach, wenn FMIS die Vorlage kennt) */
   kind: DocKind
   /** Formular, das FMIS selbst ausfüllt (lib/docMeta.ts FORM_TYPES) */
   form_key: string | null

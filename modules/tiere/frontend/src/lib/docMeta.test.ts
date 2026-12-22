@@ -26,6 +26,19 @@ describe('Angaben aus dem PDF vorschlagen', () => {
     expect(suggestMeta(facts({ fields: ['Feld 1'] }))).toMatchObject({ kind: 'formular', form_key: null })
   })
 
+  it('flache Gesundheitsmeldung des BLV: am Text erkannt, auch ohne Formularfelder', () => {
+    const m = suggestMeta(
+      facts({
+        lines: [{ text: 'Gesundheitsmeldung für Hausgeflügel', size: 16 }, { text: '1.Herkunftsbetrieb', size: 10 }],
+        text: 'Musteramt BLV\nGesundheitsmeldung für  Hausgeflügel\n(12h bis 72h vor der\nSchlachtung) 11. Transport',
+      }),
+    )
+    expect(m).toMatchObject({ title: 'Gesundheitsmeldung für Hausgeflügel', source: 'BLV', kind: 'formular', form_key: 'gesundheitsmeldung_gefluegel' })
+    // nur erwähnt, nicht das Formular selbst; und mit fremden Formularfeldern nicht diese Fassung
+    expect(suggestMeta(facts({ text: 'Merkblatt: Gesundheitsmeldung für Hausgeflügel ausfüllen' }))).toMatchObject({ kind: 'merkblatt', form_key: null })
+    expect(suggestMeta(facts({ text: 'Gesundheitsmeldung für Hausgeflügel (12h bis 72h vor der Schlachtung)', fields: ['Feld 1'] })).form_key).toBeNull()
+  })
+
   it('Merkblatt: Titel aus der Dokumentinfo, Herausgeber aus dem Text, sonst Erstellungsjahr', () => {
     const m = suggestMeta(
       facts({
