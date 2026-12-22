@@ -339,6 +339,7 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
   // Liste kommt es dazu. Schon im Durchgang erfasste Tiere werden ignoriert (übersteuerbar).
   const reader = useTagReader({
     moduleKey,
+    multi: mode === 'liste',
     context: `${round?.id ?? ''}|${mode}`,
     duplicate: (read) => {
       const a = matchRead(read, animals)

@@ -488,6 +488,7 @@ function GroupDialog({ data, group, date, onClose }: { data: HerdData; group: He
 function HerdReader({ animals, selected, onAdd }: { animals: AnimalRef[]; selected: Set<string>; onAdd: (id: string) => void }) {
   const reader = useTagReader({
     moduleKey: 'tiere',
+    multi: true,
     duplicate: (read) => {
       const a = matchRead(read, animals)
       return a && selected.has(a.id) ? `${animalText(a)} schon gewählt` : null
@@ -622,6 +623,11 @@ function MoveDialog({
 
   const reader = useTagReader({
     moduleKey: animals?.[0]?.moduleKey ?? '',
+    multi: true,
+    duplicate: (read) => {
+      const a = matchRead(read, animals ?? [])
+      return a && blocks.some((b) => b.checked.has(a.id)) ? `${animalText(a)} schon gewählt` : null
+    },
     onRead: (read) => {
       const a = matchRead(read, animals ?? [])
       if (!a) return { text: `${shortEarTag(read.earTag)}: nicht im Bestand`, tone: 'error' }
@@ -718,7 +724,6 @@ function MoveDialog({
               aria-label="Tier, Gruppe oder Merkliste suchen"
               className={`${input} min-w-0 flex-1`}
             />
-            <TagReaderButton reader={reader} />
           </div>
           {(focused || query) && suggestions.length > 0 && (
             <ul className="absolute left-0 right-0 z-20 max-h-72 divide-y overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
@@ -748,6 +753,7 @@ function MoveDialog({
           )}
           {query && suggestions.length === 0 && animals && <p className="text-xs text-gray-600">Nichts gefunden zu «{query}».</p>}
         </div>
+        <TagReaderButton reader={reader} hint="jede Lesung kommt dazu" />
 
         {blocks.map((b) => (
           <div key={b.key} className="rounded-lg border border-gray-200">

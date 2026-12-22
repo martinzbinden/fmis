@@ -192,7 +192,7 @@ export default function Messen({ moduleKey }: { moduleKey: string }) {
             </select>
           </label>
         )}
-        <AnimalPicker animals={animals} selected={[]} onChange={(ids) => ids[0] && goTo(ids[0])} readerModule={moduleKey} placeholder="Tier suchen oder dazunehmen" />
+        <AnimalPicker animals={animals} selected={[]} onChange={(ids) => ids[0] && goTo(ids[0])} readerModule={moduleKey} readerMulti placeholder="Tier suchen oder dazunehmen" />
         {method === 'messband' && <p className="text-xs text-gray-600">Brustumfang hinter den Vorderbeinen. Formel nach Heinrichs (Holstein-Rinder), gültig etwa 80–230 cm; bei Fleischrassen eher zu tief.</p>}
         {!date && <p className="text-sm text-red-700">Datum wählen.</p>}
       </div>

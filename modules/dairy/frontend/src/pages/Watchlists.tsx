@@ -304,7 +304,7 @@ function ListCard({
 
           <div className="space-y-2 rounded-lg bg-gray-50 p-2">
             <div className="text-sm font-medium text-gray-800">Tiere hinzufügen</div>
-            <AnimalPicker animals={animals.filter((a) => !onList.has(a.id))} selected={adding} onChange={setAdding} multiple readerModule={moduleKey} />
+            <AnimalPicker animals={animals.filter((a) => !onList.has(a.id))} selected={adding} onChange={setAdding} multiple readerModule={moduleKey} readerDone={animals.filter((a) => onList.has(a.id))} />
             {adding.length > 0 && (
               <div className="flex gap-2">
                 <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Grund (optional)" className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-base" />

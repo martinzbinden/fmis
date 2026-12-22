@@ -279,11 +279,10 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
         >
           ☰
         </button>
-        <div className="shrink-0">
-          <TagReaderButton reader={reader} />
-        </div>
       </div>
       }>
+      {/* eigene Zeile: neben dem Feld bliebe am Handy zu wenig Breite für die Eingabe */}
+      <TagReaderButton reader={reader} />
       {listOpen && (
         <div ref={fill.ref}>
         <AnimalListPanel

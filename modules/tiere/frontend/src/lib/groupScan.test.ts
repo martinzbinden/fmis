@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AnimalRef } from '@fmis/core/animals'
-import { majoritySpecies, planSave, resolveTags, toProposal } from './groupScan'
+import { majoritySpecies, planSave, resolveTags, sameNameGroup, targetGroups, toProposal } from './groupScan'
 import type { HerdData } from './herds'
 import type { HerdGroup, HerdMember } from '../types'
 
@@ -80,9 +80,40 @@ describe('planSave', () => {
     expect(p.add.map((a) => a.id)).toEqual(['a'])
   })
 
+  it('zusammenführen: neu dazu, schon darin und Wechsel aus anderer Gruppe getrennt', () => {
+    const third = animal('d', 'CH113900000125')
+    const d = data([member('m1', 'g1', 'a'), member('m2', 'g2', 'b'), member('m3', 'g1', 'x')])
+    const p = planSave(d, d.groups[0], [animals[0], animals[1], third], date, false)
+    expect(p.stay.map((a) => a.id)).toEqual(['a'])
+    expect(p.add.map((a) => a.id)).toEqual(['b', 'd'])
+    expect(p.moving.map((m) => [m.animal.id, m.from.name])).toEqual([['b', 'Stall']])
+    expect(p.leaving).toEqual([])
+  })
+
+  it('zusammenführen: saugende Lämmer kommen mit der Mutter, schon darin stehende bleiben', () => {
+    const [aue, l1, l2] = [animals[0], animal('l1', 'CH113900000136'), animal('l2', 'CH113900000147')]
+    const d = data([member('m1', 'g2', 'a'), member('m2', 'g2', 'l1'), member('m3', 'g1', 'l2')])
+    const p = planSave(d, d.groups[0], [aue], date, false, new Map([['a', [l1, l2]]]))
+    expect(p.companions.map((a) => a.id)).toEqual(['l1'])
+    expect(p.leaving).toEqual([])
+    expect(p.kept).toEqual([])
+  })
+
   it('beendete Zugehörigkeit zählt nicht', () => {
     const d = data([member('m1', 'g2', 'a', '2026-01-01', '2026-06-30')])
     expect(planSave(d, null, [animals[0]], date, false).moving).toEqual([])
+  })
+})
+
+describe('Zielgruppen', () => {
+  const groups: HerdGroup[] = [{ ...group('g3', 'Weide Süd'), sort_order: 30 }, group('g1', 'Weide'), { ...group('g4', 'Alt'), active: false }, { ...group('g5', 'Rinder'), species: 'rinder' }]
+  it('nur aktive derselben Tierart, in der Reihenfolge der Seite', () => {
+    expect(targetGroups(groups, 'schafe').map((g) => g.id)).toEqual(['g1', 'g3'])
+  })
+  it('gleicher Name ohne Gross-/Kleinschreibung, inaktive zählen nicht', () => {
+    expect(sameNameGroup(groups, ' weide ')?.id).toBe('g1')
+    expect(sameNameGroup(groups, 'Alt')).toBeUndefined()
+    expect(sameNameGroup(groups, '')).toBeUndefined()
   })
 })
 

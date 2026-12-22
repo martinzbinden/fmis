@@ -11,7 +11,7 @@ import Modal from './Modal'
 import ScanSaveDialog from './ScanSaveDialog'
 
 /** Gruppe live scannen: jede Lesung erscheint sofort auf der provisorischen Tierliste. Erst «Speichern»
- * macht daraus eine neue oder ersetzt eine bestehende Gruppe. Die Liste bleibt auf diesem Gerät erhalten,
+ * macht daraus eine neue Gruppe, ergänzt oder ersetzt eine bestehende. Die Liste bleibt auf diesem Gerät erhalten,
  * auch wenn der Dialog geschlossen oder die Seite neu geladen wird. */
 export default function GroupScanDialog({ data, date, onClose, onSaved }: { data: HerdData; date: string; onClose: () => void; onSaved: (g: HerdGroup) => void }) {
   const [tags, setTags] = useState<string[]>(loadScanDraft)
@@ -28,6 +28,7 @@ export default function GroupScanDialog({ data, date, onClose, onSaved }: { data
 
   const reader = useTagReader({
     moduleKey: 'tiere',
+    multi: true,
     duplicate: (read) => (tags.includes(read.tag) ? 'schon auf der Liste' : null),
     onRead: (read) => {
       setTags((t) => (t.includes(read.tag) ? t : [...t, read.tag]))
@@ -49,7 +50,7 @@ export default function GroupScanDialog({ data, date, onClose, onSaved }: { data
   return (
     <Modal title="Gruppe scannen" onClose={onClose} dirty={false}>
       <div className="space-y-3 text-sm">
-        <p className="text-gray-600">Lesegerät einschalten und die Tiere nacheinander lesen. Sie erscheinen sofort hier; gespeichert wird erst am Schluss.</p>
+        <p className="text-gray-600">Lesegerät einschalten und die Tiere nacheinander lesen, oder schon Gelesenes vom Gerät holen (⬇ neuste Lesungen, ☰ ganze Gruppen). Sie erscheinen sofort hier; gespeichert wird erst am Schluss.</p>
         {!reader.available && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">Kein Lesegerät aktiviert (Verwaltung → Module). Gescannte Gruppen im Gerät erscheinen unter «Vom Lesegerät».</p>}
         <TagReaderButton reader={reader} hint="jede Lesung kommt auf die Liste" />
 

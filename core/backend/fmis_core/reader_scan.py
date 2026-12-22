@@ -2,6 +2,8 @@
 streamt (SSE) jede gelesene Ohrmarke, solange der Browser zuhört — es wird
 nichts geschrieben, das Formular entscheidet selbst, was mit einer Lesung
 passiert (Gegenstück im Frontend: core/frontend/src/tagReader.ts).
+Dazu kurze Abrufe aus dem Speicher des Geräts, ebenfalls ohne zu schreiben (reader_groups.py):
+`GET /core/reader/recent`, `GET /core/reader/groups`, `POST /core/reader/groups/tags`.
 
 Welcher Leser? Es gibt nur ein physisches Gerät; die Adresse steht je
 Modul-Instanz in `reader_settings`. Hat das Modul der Seite eine eigene
@@ -17,18 +19,23 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
-from .agrident import ReaderBusyError, ReaderError, acquire_reader, reader_tag_candidates
+from .agrident import ReaderBusyError, ReaderConnection, ReaderError, acquire_reader, reader_tag_candidates
 from .auth import CurrentUser, require_auth
 from .db import get_pool
+from .reader_groups import GROUPS_MAX, read_group_tags, read_groups, read_recent, wanted_ids
 
 router = APIRouter(prefix="/core")
 
 pool = get_pool("public")
+
+BUSY_TEXT = "Lesegerät ist belegt (Milchwägung oder anderes Gerät) — dort zuerst trennen"
 
 
 async def resolve_reader(module: str) -> tuple[str, str, int] | None:
@@ -74,7 +81,7 @@ def scan_response(host: str, port: int, lookup: Callable[[str], Awaitable[dict]]
             except asyncio.CancelledError:
                 raise
             except ReaderBusyError:
-                await queue.put({"error": "Lesegerät ist belegt (Milchwägung oder anderes Gerät) — dort zuerst trennen"})
+                await queue.put({"error": BUSY_TEXT})
             except (ReaderError, OSError) as exc:
                 await queue.put({"error": str(exc)})
             except Exception as exc:  # noqa: BLE001
@@ -104,17 +111,64 @@ async def status(module: str = Query(...), user: CurrentUser = Depends(require_a
     return {"enabled": resolved is not None and _can_write(user), "reader_module": resolved[0] if resolved else None}
 
 
-@router.get("/reader/scan")
-async def scan(module: str = Query(...), user: CurrentUser = Depends(require_auth)) -> StreamingResponse:
+async def _reader_for(module: str, user: CurrentUser) -> tuple[str, int]:
     if not _can_write(user):
         raise HTTPException(status_code=403, detail="Keine Schreibberechtigung")
     resolved = await resolve_reader(module)
     if resolved is None:
         raise HTTPException(status_code=403, detail="Kein Lesegerät aktiviert (Verwaltung → Module)")
-    _, host, port = resolved
+    return resolved[1], resolved[2]
+
+
+@asynccontextmanager
+async def _short_connection(module: str, user: CurrentUser) -> AsyncIterator[ReaderConnection]:
+    """Gerät für einen kurzen Abruf. Fehler: 409 (belegt), 502 (nicht erreichbar oder keine Antwort)."""
+    host, port = await _reader_for(module, user)
+    try:
+        async with acquire_reader(host, port) as conn:
+            yield conn
+    except ReaderBusyError as exc:
+        raise HTTPException(status_code=409, detail=BUSY_TEXT) from exc
+    except (ReaderError, OSError) as exc:
+        raise HTTPException(status_code=502, detail=f"Leser nicht erreichbar oder antwortet nicht ({exc})") from exc
+
+
+@router.get("/reader/scan")
+async def scan(module: str = Query(...), user: CurrentUser = Depends(require_auth)) -> StreamingResponse:
+    host, port = await _reader_for(module, user)
 
     async def lookup(long_tag: str) -> dict:
         candidate, core = reader_tag_candidates(long_tag)
         return {"tag": long_tag, "ear_tag": candidate, "core": core}
 
     return scan_response(host, port, lookup)
+
+
+@router.get("/reader/recent")
+async def recent(module: str = Query(...), user: CurrentUser = Depends(require_auth)) -> dict:
+    """«Neuste lesen»: die letzten Lesungen der letzten Gruppe, in einer Verbindung. {group, tags: [{tag, ear_tag}]}"""
+    async with _short_connection(module, user) as conn:
+        return await read_recent(conn)
+
+
+@router.get("/reader/groups")
+async def groups(module: str = Query(...), user: CurrentUser = Depends(require_auth)) -> dict:
+    """Gruppen im Speicher des Geräts, in Gerätereihenfolge (die letzte ist die neueste)."""
+    async with _short_connection(module, user) as conn:
+        return {"groups": await read_groups(conn)}
+
+
+class GroupTagsBody(BaseModel):
+    group_ids: list[str]
+
+
+@router.post("/reader/groups/tags")
+async def group_tags(body: GroupTagsBody, module: str = Query(...), user: CurrentUser = Depends(require_auth)) -> dict:
+    """«Gruppe lesen»: alle Lesungen der gewählten Gruppen. {groups: [{group_id, name, tags: [{tag, ear_tag}]}], missing}"""
+    wanted = wanted_ids(body.group_ids)
+    if not wanted:
+        raise HTTPException(status_code=400, detail="Keine Gruppe gewählt")
+    if len(wanted) > GROUPS_MAX:
+        raise HTTPException(status_code=400, detail=f"Höchstens {GROUPS_MAX} Gruppen auf einmal")
+    async with _short_connection(module, user) as conn:
+        return await read_group_tags(conn, wanted)

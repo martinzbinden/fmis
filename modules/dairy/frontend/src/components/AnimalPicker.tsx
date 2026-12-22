@@ -16,7 +16,8 @@ import { useSearchOverlay } from '@fmis/core/searchFocus'
  * formulare. Mit `multiple` mehrere Tiere (z.B. eine Belegperiode für die
  * ganze Gruppe). Mit `readerModule` auch per Lesegerät: jede Lesung wählt
  * das Tier (bei `multiple` kommt es dazu; schon gewählte Tiere werden ignoriert,
- * ein wieder entferntes Tier zählt beim nächsten Lesen wieder). */
+ * ein wieder entferntes Tier zählt beim nächsten Lesen wieder). Mit `multiple` oder
+ * `readerMulti` lassen sich auch ganze Gruppen vom Gerät holen («Gruppe lesen»). */
 export default function AnimalPicker({
   animals,
   selected,
@@ -24,6 +25,8 @@ export default function AnimalPicker({
   multiple = false,
   placeholder = 'Laufnummer, Name oder Ohrmarke',
   readerModule,
+  readerMulti = multiple,
+  readerDone,
   hideSelected = false,
 }: {
   animals: Animal[]
@@ -32,6 +35,10 @@ export default function AnimalPicker({
   multiple?: boolean
   placeholder?: string
   readerModule?: string
+  /** die Seite sammelt mehrere Tiere, auch wenn jede Wahl einzeln gemeldet wird (z.B. «Rinder messen») */
+  readerMulti?: boolean
+  /** Tiere, die die Seite schon hat und darum nicht in `animals` anbietet: Lesungen gelten als doppelt statt unbekannt */
+  readerDone?: Animal[]
   /** gewählte Tiere nicht als Chips zeigen (die Seite zeigt eine eigene Liste mit Entfernen) */
   hideSelected?: boolean
 }) {
@@ -69,7 +76,10 @@ export default function AnimalPicker({
 
   const reader = useTagReader({
     moduleKey: readerModule ?? '',
+    multi: readerMulti,
     duplicate: (read) => {
+      const done = readerDone && matchRead(read, readerDone)
+      if (done) return `${label(done)} schon auf der Liste`
       const a = matchRead(read, animals)
       return a && selected.includes(a.id) ? `${label(a)} schon gewählt` : null
     },

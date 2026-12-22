@@ -61,6 +61,17 @@ export interface SavePlan {
   kept: AnimalRef[]
 }
 
+/** Bestehende Gruppen, die sich ergänzen oder ersetzen lassen: aktive derselben Tierart, in der Reihenfolge der Seite. */
+export function targetGroups(groups: readonly HerdGroup[], species: HerdSpecies): HerdGroup[] {
+  return groups.filter((g) => g.active && g.species === species).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'de'))
+}
+
+/** Aktive Gruppe, die schon so heisst (Gross-/Kleinschreibung egal). */
+export function sameNameGroup(groups: readonly HerdGroup[], name: string): HerdGroup | undefined {
+  const n = name.trim().toLowerCase()
+  return n ? groups.find((g) => g.active && g.name.trim().toLowerCase() === n) : undefined
+}
+
 /** Ziel-ID für eine Gruppe, die es noch nicht gibt (Vorschau «neue Gruppe»): kein Tier steht darin. */
 const NEW_GROUP = '(neue Gruppe)'
 

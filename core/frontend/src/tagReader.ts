@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { API_URL, getToken } from './auth'
 import { animalKey } from './earTag'
+import { feedReads, feedSummary, groupName, loadGroupReads, loadReaderGroups, loadRecentReads, retryBusy, toTagRead, type DeviceGroup, type FeedResult, type FetchedTag, type ReadOutcome } from './readerGroups'
 import { errorText } from './toast'
 import { useKeepAwake } from './stallMode'
 
@@ -18,6 +20,10 @@ import { useKeepAwake } from './stallMode'
 //   neuer Durchgang) setzt dieses Gedächtnis zurück.
 // - Ignorierte Lesungen lassen sich einzeln «trotzdem übernehmen», oder für die Sitzung
 //   «Doppelte zulassen».
+//
+// Aus dem Speicher des Geräts (readerGroups.ts): «Neuste lesen» (`fetchNewest`) und, in Masken für mehrere Tiere
+// (`multi`), «Gruppe lesen» (`loadGroups`/`fetchGroups`). Jede geholte Lesung geht denselben Weg wie eine Live-Lesung.
+// Das Gerät lässt nur eine Verbindung zu: ein laufender Live-Leser wird dafür ausgeschaltet und bleibt aus.
 
 export interface TagRead {
   /** Rohform vom Gerät, z.B. CH000900000103 */
@@ -48,6 +54,8 @@ export interface TagReaderOptions {
   context?: string
   /** Gelesene Marken selbst merken (für Orte ohne eigene Liste). */
   rememberSeen?: boolean
+  /** Die Maske nimmt mehrere Tiere: «Neuste lesen» gibt alle letzten Lesungen (sonst nur die allerletzte), dazu «Gruppe lesen». */
+  multi?: boolean
 }
 
 export type ReaderPhase = 'off' | 'connecting' | 'ready' | 'error'
@@ -65,9 +73,27 @@ export interface TagReader {
   takeIgnored: () => void
   allowDuplicates: boolean
   setAllowDuplicates: (v: boolean) => void
+  /** Maske für mehrere Tiere (Option `multi`) */
+  multi: boolean
+  /** ein Abruf aus dem Gerätespeicher läuft */
+  fetching: boolean
+  /** letzte Lesungen vom Gerät holen; Ergebnis oder Fehler steht in `message` */
+  fetchNewest: () => Promise<void>
+  /** Gruppen auf dem Gerät (die letzte ist die neueste); wirft bei Gerätefehlern */
+  loadGroups: () => Promise<DeviceGroup[]>
+  /** gewählte Gruppen holen und jede Lesung ans Formular geben; wirft bei Gerätefehlern */
+  fetchGroups: (groupIds: string[]) => Promise<GroupsResult>
+}
+
+export interface GroupsResult extends FeedResult {
+  /** Zusammenfassung, dieselbe wie in `message` */
+  summary: ReaderFeedback
 }
 
 const BOUNCE_MS = 5000
+/** so oft auf das Freigeben des Geräts warten, wenn der Live-Leser eben noch lief (je 0,7 s) */
+const RELEASE_RETRIES = 8
+const STOPPED_TEXT = 'Live-Lesen ist jetzt aus, bei Bedarf «📡 Leser» wieder einschalten'
 
 const availability = new Map<string, Promise<boolean>>()
 function readerAvailable(moduleKey: string): Promise<boolean> {
@@ -145,6 +171,20 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
   allowRef.current = allowDuplicates
   const seen = useRef(new Set<string>())
   const lastRaw = useRef<{ tag: string; at: number } | null>(null)
+  const [fetching, setFetching] = useState(false)
+  const busy = useRef(false)
+  const onRef = useRef(on)
+  onRef.current = on
+  /** ein Abruf hat den Live-Leser ausgeschaltet (bis jemand ihn wieder bedient) */
+  const stopped = useRef(false)
+  const listing = useRef<Promise<DeviceGroup[]> | null>(null)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -160,31 +200,43 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
     setIgnored(null)
   }, [context])
 
-  const deliver = useCallback((read: TagRead, forced: boolean) => {
+  /** Lesung ans Formular geben. `quiet`: Teil eines Abrufs mit eigener Zusammenfassung (ohne Meldung und Vibration). */
+  const deliver = useCallback((read: TagRead, forced: boolean, quiet = false): ReaderFeedback => {
     const result = optsRef.current.onRead(read, { forced })
     if (rememberSeen && read.key) seen.current.add(read.key)
     setIgnored(null)
     setReads((n) => n + 1)
     const fb: ReaderFeedback = typeof result === 'string' ? { text: result, tone: 'ok' } : (result ?? { text: `Gelesen: ${read.earTag}`, tone: 'ok' })
-    setMessage(fb)
-    vibrate(fb.tone === 'error' ? [40, 80, 40] : 60)
+    if (!quiet) {
+      setMessage(fb)
+      vibrate(fb.tone === 'error' ? [40, 80, 40] : 60)
+    }
+    return fb
   }, [rememberSeen])
+
+  /** Lesung prüfen (doppelt?) und abgeben — gemeinsamer Weg für Live-Lesungen und Abrufe. */
+  const accept = useCallback((read: TagRead, quiet = false): ReadOutcome => {
+    if (!allowRef.current) {
+      const reason = optsRef.current.duplicate?.(read) || (rememberSeen && read.key && seen.current.has(read.key) ? 'schon gelesen' : null)
+      if (reason) {
+        if (!quiet) {
+          setIgnored({ read, reason })
+          setMessage({ text: `${read.earTag}: ${reason} – ignoriert`, tone: 'warn' })
+          vibrate([40, 80, 40])
+        }
+        return { kind: 'duplicate', text: reason }
+      }
+    }
+    const fb = deliver(read, false, quiet)
+    return { kind: fb.tone === 'error' ? 'rejected' : 'taken', text: fb.text }
+  }, [deliver, rememberSeen])
 
   const handle = useCallback((read: TagRead) => {
     const now = Date.now()
     if (lastRaw.current && lastRaw.current.tag === read.tag && now - lastRaw.current.at < BOUNCE_MS) return
     lastRaw.current = { tag: read.tag, at: now }
-    if (!allowRef.current) {
-      const reason = optsRef.current.duplicate?.(read) || (rememberSeen && read.key && seen.current.has(read.key) ? 'schon gelesen' : null)
-      if (reason) {
-        setIgnored({ read, reason })
-        setMessage({ text: `${read.earTag}: ${reason} – ignoriert`, tone: 'warn' })
-        vibrate([40, 80, 40])
-        return
-      }
-    }
-    deliver(read, false)
-  }, [deliver, rememberSeen])
+    accept(read)
+  }, [accept])
 
   useEffect(() => {
     if (!on) {
@@ -244,20 +296,98 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
   }, [ignored, deliver])
 
   const setOnPublic = useCallback((v: boolean) => {
+    stopped.current = false
     setOn(v)
+    setIgnored(null)
     if (v) {
       setReads(0)
-      setIgnored(null)
     } else {
       setPhase('off')
       setMessage(null)
     }
   }, [])
 
+  // ---- Abrufe aus dem Speicher des Geräts ----
+
+  /** Gerät für einen Abruf benutzen: Live-Leser aus, dann `job` (kurz wiederholt, bis der Server das Gerät freigegeben hat). */
+  const withDevice = useCallback(async <T,>(job: () => Promise<T>): Promise<T> => {
+    if (busy.current) throw new Error('Das Lesegerät wird gerade abgefragt')
+    busy.current = true
+    const wasOn = onRef.current
+    if (wasOn) stopped.current = true
+    setFetching(true)
+    setOn(false)
+    setPhase('off')
+    setIgnored(null)
+    setMessage({ text: 'Gerät wird abgefragt …', tone: 'ok' })
+    try {
+      return await retryBusy(job, wasOn ? RELEASE_RETRIES : 0)
+    } finally {
+      busy.current = false
+      setFetching(false)
+    }
+  }, [])
+
+  /** Meldung nach einem Abruf; lief vorher der Live-Leser, steht dabei, dass er jetzt aus ist. */
+  const report = useCallback((fb: ReaderFeedback | null) => {
+    if (!stopped.current) return setMessage(fb)
+    setMessage(fb ? { ...fb, text: `${fb.text}. ${STOPPED_TEXT}.` } : { text: `${STOPPED_TEXT}.`, tone: 'warn' })
+  }, [])
+
+  /** Mehrere Lesungen nacheinander abgeben. flushSync: die Formulare rechnen in onRead/duplicate mit ihrem gezeichneten
+   * Stand («[...gewählt, neu]»), jede Lesung muss darum die vorherige schon sehen. */
+  const feed = useCallback((tags: readonly FetchedTag[]): FeedResult => {
+    const r = feedReads(tags.map(toTagRead), (read) => flushSync(() => accept(read, true)))
+    vibrate(r.rejected.length || !r.taken ? [40, 80, 40] : 60)
+    return r
+  }, [accept])
+
+  const fetchNewest = useCallback(async () => {
+    try {
+      const { group, tags } = await withDevice(() => loadRecentReads(moduleKey))
+      if (!mounted.current) return
+      const last = tags[tags.length - 1]
+      if (!group || !last) return report({ text: 'Auf dem Gerät ist keine Gruppe mit Lesungen', tone: 'warn' })
+      if (optsRef.current.multi) {
+        const fb = feedSummary(feed(tags))
+        return report({ ...fb, text: `Aus «${groupName(group)}»: ${fb.text}` })
+      }
+      // Maske für ein Tier: nur die allerletzte Lesung, mit derselben Rückmeldung wie live
+      accept(toTagRead(last))
+      if (stopped.current) setMessage((m) => m && { ...m, text: `${m.text}. ${STOPPED_TEXT}.` })
+    } catch (e) {
+      if (mounted.current) report({ text: errorText(e), tone: 'error' })
+    }
+  }, [moduleKey, withDevice, report, feed, accept])
+
+  const loadGroups = useCallback((): Promise<DeviceGroup[]> => {
+    // läuft die Abfrage schon (Dialog zweimal aufgebaut), dieselbe Antwort geben
+    listing.current ??= withDevice(() => loadReaderGroups(moduleKey)).finally(() => {
+      listing.current = null
+      report(null) // Fehler zeigt der Dialog
+    })
+    return listing.current
+  }, [moduleKey, withDevice, report])
+
+  const fetchGroups = useCallback(async (groupIds: string[]): Promise<GroupsResult> => {
+    let r
+    try {
+      r = await withDevice(() => loadGroupReads(moduleKey, groupIds))
+    } catch (e) {
+      report(null)
+      throw e
+    }
+    // Maske inzwischen verlassen: nichts mehr abgeben
+    const fed = mounted.current ? feed(r.groups.flatMap((g) => g.tags)) : { taken: 0, duplicates: [], rejected: [] }
+    const summary = feedSummary(fed, r.missing.length)
+    report(summary)
+    return { ...fed, summary }
+  }, [moduleKey, withDevice, report, feed])
+
   // Bildschirm bleibt an, solange der Leser ein ist; die Sperre (StallLock.tsx) zeigt die letzte Lesung
   useKeepAwake(on)
   useEffect(() => {
     if (on && message) window.dispatchEvent(new CustomEvent(READER_FEEDBACK_EVENT, { detail: { ...message, reads } }))
   }, [on, message, reads])
-  return { available, on, setOn: setOnPublic, phase, message, reads, ignored, takeIgnored, allowDuplicates, setAllowDuplicates }
+  return { available, on, setOn: setOnPublic, phase, message, reads, ignored, takeIgnored, allowDuplicates, setAllowDuplicates, multi: !!opts.multi, fetching, fetchNewest, loadGroups, fetchGroups }
 }
