@@ -24,7 +24,7 @@ export const VIEW_KEYS = [
   'board_presets',
   'board_sort',
   'board_sort_auto',
-  // ab 12.2026 (lib/cardProfiles.ts): fehlen sie in einer älteren Ansicht, gilt mit gespeicherter Feldauswahl «eigene»
+  // ab 12.2026 (lib/cardProfiles.ts): fehlen sie in einer älteren Ansicht, entscheidet resolveCardMode
   'board_card_mode',
   'board_card_profiles',
 ] as const

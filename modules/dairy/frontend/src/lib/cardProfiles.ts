@@ -3,14 +3,16 @@
 // gemischt, deshalb entscheidet das Tier, nicht die Spalte. Gespeichert je Gerät (localStorage), auch in gespeicherten
 // Ansichten (lib/boardViews.ts VIEW_KEYS): der Modus und je Profil nur die Abweichungen von der Vorgabe.
 
-import { CARD_FIELDS, type CardFieldKey } from './cardFields'
+import { CARD_FIELDS, DEFAULT_CARD_FIELDS, type CardFieldKey } from './cardFields'
 import type { BoardCard } from './board'
 
 export type CardProfile = 'laktierend' | 'lamm' | 'rind' | 'galt' | 'bock'
 export const CARD_PROFILES: CardProfile[] = ['laktierend', 'lamm', 'rind', 'galt', 'bock']
 
-/** 'tier' = Felder je Profil, 'eigene' = eine Auswahl für alle Karten (wie bis 12.2026) */
-export type CardMode = 'tier' | 'eigene'
+/** 'kurz' = kleine Tier-Info (components/animalInfo/CardSummary.tsx, Vorgabe), 'tier' = Felder je Profil, 'eigene' = eine
+ * Auswahl für alle Karten. Export und geladene Daten richten sich auch bei 'kurz' nach den Feldern der Profile. */
+export type CardMode = 'kurz' | 'tier' | 'eigene'
+export const CARD_MODES: CardMode[] = ['kurz', 'tier', 'eigene']
 
 type FieldSpecies = 'sheep' | 'cattle'
 
@@ -66,7 +68,7 @@ const browser = (): Store | null => {
 const modeKey = (moduleKey: string) => `${moduleKey}_board_card_mode`
 const profilesKey = (moduleKey: string) => `${moduleKey}_board_card_profiles`
 const fieldsKey = (moduleKey: string) => `${moduleKey}_board_card_fields`
-/** nur dieses Gerät, nicht in Ansichten: der Hinweis auf «Nach Tier» ist erledigt */
+/** nur dieses Gerät, nicht in Ansichten: der Hinweis auf den neuen Kartenmodus ist erledigt */
 const hintKey = (moduleKey: string) => `${moduleKey}_board_card_hint`
 
 const read = (store: Store | null, key: string): string | null => {
@@ -85,11 +87,30 @@ const write = (store: Store | null, key: string, value: string | null) => {
   }
 }
 
-/** Gespeicherter Modus; ohne: wer schon eine eigene Auswahl hat, behält sie ('eigene'), sonst 'tier'. */
+/** Geltender Modus. Ein gespeicherter gilt; ohne (oder unbekannt): wer eine eigene Auswahl hat, behält sie, wer Profile
+ * angepasst hat, behält «Nach Tier», sonst die Kurzfassung. Gilt genauso für ältere gespeicherte Ansichten. */
+export function resolveCardMode(saved: { mode: string | null; hasFields: boolean; hasOverrides: boolean }): CardMode {
+  const mode = CARD_MODES.find((m) => m === saved.mode)
+  return mode ?? (saved.hasFields ? 'eigene' : saved.hasOverrides ? 'tier' : 'kurz')
+}
+
+/** Eigene Auswahl gespeichert? Die unveränderte alte Vorgabe (Milch, Zellzahl, Laktationen) zählt nicht als Wahl. */
+export function hasOwnFields(raw: string | null): boolean {
+  if (raw == null) return false
+  try {
+    const list: unknown = JSON.parse(raw)
+    return !Array.isArray(list) || list.length !== DEFAULT_CARD_FIELDS.length || !DEFAULT_CARD_FIELDS.every((f) => list.includes(f))
+  } catch {
+    return false
+  }
+}
+
 export function loadCardMode(moduleKey: string, store: Store | null = browser()): CardMode {
-  const v = read(store, modeKey(moduleKey))
-  if (v === 'tier' || v === 'eigene') return v
-  return read(store, fieldsKey(moduleKey)) != null ? 'eigene' : 'tier'
+  return resolveCardMode({
+    mode: read(store, modeKey(moduleKey)),
+    hasFields: hasOwnFields(read(store, fieldsKey(moduleKey))),
+    hasOverrides: Object.keys(loadProfileOverrides(moduleKey, store)).length > 0,
+  })
 }
 
 export function saveCardMode(moduleKey: string, mode: CardMode, store: Store | null = browser()): void {
@@ -98,7 +119,7 @@ export function saveCardMode(moduleKey: string, mode: CardMode, store: Store | n
 
 /** Einmaliger Vorschlag über den Karten: kein Modus gewählt, aber eine eigene Auswahl gespeichert, Hinweis offen. */
 export function needsModeHint(moduleKey: string, store: Store | null = browser()): boolean {
-  return read(store, modeKey(moduleKey)) == null && read(store, fieldsKey(moduleKey)) != null && read(store, hintKey(moduleKey)) !== '1'
+  return read(store, modeKey(moduleKey)) == null && hasOwnFields(read(store, fieldsKey(moduleKey))) && read(store, hintKey(moduleKey)) !== '1'
 }
 
 /** Vorschlag beantwortet: Modus merken, Hinweis nicht mehr zeigen (auch nach dem Laden einer älteren Ansicht). */

@@ -16,6 +16,16 @@ export interface DragState {
   y: number
 }
 
+/** Der Browser meldet nach dem Loslassen einen Klick, wenn die Karte über sich selbst losgelassen wird: der soll nichts öffnen. */
+function swallowClick() {
+  const stop = (e: MouseEvent) => {
+    e.stopPropagation()
+    e.preventDefault()
+  }
+  window.addEventListener('click', stop, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('click', stop, true), 0)
+}
+
 /** Dürfen Klicks auf dieses Element eine Ziehbewegung starten? (Knöpfe, Felder usw. nicht.) */
 const interactive = (el: EventTarget | null) => el instanceof Element && !!el.closest('button, a, input, select, textarea, label, summary, [data-no-drag]')
 
@@ -96,6 +106,7 @@ export function useBoardDrag({
       const ids = s.ids
       const started = s.started
       stop()
+      if (started) swallowClick()
       if (started && col) latest.current.onDrop(ids, col)
     }
     const cancel = (e: PointerEvent) => {

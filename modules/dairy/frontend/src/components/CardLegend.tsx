@@ -5,6 +5,8 @@ import LactationSpark from './LactationSpark'
 import type { SccLevel } from '../lib/herdContext'
 import { LitterLambs } from './NursingLambs'
 import type { BoardCard } from '../lib/board'
+import type { CardMode } from '../lib/cardProfiles'
+import type { CardSummaryModel } from '../lib/cardSummary'
 import type { CardFieldKey } from '../lib/cardFields'
 import type { MeatValue } from '../lib/meatValue'
 import type { LactationLevel } from '../lib/lactationTrend'
@@ -151,6 +153,47 @@ const SAMPLE_YOUNG: BoardCard = {
   reasonScore: 0,
 }
 
+const TIP = { title: '', rows: [] }
+/** Kurzfassung derselben Mustertiere (lib/cardSummary.ts) */
+const SHORT: CardSummaryModel = {
+  phase: 'laktierend',
+  figure: { text: '1 kg', lines: ['je Melkung', 'vor 4 T.'], tone: 'neutral', tip: null },
+  missing: null,
+  index: { value: 108, tone: 'good', trend: 'steigend', tip: TIP },
+  curve: { points: SAMPLE_MILK, untilDay: 24, tip: TIP },
+  lab: {
+    values: [
+      { key: 'scc', label: 'Zellzahl', value: "105'", high: false },
+      { key: 'fat', label: 'Fett', value: '6.2 %', high: false },
+      { key: 'protein', label: 'Eiweiss', value: '5.1 %', high: false },
+    ],
+    when: 'vor 10 T.',
+    tip: TIP,
+  },
+  growth: null,
+  gain: null,
+  young: { litter: { birthDate: '', young: ['saugt', 'weg', 'weg'] }, text: '1 saugt' },
+  repro: { text: 'nicht belegt', sub: null, tone: 'neutral' },
+  facts: [],
+  choice: null,
+  showsWeight: false,
+}
+const SHORT_YOUNG: CardSummaryModel = {
+  ...SHORT,
+  phase: 'jungtier',
+  figure: { text: '14.6 kg', lines: ['vor 3 T.'], tone: 'neutral', tip: null },
+  index: { value: 104, tone: 'neutral', trend: null, tip: TIP },
+  curve: null,
+  lab: null,
+  growth: { curve: SAMPLE_LAMB, tip: TIP },
+  gain: { text: '254 g/Tag', since: 'seit Geburt', level: 'gut' },
+  young: null,
+  repro: null,
+  facts: ['saugt'],
+  choice: { key: 'eher_ja', label: 'eher ja' },
+  showsWeight: true,
+}
+
 function Item({ sample, title, children }: { sample: ReactNode; title: string; children: ReactNode }) {
   return (
     <li className="flex gap-3 border-t border-gray-100 py-2.5">
@@ -165,13 +208,14 @@ function Item({ sample, title, children }: { sample: ReactNode; title: string; c
 
 const chip = (cls: string, text: string) => <span className={`rounded px-1.5 py-0.5 text-[0.73rem] font-medium ${cls}`}>{text}</span>
 
-export default function CardLegend({ species, onClose }: { species: 'sheep' | 'cattle'; onClose: () => void }) {
+export default function CardLegend({ species, mode, onClose }: { species: 'sheep' | 'cattle'; /** Musterkarten so, wie die Karten gerade aussehen */ mode: CardMode; onClose: () => void }) {
+  const short = mode === 'kurz'
   const sheep = species === 'sheep'
   const young = sheep ? 'Lämmer' : 'Kälber'
   return (
     <Modal title="Legende der Karten" onClose={onClose} dirty={false}>
       <p className="mb-2 text-sm text-gray-700">
-        Musterkarten mit erfundenen Werten. Welche Zeilen auf den Karten stehen, wählst du im Menü «Karte»: <b>Nach Tier (Vorschlag)</b> zeigt jeder Karte das Wichtigste für ihr Tier (Laktierende: Wägung, Gehalte und Milch dieser Laktation; {young}: Gewicht und Zunahmen; {!sheep && 'Rinder (ab 12 Monaten, ohne Abkalbung): Gewicht, Belegung, erwartete Geburt und Fleischwert; '}Galt: erwartete Geburt und Belegung; {sheep ? 'Böcke' : 'Stiere'}: Zuchtwert und Fleischwert), je Gruppe von Tieren änderbar. <b>Eigene Auswahl für alle</b> zeigt auf allen Karten dieselben Zeilen. Minigrafiken antippen (am PC: mit der Maus darauf zeigen) nennt die wichtigsten Zahlen dazu.
+        Musterkarten mit erfundenen Werten. Eine Karte antippen öffnet die Tier-Info bildschirmgross, mit ‹ › geht es zum nächsten Tier der Spalte. Was auf den Karten steht, wählst du im Menü «Karte»: <b>Kurzfassung</b> ist eine kleine Tier-Info (Vorgabe). <b>Felder nach Tier</b> zeigt jeder Karte das Wichtigste für ihr Tier (Laktierende: Wägung, Gehalte und Milch dieser Laktation; {young}: Gewicht und Zunahmen; {!sheep && 'Rinder (ab 12 Monaten, ohne Abkalbung): Gewicht, Belegung, erwartete Geburt und Fleischwert; '}Galt: erwartete Geburt und Belegung; {sheep ? 'Böcke' : 'Stiere'}: Zuchtwert und Fleischwert), je Gruppe von Tieren änderbar. <b>Eigene Auswahl</b> zeigt auf allen Karten dieselben Zeilen. Minigrafiken nennen am PC mit der Maus darauf die wichtigsten Zahlen, bei gewählten Feldern auch beim Antippen.
       </p>
       <div className="pointer-events-none mb-3 rounded-xl bg-gray-100 p-2" aria-label="Musterkarte">
         <BoardCardView
@@ -185,13 +229,13 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
           pendingTo={null}
           canDrag={false}
           onSelect={() => undefined}
-          onToggle={() => undefined}
           onDragCard={() => undefined}
           onDragHandle={() => undefined}
-          meat={sheep ? SAMPLE_MEAT : SAMPLE_CATTLE_MEAT}
+          meat={short ? null : sheep ? SAMPLE_MEAT : SAMPLE_CATTLE_MEAT}
           lastMilk={{ date: '2026-11-10', kg: 0.95, perMilking: true }}
           milkPoints={SAMPLE_MILK}
-          fields={ALL_FIELDS.filter((k) => sheep || (k !== 'litter' && k !== 'lambMilk'))}
+          summary={short ? SHORT : null}
+          fields={short ? [] : ALL_FIELDS.filter((k) => sheep || (k !== 'litter' && k !== 'lambMilk'))}
         />
         <div className="mt-2">
           <BoardCardView
@@ -205,31 +249,37 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
             pendingTo={null}
             canDrag={false}
             onSelect={() => undefined}
-            onToggle={() => undefined}
             onDragCard={() => undefined}
             onDragHandle={() => undefined}
             lamb={SAMPLE_LAMB}
-            fields={['growth']}
+            summary={short ? SHORT_YOUNG : null}
+            fields={short ? [] : ['growth']}
           />
         </div>
       </div>
 
       <ul>
         <Item title="Kopf der Karte" sample={<span className="text-lg font-bold">123</span>}>
-          Laufnummer, kurze Ohrmarke, Geschlecht, Alter. Das Kästchen wählt die Karte aus (mehrere gleichzeitig), am Griff ⠿ ziehen verschiebt sie in eine andere Spalte. Antippen klappt alle Angaben auf.
+          Laufnummer, kurze Ohrmarke, Geschlecht, Alter. Das Kästchen wählt die Karte aus (mehrere gleichzeitig), am Griff ⠿ ziehen verschiebt sie in eine andere Spalte. Antippen öffnet die Tier-Info, die unterstrichene Nummer ihre eigene Seite.
+        </Item>
+        <Item title="Kurzfassung" sample={<span className="text-xl font-bold text-gray-900">1 kg</span>}>
+          Gross die wichtigste Zahl der Lebensphase: letzte Wägung, bei galten Tieren der Termin, sonst das Gewicht. Rechts der Index (100 = Mittel der Herde) mit Tendenz. Darunter Milchkurve und letzte Prüfung (ZZ = Zellzahl in Tausend, F = Fett %, E = Eiweiss %, <span className="font-semibold text-red-700">▲</span> über der Grenze), die Jungen und die Fortpflanzung auf einer Zeile. {sheep ? 'Lämmer' : 'Kälber'}: Gewichtsverlauf und Zunahme (▲ gut, ● mittel, ▼ tief), Aufzucht und Zuchtauswahl. Was fehlt, steht nicht auf der Karte.
+        </Item>
+        <Item title="Mehr" sample={<span className="text-[0.73rem] font-medium text-gray-600">▾ Mehr</span>}>
+          Nur bei gewählten Feldern: klappt Geldbilanz, Punkte der Empfehlung, Trächtigkeit, Leistung und Ausmerzgründe auf. In der Kurzfassung stehen sie in der Tier-Info.
         </Item>
         <Item title="Belegung, Trächtigkeit, trocken" sample={<span className="flex flex-wrap gap-1">{chip('bg-rose-100 text-rose-900', '♥ 18')}{chip('bg-sky-100 text-sky-900', '🤰 79')}{chip('bg-orange-100 text-orange-900', 'leer')}</span>}>
           ♥ belegt, Zahl = Tage seit der Meldung. 🤰 trächtig (Untersuchung), Zahl = Tage seit der Belegung. «leer» nach der letzten Belegung festgestellt, ♥? unsicher. Es zählt nur, was seit der letzten Geburt gemeldet ist. «trocken» heisst nicht in Milch.
         </Item>
         <Item title="Ausmerzgründe" sample={chip('bg-red-100 text-red-900', '⚠ 1')}>
-          Anzahl Gründe der Ausmerzliste (z.B. Zellzahl, Fruchtbarkeit). Aufgeklappt stehen sie im Klartext.
+          Anzahl Gründe der Ausmerzliste (z.B. Zellzahl, Fruchtbarkeit). Im Klartext stehen sie in der Tier-Info.
         </Item>
         <Item title="Letzter Wurf" sample={<LitterLambs litter={{ birthDate: '', young: ['saugt', 'weg', 'tot'] }} sheep={sheep} width={21} />}>
           Ein Symbol je Junges des letzten Wurfs. Kräftig = saugt noch (läuft mit der Mutter mit, unter 120 Tagen, nicht abgesetzt), blass = abgesetzt oder am Eimer, blass und rot durchgestrichen = tot (Totgeburt oder verendet). Verkaufte oder geschlachtete gelten als abgesetzt. Antippen oder darauf zeigen nennt die Zahlen als Satz.
         </Item>
         {sheep && (
           <Item title="Fleischwert" sample={chip('bg-stone-200 text-stone-900', '≈ 159 Fr.')}>
-            Geschätzter Schlachterlös am Schlachttermin und Proviande-Preis, nach Abzügen. Lämmer nach Alter (bis 120 Tage 15.8 kg, bis 210 Tage 17 kg, älter 20 kg), Schafe nach Laktationstagen (frisch abgelammt 21 kg, ab 200 Tagen 25 kg). Gewichte und Preise stellst du unter «⚙️ Einstellungen» ein (erscheint, wenn der Fleischwert auf der Karte oder in den Summen gewählt ist). Der Balken darunter hat eine feste Skala von 0 bis 330 Fr. (schweres Lamm, 21 kg Schlachtgewicht, Klasse C3). Seine Farbe geht mit dem Wert von Orange über Gelb nach Grün. Die kleinen senkrechten Striche sind Grenzen: schwere Aue (36 kg SG, SM T3) und schweres Lamm (21 kg SG) in den Klassen T3, H3 und C3, jeweils nach Abzügen. Ein Tipp auf den Balken zeigt die Werte. Aufgeklappt (Karte antippen) steht die Rechnung: Gewicht × Preis je kg, Abzüge, Klasse und Preiswoche. Das grüne Feld oben in der Spalte ist die Summe aller Karten (siehe «Fleischwert-Balken der Spalte»).
+            Geschätzter Schlachterlös am Schlachttermin und Proviande-Preis, nach Abzügen. Lämmer nach Alter (bis 120 Tage 15.8 kg, bis 210 Tage 17 kg, älter 20 kg), Schafe nach Laktationstagen (frisch abgelammt 21 kg, ab 200 Tagen 25 kg). Gewichte und Preise stellst du unter «⚙️ Einstellungen» ein (erscheint, wenn der Fleischwert auf der Karte oder in den Summen gewählt ist). Der Balken darunter hat eine feste Skala von 0 bis 330 Fr. (schweres Lamm, 21 kg Schlachtgewicht, Klasse C3). Seine Farbe geht mit dem Wert von Orange über Gelb nach Grün. Die kleinen senkrechten Striche sind Grenzen: schwere Aue (36 kg SG, SM T3) und schweres Lamm (21 kg SG) in den Klassen T3, H3 und C3, jeweils nach Abzügen. Ein Tipp auf den Balken zeigt die Werte. Aufgeklappt («Mehr») steht die Rechnung: Gewicht × Preis je kg, Abzüge, Klasse und Preiswoche. Das grüne Feld oben in der Spalte ist die Summe aller Karten (siehe «Fleischwert-Balken der Spalte»).
           </Item>
         )}
         {!sheep && (
@@ -239,7 +289,7 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
         )}
         {!sheep && (
           <Item title="Fleischwert" sample={<span className="text-[0.73rem] text-gray-700">≈ 3000 Fr. · VK T3? 300 kg</span>}>
-            Geschätzter Schlachterlös am Schlachttermin: Schlachtgewicht (SG) × Proviande-Wochenpreis der Klasse. Vorne die Kategorie (KV Kalb, MT/MA Muni, OB Ochse, RG Rind, VK Kuh) und die Klasse nach CH-TAX: Fleischigkeit (C, H, +T, T, −T, A, X) und Fettgewebe (1–5). Ein <b>?</b> heisst nicht klassiert: gerechnet wird dann mit T3. Das Gewicht stammt aus der jüngsten Wägung, Messband- oder Augenschätzung, sonst aus Alter und Rasse; vom Lebendgewicht zum SG mit der Ausbeute der Proviande-Tabelle. Aufgeklappt (Karte antippen) steht die ganze Rechnung, z.B. «ca. 625 kg LG × 48 % Ausbeute = ca. 300 kg SG» und «ca. 300 kg SG × 10.00 Fr./kg = 3’000 Fr.», mit Klasse, Preiswoche und Herkunft des Gewichts; «ca.» heisst geschätzt oder Vorgabe. Dort klassierst du das Tier (🏷️ Klassieren) oder erfasst ein Gewicht (⚖️ Gewicht).
+            Geschätzter Schlachterlös am Schlachttermin: Schlachtgewicht (SG) × Proviande-Wochenpreis der Klasse. Vorne die Kategorie (KV Kalb, MT/MA Muni, OB Ochse, RG Rind, VK Kuh) und die Klasse nach CH-TAX: Fleischigkeit (C, H, +T, T, −T, A, X) und Fettgewebe (1–5). Ein <b>?</b> heisst nicht klassiert: gerechnet wird dann mit T3. Das Gewicht stammt aus der jüngsten Wägung, Messband- oder Augenschätzung, sonst aus Alter und Rasse; vom Lebendgewicht zum SG mit der Ausbeute der Proviande-Tabelle. Aufgeklappt («Mehr») steht die ganze Rechnung, z.B. «ca. 625 kg LG × 48 % Ausbeute = ca. 300 kg SG» und «ca. 300 kg SG × 10.00 Fr./kg = 3’000 Fr.», mit Klasse, Preiswoche und Herkunft des Gewichts; «ca.» heisst geschätzt oder Vorgabe. Dort oder in der Tier-Info klassierst du das Tier oder erfasst ein Gewicht.
           </Item>
         )}
         {sheep && (
@@ -298,7 +348,7 @@ export default function CardLegend({ species, onClose }: { species: 'sheep' | 'c
           Zuletzt gewogene Milch dieser Laktation (auch die eigene Milchwägung, dann je Melkung) und vor wie vielen Tagen. In Klammern die Anzahl offizieller Prüfungen mit Gehalten seit der letzten Geburt. Fehlt eine Wägung, steht «keine in dieser Laktation». Ohne das Feld «Gehalte» steht hier auch die Zellzahl der letzten Prüfung.
         </Item>
         <Item title="Gehalte" sample={<span className="text-[0.73rem] text-gray-700">F 6.2 · E 5.1 · ZZ 105' · vor 10 T.</span>}>
-          Fett %, Eiweiss % und Zellzahl (in Tausend je ml) der letzten Prüfung mit Labor in dieser Laktation, und vor wie vielen Tagen. Laktose und Harnstoff stehen in der Info (am PC Maus darauf, sonst Karte aufklappen).
+          Fett %, Eiweiss % und Zellzahl (in Tausend je ml) der letzten Prüfung mit Labor in dieser Laktation, und vor wie vielen Tagen. Laktose und Harnstoff stehen in der Info (am PC Maus darauf, sonst «Mehr»).
         </Item>
         <Item title="Milch dieser Laktation (Minigrafik)" sample={<MilkCurveSpark points={SAMPLE_MILK} width={96} />}>
           Milch in kg je Tag über die Laktationstage. <b>Volle Punkte</b>: offizielle Prüfung (Tagesmilch). <b>Hohle Punkte</b>: eigene Milchwägung mal Melkungen pro Tag (Einstellung «Milch gegen Futter»). Antippen zeigt letzte und höchste Menge mit Laktationstag, den Schnitt und die Anzahl.

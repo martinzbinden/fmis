@@ -26,16 +26,11 @@ import { fmtCells } from '../lib/culling'
 import { MilkFeedChip } from './MilkFeedChip'
 import type { MilkFeed, MilkFeedSettings, MilkSample } from '../lib/milkFeed'
 import { LitterLambs } from './NursingLambs'
+import { SummaryRows, SummaryTop } from './animalInfo/CardSummary'
+import CardDetails, { type CardMoney } from './CardDetails'
+import { CHOICE_TONE } from './choiceTone'
+import type { CardSummaryModel } from '../lib/cardSummary'
 import { VERDICT_LABEL, type Verdict, type VerdictResult } from '../lib/cardVerdict'
-
-const CHOICE_TONE: Record<string, string> = {
-  zucht: 'bg-green-700 text-white',
-  eher_ja: 'bg-green-100 text-green-950',
-  spaeter: 'bg-gray-200 text-gray-900',
-  eher_nein: 'bg-amber-100 text-amber-950',
-  mast: 'bg-amber-700 text-white',
-  offen: 'text-gray-600',
-}
 
 /** Ampel-Kante links und Empfehlung (lib/cardVerdict.ts) */
 const VERDICT_EDGE: Record<Verdict, string> = {
@@ -56,8 +51,6 @@ const SEX_ICON: Record<string, string> = { w: '♀', m: '♂', k: '⚲' }
 const n1 = (v: number | null, d = 1) => (v == null ? '–' : v.toLocaleString('de-CH', { minimumFractionDigits: d, maximumFractionDigits: d }))
 const n0 = (v: number | null) => (v == null ? '–' : Math.round(v).toLocaleString('de-CH'))
 
-/** Die Karte eines Tiers: Nummern, Geschlecht und Geburtsdatum immer; aufgeklappt Trächtigkeit, Geburt,
- * Leistung und Ausmerzgründe. Farben stammen von den eingefärbten Filtern. */
 /** Zucht-Mehrwert eines Jungtiers für die Karte (lib/lambValue.ts) */
 export interface CardLambValue {
   francs: number
@@ -65,6 +58,9 @@ export interface CardLambValue {
   tip: string
 }
 
+/** Die Karte eines Tiers: Nummern, Geschlecht und Geburtsdatum immer, darunter die Kurzfassung der Tier-Info oder die
+ * gewählten Felder. Antippen öffnet die Tier-Info, «Mehr» klappt weitere Werte auf (CardDetails.tsx). Farben stammen von
+ * den eingefärbten Filtern. */
 export default function BoardCardView({
   card,
   moduleKey,
@@ -76,7 +72,9 @@ export default function BoardCardView({
   pendingTo,
   canDrag,
   onSelect,
+  onOpen,
   onToggle,
+  summary = null,
   onUndoDraft,
   onRemoveFromList,
   groupChoices,
@@ -110,7 +108,12 @@ export default function BoardCardView({
   pendingTo: string | null
   canDrag: boolean
   onSelect: () => void
-  onToggle: () => void
+  /** Karte angetippt: Tier-Info über dem Dashboard */
+  onOpen?: () => void
+  /** Knopf «Mehr»: aufklappen; ohne kein Knopf (Kurzfassung) */
+  onToggle?: () => void
+  /** Kurzfassung der Tier-Info statt der Kartenfelder */
+  summary?: CardSummaryModel | null
   onUndoDraft?: () => void
   /** in einer Merklisten-Spalte: von dieser Liste nehmen (kleiner Knopf vor dem Griff) */
   onRemoveFromList?: () => void
@@ -132,14 +135,14 @@ export default function BoardCardView({
   /** Ampel der Tageszunahme (lib/lambGainLimits.ts) */
   gainLimits?: GainLimits
   milkFeedSettings?: MilkFeedSettings
-  /** auf der Karte gewählte Eigenschaften (Menü «Karte») */
   /** Grenzen im Fleischwert-Balken (schwere Aue, schweres Lamm T3/H3/C3); die Skala ist fest */
   meatLimits?: MeatLimit[]
+  /** auf der Karte gewählte Eigenschaften (Menü «Karte») */
   fields?: CardFieldKey[]
   /** Empfehlung (Ampel-Kante); null = keine */
   verdict?: VerdictResult | null
   /** Geldbilanz zum Aufklappen: Schlachtwert jetzt gegen Milch − Futter bis zur Geburt */
-  money?: { slaughter: number; keep: number; diff: number } | null
+  money?: CardMoney | null
   /** Kartenfeld «Zuchtauswahl» antippen: Dialog mit Empfehlung und Skala (components/ChoiceDialog.tsx) */
   onChoice?: () => void
   /** Rindvieh mit Kartenfeld «Fleischwert», aufgeklappt: klassieren (CH-TAX) oder Gewicht erfassen (Dialoge der Tierseite) */
@@ -160,6 +163,10 @@ export default function BoardCardView({
     <div
       data-card={card.id}
       onPointerDown={onDragCard}
+      onClick={(e) => {
+        // Knöpfe, Links und Aufgeklapptes behalten ihren Tipp
+        if (e.target instanceof Element && !e.target.closest('button, a, input, select, textarea, label, [data-no-open]')) onOpen?.()
+      }}
       title={filterNames.length ? filterNames.join(', ') : undefined}
       className={`rounded-lg border-2 shadow-sm transition-colors ${stall ? 'p-2 text-base' : 'p-1.5 sm:p-2'} ${pendingTo ? 'border-dashed border-amber-500 bg-amber-50' : selected ? 'border-brand-700 bg-brand-50 shadow-md' : main ? main.card : 'border-gray-200 bg-white'} ${selected && pendingTo ? 'ring-2 ring-brand-700' : ''} ${verdict && !pendingTo ? `border-l-[6px] ${VERDICT_EDGE[verdict.verdict]}` : ''} ${canDrag ? 'cursor-grab' : ''}`}
     >
@@ -173,25 +180,17 @@ export default function BoardCardView({
           onClick={onSelect}
           aria-label={`Tier ${animalText({ lauf_nr: card.laufNr, ear_tag: card.earTag })} auswählen`}
           title={selected ? 'Aus der Auswahl nehmen' : 'Auswählen (mehrere Tiere gemeinsam verschieben oder auf eine Merkliste)'}
-          className="-m-1 grid h-11 w-9 shrink-0 place-items-center"
+          className="-m-1 grid h-12 w-11 shrink-0 place-items-center"
         >
           <span aria-hidden className={`grid h-6 w-6 place-items-center rounded-full border-2 text-sm font-bold leading-none ${selected ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-400 bg-white text-transparent hover:border-brand-600 hover:text-brand-300'}`}>
             ✓
           </span>
         </button>
-        {/* Kopf der Karte: antippbar zum Auf-/Zuklappen. Ein <div>, weil die TVD-Nummer ein Link zur Tier-Info ist (kein Link im Knopf);
-            für Tastatur und Bildschirmleser der unsichtbare Knopf darin. */}
-        <div onClick={onToggle} className={`flex min-w-0 flex-1 cursor-pointer flex-col items-stretch justify-start self-stretch text-left ${stall ? 'min-h-12' : 'min-h-10'}`}>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onToggle()
-            }}
-            aria-expanded={expanded}
-            className="sr-only focus-visible:not-sr-only focus-visible:text-xs focus-visible:underline"
-          >
-            {expanded ? 'Karte zuklappen' : 'Karte aufklappen'}: {animalText({ lauf_nr: card.laufNr, ear_tag: card.earTag })}
+        {/* Kopf der Karte: die ganze Karte ist antippbar und öffnet die Tier-Info. Für Tastatur und Bildschirmleser der
+            unsichtbare Knopf; die TVD-Nummer daneben ist ein eigener Link (Seite Tier-Info). */}
+        <div className={`flex min-w-0 flex-1 cursor-pointer flex-col items-stretch justify-start self-stretch text-left ${stall ? 'min-h-12' : 'min-h-10'}`}>
+          <button type="button" data-open-info onClick={onOpen} aria-haspopup="dialog" className="sr-only focus-visible:not-sr-only focus-visible:text-xs focus-visible:underline">
+            Tier-Info öffnen: {animalText({ lauf_nr: card.laufNr, ear_tag: card.earTag })}
           </button>
           {/* Ohrmarke immer ganz: lieber Geschlecht/Alter auf die nächste Zeile umbrechen als die Nummer abschneiden */}
           <span className="flex flex-wrap items-baseline gap-x-2">
@@ -235,11 +234,12 @@ export default function BoardCardView({
               </span>
             )}
             {card.dry && <span className="rounded bg-gray-200 px-1.5 py-0.5 text-gray-800">trocken</span>}
-            {(() => {
+            {/* in der Kurzfassung stehen die Jungen darunter auf einer Zeile */}
+            {!summary && (() => {
               const litter = litterOfCard(card)
               return litter && <LitterLambs litter={litter} sheep={terms.singular === 'Aue'} width={21} />
             })()}
-            {(card.bucketLambs ?? 0) > 0 && (
+            {!summary && (card.bucketLambs ?? 0) > 0 && (
               <span className="rounded bg-sky-50 px-1.5 py-0.5 text-sky-900" title={`${card.bucketLambs} ${terms.singular === 'Aue' ? 'Lamm/Lämmer' : 'Kalb/Kälber'} am Eimer: bei der Mutter, saugt aber nicht`}>
                 🪣 {card.bucketLambs}
               </span>
@@ -257,6 +257,7 @@ export default function BoardCardView({
               </span>
             )}
           </span>
+          {summary && <SummaryTop model={summary} />}
         </div>
         {/* rechts übereinander: Griff (ziehen), darunter ⇄ Gruppe wechseln bzw. ✕ von der Liste — so bleibt der Name breit */}
         <span className="-mr-1 flex shrink-0 flex-col items-center">
@@ -264,8 +265,9 @@ export default function BoardCardView({
           {canDrag && (
             <span
               onPointerDown={onDragHandle}
+              data-no-open
               style={{ touchAction: 'none' }}
-              className="grid h-10 w-8 shrink-0 cursor-grab place-items-center rounded text-xl text-gray-400 hover:text-gray-600 active:bg-gray-100"
+              className="grid h-11 w-11 shrink-0 cursor-grab place-items-center rounded text-xl text-gray-400 hover:text-gray-600 active:bg-gray-100"
               role="img"
               aria-label="Zum Verschieben ziehen"
               title="Ziehen, um zu verschieben"
@@ -281,13 +283,13 @@ export default function BoardCardView({
               aria-expanded={picking}
               aria-label="Gruppe wechseln"
               title="Gruppe wechseln"
-              className={`grid h-10 w-8 shrink-0 place-items-center rounded text-base active:bg-gray-100 ${picking ? 'bg-sky-100 text-sky-900' : 'text-gray-500'}`}
+              className={`grid h-11 w-11 shrink-0 place-items-center rounded text-base active:bg-gray-100 ${picking ? 'bg-sky-100 text-sky-900' : 'text-gray-500'}`}
             >
               ⇄
             </button>
           )}
           {onRemoveFromList && (
-            <button type="button" data-no-drag onClick={onRemoveFromList} aria-label="Von der Liste nehmen" title="Von der Liste nehmen" className="grid h-10 w-8 shrink-0 place-items-center rounded text-base text-gray-500 active:bg-red-50 active:text-red-700">
+            <button type="button" data-no-drag onClick={onRemoveFromList} aria-label="Von der Liste nehmen" title="Von der Liste nehmen" className="grid h-11 w-11 shrink-0 place-items-center rounded text-base text-gray-500 active:bg-red-50 active:text-red-700">
               ✕
             </button>
           )}
@@ -295,9 +297,10 @@ export default function BoardCardView({
       </div>
 
       {/* Werte über die ganze Kartenbreite (nicht nur neben Griff und ⇄) */}
-      {/* Antippen klappt auf wie der Kopf; ein <div> (kein Knopf), weil die Minigrafiken eigene Knöpfe sind (Info) */}
+      {summary && <SummaryRows model={summary} sheep={terms.singular === 'Aue'} limits={gainLimits} />}
+      {/* ein <div> (kein Knopf), weil die Minigrafiken eigene Knöpfe sind (Info) */}
       {fields.length > 0 && (
-        <div onClick={onToggle} data-no-drag className="block w-full cursor-pointer text-left">
+        <div data-no-drag className="block w-full cursor-pointer text-left">
           <CardProps
             card={card}
             moduleKey={moduleKey}
@@ -328,7 +331,7 @@ export default function BoardCardView({
       )}
 
       {picking && onMoveToGroup && groupChoices && (
-        <div className="mt-1 flex items-center gap-1" data-no-drag>
+        <div className="mt-1 flex items-center gap-1" data-no-drag data-no-open>
           <SearchPick
             className="min-w-0 flex-1"
             startOpen
@@ -356,7 +359,7 @@ export default function BoardCardView({
       )}
 
       {onUndoDraft && (
-        <div className="mt-1 flex gap-2 text-xs" data-no-drag>
+        <div className="mt-1 flex gap-2 text-xs" data-no-drag data-no-open>
           <button type="button" onClick={onUndoDraft} className="min-h-9 rounded border border-amber-500 px-2 text-amber-900">
             ↩ Entwurf zurücknehmen
           </button>
@@ -364,87 +367,30 @@ export default function BoardCardView({
       )}
 
       {expanded && (
-        <div className={`mt-2 space-y-2 border-t pt-2 text-gray-700 ${stall ? 'text-sm' : 'text-xs'}`} data-no-drag>
-          {money && <MoneyBalance money={money} />}
-          {onCarcass && fields.includes('meat') && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[0.73rem] text-gray-600">Fleischwert genauer:</span>
-              <button type="button" onClick={() => onCarcass('chtax')} className="min-h-10 rounded-lg border border-gray-300 bg-white px-2.5 text-[0.8rem] font-medium text-gray-800 active:bg-gray-50">
-                🏷️ Klassieren
-              </button>
-              <button type="button" onClick={() => onCarcass('gewicht')} className="min-h-10 rounded-lg border border-gray-300 bg-white px-2.5 text-[0.8rem] font-medium text-gray-800 active:bg-gray-50">
-                ⚖️ Gewicht
-              </button>
-            </div>
-          )}
-          {/* was im Kopf nur als title steht (am Handy unsichtbar): aufgeklappt als Text */}
-          {meat && !fields.includes('meat') && (
-            <p className="text-[0.73rem] text-gray-600">
-              Schlachtwert ≈ {Math.round(meat.net)} Fr.: {meat.kind}, {meat.ageDays} Tage am Schlachttermin, ca. {meat.kg} kg SG, {meat.pricePerKg.toFixed(2)} Fr./kg, nach Abzügen
-            </p>
-          )}
-          {meat?.boundary && !fields.includes('meat') && <p className="text-[0.73rem] text-amber-900">⏳ Preisgrenze: {meat.boundary.text}</p>}
-          {verdict && verdict.parts.length > 0 && (
-            <p className="text-[0.73rem] text-gray-600">
-              {VERDICT_LABEL[verdict.verdict]}: {verdict.points} Punkte ({verdict.parts.map((p) => `${p.label} ${p.points > 0 ? '+' : ''}${p.points}`).join(', ')})
-            </p>
-          )}
-          <Section title="Tier">
-            <Row k="ID-Nummer" v={card.earTag} />
-            {card.name && <Row k="Name" v={card.name} />}
-            <Row k="Laufnummer" v={card.laufNr ?? '–'} />
-          </Section>
-
-          <Section title="Trächtigkeit">
-            {card.pregnancy ? (
-              <>
-                <Row k="Ergebnis" v={`${RESULT_LABEL[card.pregnancy.result]} (${fmtDate(card.pregnancy.date)})`} />
-                {card.pregnancy.method && <Row k="Methode" v={METHOD_LABEL[card.pregnancy.method]} />}
-                {card.pregnancy.weeks != null && <Row k="Dauer" v={`${card.pregnancy.weeks} Wochen`} />}
-              </>
-            ) : (
-              <Row k="Ergebnis" v={card.sex === 'w' ? `seit der letzten ${terms.calving} nicht untersucht` : '–'} />
-            )}
-            {card.expectedBirth && <Row k="Erwartete Geburt" v={`${fmtDate(card.expectedBirth)}${card.gestationShift ? ` (eher ${fmtDate(likelyBirth(card.expectedBirth, card.gestationShift))})` : ''}`} />}
-            {card.expectedBirth && card.gestationShift && <p className="text-[0.73rem] text-gray-600">{shiftText(card.gestationShift, card.expectedBirth, fmtDate)}</p>}
-          </Section>
-
-          <Section title={terms.calving}>
-            <Row k="Letzte" v={card.lastBirth ? `${fmtDate(card.lastBirth)}${card.daysSinceBirth != null ? ` (vor ${card.daysSinceBirth} Tagen)` : ''}` : '–'} />
-            <Row k="Anzahl" v={n0(card.parity)} />
-            {card.lastLitterSize != null && <Row k="Letzter Wurf" v={`${card.lastLitterSize} Tiere`} />}
-            {card.litterMean != null && <Row k="Wurfgrösse Ø" v={n1(card.litterMean)} />}
-            {card.nursing > 0 && <Row k="Saugend" v={String(card.nursing)} />}
-          </Section>
-
-          <Section title="Leistung">
-            <Row k="Laktation Nr." v={n0(card.lactationNumber)} />
-            <Row k="Ggü. Gleichaltrigen" v={card.performanceRel == null ? '–' : `${n0(card.performanceRel)} %`} />
-            <Row k="Lebenstagleistung" v={card.ltlMilk == null ? '–' : `${n1(card.ltlMilk, 2)} kg`} />
-            <Row k="Zellzahl Ø 12 Mt." v={card.scc12m == null ? '–' : `${n0(card.scc12m)} (1000/ml)`} />
-            {card.breedingValue != null ? <Row k="Zuchtwert" v={n0(card.breedingValue)} /> : card.breedingEstimate && <Row k="Zuchtwert (Schätzung)" v={`≈ ${n0(card.breedingEstimate.value)} aus Abstammung`} />}
-          </Section>
-
-          <Section title="Ausmerzgründe">
-            {card.reasons.length === 0 ? (
-              <p className="text-gray-500">keine</p>
-            ) : (
-              <ul className="space-y-0.5">
-                {card.reasons.map((r, i) => (
-                  <li key={i}>
-                    <span className="mr-1 rounded bg-red-50 px-1 text-[0.73rem] text-red-900">{areaLabel(r.area)}</span>
-                    {r.text}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {card.healthDays12m > 0 && <Row k="Behandlungstage 12 Mt." v={String(card.healthDays12m)} />}
-          </Section>
-
-          <Link to={`../tiere/${card.id}`} relative="path" className="flex min-h-11 items-center font-medium text-brand-700 underline">
-            Tierdetail öffnen →
-          </Link>
+        <div className={`mt-2 border-t pt-2 ${stall ? 'text-sm' : 'text-xs'}`} data-no-drag data-no-open>
+          <CardDetails
+            card={card}
+            moduleKey={moduleKey}
+            // mit dem Feld «Fleischwert» steht die Herleitung oben bei den Werten
+            meat={fields.includes('meat') ? null : meat}
+            verdict={verdict}
+            money={money}
+            onCarcass={fields.includes('meat') ? onCarcass : undefined}
+          />
         </div>
+      )}
+      {onToggle && (
+        // Tippziel 44 px: ragt nach oben und unten über die sichtbare Zeile hinaus
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-label={`${expanded ? 'Weniger' : 'Mehr'}: ${animalText({ lauf_nr: card.laufNr, ear_tag: card.earTag })}`}
+          title={expanded ? 'Zuklappen' : 'Geldbilanz, Trächtigkeit, Leistung und Gründe aufklappen'}
+          className="relative -mb-0.5 ml-auto flex h-5 w-20 items-center justify-end gap-1 text-[0.73rem] font-medium text-gray-600 before:absolute before:-bottom-2 before:-top-4 before:inset-x-0"
+        >
+          <span aria-hidden>{expanded ? '▴' : '▾'}</span> {expanded ? 'Weniger' : 'Mehr'}
+        </button>
       )}
     </div>
   )
@@ -809,60 +755,6 @@ function CardProps({
           </ChartTip>
         </div>
       )}
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <h4 className="mb-0.5 text-[0.73rem] font-semibold uppercase tracking-wide text-gray-500">{title}</h4>
-      <div className="space-y-0.5">{children}</div>
-    </div>
-  )
-}
-
-function Row({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="flex justify-between gap-2">
-      <span className="text-gray-500">{k}</span>
-      <span className="text-right text-gray-900">{v}</span>
-    </div>
-  )
-}
-
-/** Geldbilanz: schlachten jetzt gegen behalten bis zur Geburt; der Balken kippt zur besseren Seite. */
-function MoneyBalance({ money }: { money: { slaughter: number; keep: number; diff: number } }) {
-  const fr = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString('de-CH')} Fr.`
-  const max = Math.max(Math.abs(money.slaughter), Math.abs(money.keep), 1)
-  const w = (v: number) => `${Math.min(100, (Math.abs(v) / max) * 100)}%`
-  const slaughterBetter = money.diff > 0
-  return (
-    <div className="rounded-lg bg-gray-50 p-2" aria-label="Geldbilanz">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-gray-700">🥩 Schlachten jetzt</span>
-        <span className={`font-semibold tabular-nums ${money.slaughter >= 0 ? 'text-emerald-800' : 'text-red-800'}`}>{fr(money.slaughter)}</span>
-      </div>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-gray-700">🥛 Behalten bis zur Geburt</span>
-        <span className={`font-semibold tabular-nums ${money.keep >= 0 ? 'text-emerald-800' : 'text-red-800'}`}>{fr(money.keep)}</span>
-      </div>
-      <div className="mt-1.5 flex h-2.5 items-stretch" aria-hidden>
-        <div className="flex flex-1 justify-end rounded-l-full bg-white">
-          <div className={`h-full rounded-l-full ${money.keep >= 0 ? 'bg-emerald-500' : 'bg-red-500'}`} style={{ width: w(money.keep) }} />
-        </div>
-        <div className="w-0.5 bg-gray-500" />
-        <div className="flex-1 rounded-r-full bg-white">
-          <div className={`h-full rounded-r-full ${money.slaughter >= 0 ? 'bg-emerald-500' : 'bg-red-500'}`} style={{ width: w(money.slaughter) }} />
-        </div>
-      </div>
-      <div className="flex justify-between text-[0.73rem] text-gray-500">
-        <span>behalten</span>
-        <span>schlachten</span>
-      </div>
-      <p className={`mt-1 rounded px-1.5 py-0.5 text-[0.73rem] font-medium ${slaughterBetter ? 'bg-emerald-100 text-emerald-900' : 'bg-sky-100 text-sky-900'}`}>
-        {slaughterBetter ? `Schlachten bringt ≈ ${Math.round(money.diff).toLocaleString('de-CH')} Fr. mehr` : `Behalten bringt ≈ ${Math.round(-money.diff).toLocaleString('de-CH')} Fr. mehr`} (ohne Wert der nächsten Lämmer)
-      </p>
     </div>
   )
 }

@@ -49,6 +49,7 @@ export default function AnimalSheet({
   calc,
   infoLink,
   initialOpen = null,
+  onGroupChanged,
 }: {
   moduleKey: string
   ctx: AnimalContext
@@ -57,6 +58,8 @@ export default function AnimalSheet({
   calc: HerdCalc
   infoLink: (animalId: string) => string
   initialOpen?: ActionKey | null
+  /** Gruppenwechsel gespeichert (das Dashboard liest seine Spalten neu) */
+  onGroupChanged?: () => void
 }) {
   const species = speciesOf(moduleKey)
   const sheep = species === 'sheep'
@@ -327,6 +330,7 @@ export default function AnimalSheet({
               setOpen(null)
               setGroupVersion((v) => v + 1)
               setMsg(m)
+              onGroupChanged?.()
             }}
           />
         </Panel>

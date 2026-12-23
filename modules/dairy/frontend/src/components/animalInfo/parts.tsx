@@ -58,7 +58,7 @@ export function MoreLink({ to, children }: { to: string; children: ReactNode }) 
   )
 }
 
-const TREND_CLASS = { steigend: 'text-green-700', stabil: 'text-gray-600', fallend: 'text-red-700' } as const
+export const TREND_CLASS = { steigend: 'text-green-700', stabil: 'text-gray-600', fallend: 'text-red-700' } as const
 
 /** «Index 108 ↗»; Antippen zeigt Index Zellzahl, Vergleich mit Gleichaltrigen und Tendenz */
 export function IndexChip({ index }: { index: IndexInfo }) {

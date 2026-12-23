@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStallMode } from '@fmis/core/stallMode'
-import { animalText } from '@fmis/core/earTag'
+import { animalKey, animalText } from '@fmis/core/earTag'
 import { Link, useNavigationType, useSearchParams } from 'react-router-dom'
 import type { PGlite } from '@electric-sql/pglite'
 import { animalProvider, refreshHerdData, type AnimalRef } from '@fmis/core/animals'
@@ -26,6 +26,14 @@ import WeanOffer, { useWeanOffer } from '@fmis/tiere/components/WeanOffer'
 import MilkRecorderBox, { type SucklingLamb } from '../components/MilkRecorderBox'
 import { useQuery } from '../hooks/useQuery'
 import BoardCardView, { type CardLambValue } from '../components/BoardCardView'
+import BoardAnimalOverlay from '../components/BoardAnimalOverlay'
+import CardDetails from '../components/CardDetails'
+import { useCardSummary, type CardSummarySource } from '../hooks/useCardSummary'
+import { useInfoOverlay } from '../hooks/useInfoOverlay'
+import { useSelectionSettings } from '../hooks/useSelectionSettings'
+import { columnNeighbors } from '../lib/boardNeighbors'
+import { offspringBySire } from '../lib/cardSummary'
+import { rankLambs } from '../lib/lambSelection'
 import { DragGhost, useBoardDrag } from '../components/boardDrag'
 import { FALLBACK_MEAT_PRICES, MEAT_SPEC, meatLimits as buildMeatLimits, meatValue, sumMeat, MEAT_BANDS, MEAT_BAND_BAR, MEAT_BAND_LABEL, MEAT_BAR_MAX, type MeatLimit, type MeatSettings, type MeatValue } from '../lib/meatValue'
 import { asMeatValue, CATTLE_VALUE_SPEC, cattleBasis, cattleBoundary, cattleValue, type CattleSettings } from '../lib/carcassValue'
@@ -257,7 +265,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     if (!editGroup && !editList && !exportOnly) setRecorderFor(null)
   }, [editGroup, editList, exportOnly])
   const [cardFields, setCardFields] = useState<CardFieldKey[]>(() => loadCardFields(moduleKey))
-  // Kartenfelder «Nach Tier» (lib/cardProfiles.ts): Modus, Abweichungen je Profil, einmaliger Vorschlag
+  // Kartenmodus (lib/cardProfiles.ts): Kurzfassung der Tier-Info oder Felder je Tier; Abweichungen je Profil, einmaliger Vorschlag
   const [cardMode, setCardModeState] = useState<CardMode>(() => loadCardMode(moduleKey))
   const [profileOv, setProfileOv] = useState<ProfileOverrides>(() => loadProfileOverrides(moduleKey))
   const [modeHint, setModeHint] = useState(() => needsModeHint(moduleKey))
@@ -267,6 +275,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     answerModeHint(moduleKey, m)
     setModeHint(false)
   }
+  const short = cardMode === 'kurz'
   function changeProfileOv(next: ProfileOverrides) {
     setProfileOv(next)
     saveProfileOverrides(moduleKey, next)
@@ -288,7 +297,8 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   // Profil je Tier (trocken auch aus dem Trockenstellen) und seine Felder; «Eigene Auswahl»: dieselben für alle
   const profileById = useMemo(() => new Map(cards.map((c) => [c.id, cardProfile({ ...c, dry: c.dry || !!milkData?.dry.has(c.id) }, species)])), [cards, milkData, species])
   const fieldsByProfile = useMemo(() => Object.fromEntries(CARD_PROFILES.map((p) => [p, profileFields(p, species, profileOv)])) as Record<CardProfile, CardFieldKey[]>, [species, profileOv])
-  /** Felder, die auf irgendeiner Karte stehen können: dafür Daten laden und Einstellungen zeigen */
+  /** Felder, die auf irgendeiner Karte stehen können: dafür Daten laden und Einstellungen zeigen. Kurzfassung: die der
+   * Profile, damit Export und Einstellungen beim Wechsel des Modus nichts verlieren */
   const activeFields = useMemo<CardFieldKey[]>(
     () => (cardMode === 'eigene' ? cardFields : [...new Set([...new Set(profileById.values())].flatMap((p) => fieldsByProfile[p]))]),
     [cardMode, cardFields, profileById, fieldsByProfile],
@@ -380,7 +390,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     const add = (f: CardFieldKey[]) => (autoField && !f.includes(autoField) ? [...f, autoField] : f)
     return { eigene: add(cardFields), profile: Object.fromEntries(CARD_PROFILES.map((p) => [p, add(fieldsByProfile[p])])) as Record<CardProfile, CardFieldKey[]> }
   }, [autoField, cardFields, fieldsByProfile])
-  /** Felder auf der Karte eines Tiers */
+  /** Felder auf der Karte eines Tiers (Kurzfassung: nur für den Export) */
   const shownFor = useCallback((c: BoardCard) => (cardMode === 'eigene' ? shownFields.eigene : shownFields.profile[profileById.get(c.id) ?? 'galt']), [cardMode, shownFields, profileById])
   // Zucht-Mehrwert der Jungtiere aus der Abstammung (lib/lambValue.ts): Daten der Lämmerauswahl, nur wenn das Feld gewählt oder danach sortiert ist
   const lambValueOn = activeFields.includes('lambValue') || sort === 'lambValue'
@@ -400,6 +410,17 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     }
     return m
   }, [lambData, lambValueSet.base, milkFeedSrc.base.milkPrice])
+  // Kurzfassung: Index der Jungtiere aus der Abstammung (dieselben Daten wie der Zucht-Mehrwert, dieselbe Rechnung wie die
+  // Tier-Info; Inzucht zählt nicht zum Index) und Junge je Vater
+  const selection = useSelectionSettings(moduleKey, species)
+  const pedigreeIndexById = useMemo(() => {
+    const m = new Map<string, number>()
+    if (!short || !lambData || !selection.ready) return m
+    for (const l of rankLambs({ candidates: lambData.candidates, dams: lambData.dams, sireValues: lambData.sireValues, inbreeding: () => 0, decisions: new Map(), settings: selection.settings, today }))
+      if (l.animal_id && l.index != null) m.set(l.animal_id, l.index)
+    return m
+  }, [short, lambData, selection.ready, selection.settings, today])
+  const offspringByKey = useMemo(() => (short && data ? offspringBySire(data.context.values()) : new Map<string, number>()), [short, data])
   const builtinPresets = useMemo(() => boardPresets(species === 'sheep'), [species])
   const presetState = usePresets(`${moduleKey}_board`, builtinPresets)
   // Formeln der Vorschläge einmal zerlegen: Treffer je Vorschlag (Zähler) und Einfärben
@@ -562,9 +583,9 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   const growthOn = activeFields.includes('growth')
   const lambByAnimal = useMemo(() => {
     const m = new Map<string, Lamb>()
-    if (growthOn) for (const l of milkData?.lambs ?? []) if (l.animalId) m.set(l.animalId, l)
+    if (growthOn || short) for (const l of milkData?.lambs ?? []) if (l.animalId) m.set(l.animalId, l)
     return m
-  }, [growthOn, milkData])
+  }, [growthOn, short, milkData])
   // Ampel der Tageszunahme je Karte nach ihrer Gruppe
   const gainOf = useCallback((id: string) => gainSet.forGroup(groupOf(id)), [gainSet, groupOf])
   // Milch dieser Laktation (Minigrafik): Punkte je Tier, nur wenn das Feld irgendwo steht
@@ -578,6 +599,29 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
       }
     return m
   }, [milkCurveOn, milkData, cards, milkFeedOf])
+
+  /** Grundlagen der Kurzfassung; gerechnet wird je Karte (hooks/useCardSummary.ts), also nur in offenen Spalten */
+  const summarySource = (c: BoardCard): CardSummarySource | null =>
+    short
+      ? {
+          species,
+          today,
+          calving: terms.calving,
+          card: c,
+          ctx: data?.context.get(c.id),
+          dry: c.dry || !!milkData?.dry.has(c.id),
+          series: milkData?.series.get(c.id),
+          milkingsPerDay: milkFeedOf(c.id).milkingsPerDay,
+          thresholds: cullingSet.forGroup(current.get(c.id) ?? null),
+          gainLimits: gainOf(c.id),
+          rules: species === 'cattle' ? stallSet.forGroup(groupOf(c.id)) : null,
+          lamb: lambByAnimal.get(c.id) ?? null,
+          pedigreeIndex: pedigreeIndexById.get(c.id) ?? null,
+          // Schafe: der Wert richtet sich nur nach dem Alter und steht in den Spaltensummen
+          slaughterValue: species === 'cattle' ? (meatAll.get(c.id)?.net ?? null) : null,
+          offspring: offspringByKey.get(animalKey(c.earTag) ?? '') ?? 0,
+        }
+      : null
 
   // Werte aus Nebentabellen je Karte: dieselben Quellen für die Karte und den Export
   const cardExtras = useCallback(
@@ -767,7 +811,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
   }, [loading])
   useEffect(() => {
     if (loading || !jumpKey) return
-    if (jumpTier) setOpen((o) => (o.has(`${jumpKey}:${jumpTier}`) ? o : new Set([...o, `${jumpKey}:${jumpTier}`])))
+    if (jumpTier && !short) setOpen((o) => (o.has(`${jumpKey}:${jumpTier}`) ? o : new Set([...o, `${jumpKey}:${jumpTier}`])))
     const timers = [150, 600].map((ms) =>
       setTimeout(() => {
         const col = [...document.querySelectorAll<HTMLElement>('[data-drop-col]')].find((e) => e.dataset.dropCol === jumpKey)
@@ -784,6 +828,16 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
     // einmal je Sprung: nach dem Laden
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, jumpKey, jumpTier])
+  // Karte angetippt: Tier-Info über dem Dashboard
+  const info = useInfoOverlay()
+  const infoId = info.animalId
+  const infoCol = infoId ? columns.find((c) => c.key === info.columnKey) : undefined
+  const infoIds = infoCol ? columnCards(infoCol).map((c) => c.id) : []
+  // Reihenfolge, als das Tier zuletzt in der Spalte stand (lib/boardNeighbors.ts)
+  const infoOrder = useRef<string[]>([])
+  if (infoId && infoIds.includes(infoId)) infoOrder.current = infoIds
+  const infoCard = infoId ? cardById.get(infoId) : undefined
+
   const pending = draftSize(draft)
   // Knopf «Alle aufklappen»: alle Karten der sichtbaren, nicht eingeklappten Spalten
   const allCardKeys = shownColumns.filter((c) => !collapsed.has(c.key)).flatMap((c) => columnCards(c).map((x) => `${c.key}:${x.id}`))
@@ -901,11 +955,14 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
                   today={today}
                   result={results.get(c.id)}
                   selected={selected.has(c.id)}
-                  expanded={open.has(`${col.key}:${c.id}`)}
+                  expanded={!short && open.has(`${col.key}:${c.id}`)}
                   pendingTo={col.kind === 'group' && c.id in draft ? groupName(draft[c.id]) : null}
                   canDrag={true}
                   onSelect={() => setSelected((sel) => toggle(sel, c.id))}
-                  onToggle={() => setOpen((o) => toggle(o, `${col.key}:${c.id}`))}
+                  onOpen={() => info.open(c.id, col.key)}
+                  onToggle={short ? undefined : () => setOpen((o) => toggle(o, `${col.key}:${c.id}`))}
+                  summarySource={summarySource(c)}
+                  autoField={autoField}
                   onUndoDraft={() => setDraft((d) => clearTargets(d, [c.id]))}
                   onRemoveFromList={col.kind === 'list' ? () => void removeFromList(col.id!, c.id) : undefined}
                   groupChoices={col.kind === 'group' && canMove ? [...groups.filter((g) => g.id !== col.id).map((g) => ({ id: g.id as string | null, name: g.name })), ...(col.id ? [{ id: null, name: 'Ohne Gruppe' }] : [])] : undefined}
@@ -1071,15 +1128,18 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
             onProfileReset={(p) => changeProfileOv(setProfileFields(profileOv, p, species, PROFILE_DEFAULTS[p]))}
             profileCounts={profileCounts}
           />
-          <button
-            type="button"
-            onClick={() => setOpen(allCardsOpen ? new Set() : new Set(allCardKeys))}
-            aria-pressed={allCardsOpen}
-            title="Alle Karten auf- oder zuklappen (Geldbilanz, Trächtigkeit, Leistung, Ausmerzgründe)"
-            className="min-h-11 rounded-lg border-2 border-gray-300 bg-white px-3 text-sm"
-          >
-            {allCardsOpen ? '▴ Alle zuklappen' : '▾ Alle aufklappen'}
-          </button>
+          {/* die Kurzfassung hat nichts aufzuklappen: alles Weitere steht in der Tier-Info */}
+          {!short && (
+            <button
+              type="button"
+              onClick={() => setOpen(allCardsOpen ? new Set() : new Set(allCardKeys))}
+              aria-pressed={allCardsOpen}
+              title="Alle Karten auf- oder zuklappen (Geldbilanz, Trächtigkeit, Leistung, Ausmerzgründe)"
+              className="min-h-11 rounded-lg border-2 border-gray-300 bg-white px-3 text-sm"
+            >
+              {allCardsOpen ? '▴ Alle zuklappen' : '▾ Alle aufklappen'}
+            </button>
+          )}
           <button type="button" onClick={() => setShowColumns(true)} className="min-h-11 rounded-lg border-2 border-gray-300 bg-white px-3 text-sm">
             Spalten ({visibleColumns.length}/{columns.length})
           </button>
@@ -1112,7 +1172,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
               <>
                 Schlachtwert am <b>{cattleDate.split('-').reverse().join('.')}</b>
                 {cattleSettings.slaughterDate ? '' : ' (heute)'} (Grundwert; je Karte gelten die Werte ihrer Gruppe) · Proviande {cattlePrices.week ? `Woche ${cattlePrices.week}` : 'Woche 48/2026 (Ersatz, bis die Wochenpreise geladen sind)'}. Gewicht: jüngste eigene Schätzung oder Wägung, sonst nach Alter, Geschlecht und Rasse
-                {cattleData?.calibration.adult || cattleData?.calibration.calf ? ', angepasst an die eigenen Abrechnungen' : ''}; Klasse (CH-TAX): jüngste eigene Klassierung, sonst T3. Klassieren auf der aufgeklappten Karte, in der Tier-Info (＋ Erfassen) oder auf der Tierseite.
+                {cattleData?.calibration.adult || cattleData?.calibration.calf ? ', angepasst an die eigenen Abrechnungen' : ''}; Klasse (CH-TAX): jüngste eigene Klassierung, sonst T3. Klassieren in der Tier-Info (Karte antippen) oder auf der Tierseite.
               </>
             }
           >
@@ -1218,8 +1278,37 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         {shown.length} von {cards.length} {terms.plural}
       </p>
       <p className="hidden text-xs text-gray-600 sm:block">
-        {shown.length} von {cards.length} {terms.plural} sichtbar. Antippen klappt eine Karte auf, am Griff ⠿ ziehen verschiebt. Spalten: Griff ⠿ im Kopf ordnet um, ▾ klappt ein (gestapelt), ⋮ exportiert die Tiere der Spalte (TVD-Nummern, CSV oder PDF, auch zum Ausdrucken mit Notizspalte).
+        {shown.length} von {cards.length} {terms.plural} sichtbar. Antippen öffnet die Tier-Info{short ? '' : ', «Mehr» klappt die Karte auf'}, am Griff ⠿ ziehen verschiebt. Spalten: Griff ⠿ im Kopf ordnet um, ▾ klappt ein (gestapelt), ⋮ exportiert die Tiere der Spalte (TVD-Nummern, CSV oder PDF, auch zum Ausdrucken mit Notizspalte).
       </p>
+
+      {info.used && (
+        <BoardAnimalOverlay
+          moduleKey={moduleKey}
+          animalId={infoId}
+          card={infoCard}
+          columnTitle={infoCol?.title ?? null}
+          neighbors={columnNeighbors(infoIds, infoId ?? '', infoOrder.current)}
+          draftTo={infoId && infoId in draft ? groupName(draft[infoId]) : null}
+          details={
+            infoCard && (
+              <CardDetails
+                card={infoCard}
+                moduleKey={moduleKey}
+                // Rindvieh: der Schlachtwert steht im Blatt
+                meat={species === 'sheep' ? meatAll.get(infoCard.id) : null}
+                verdict={verdictById.get(infoCard.id)?.verdict}
+                money={verdictById.get(infoCard.id)?.money}
+                lambValue={infoCard.ageMonths != null && infoCard.ageMonths < 12 && infoCard.sex !== 'm' ? lambValueById.get(infoCard.id) : null}
+                inSheet
+              />
+            )
+          }
+          linkTo={info.linkTo}
+          onShow={info.show}
+          onClose={info.close}
+          onGroupChanged={() => void loadHerdData().then(setHerd)}
+        />
+      )}
 
       {choiceFor && (
         <ChoiceDialog
@@ -1312,9 +1401,9 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
       </div>
       {modeHint && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-sm text-gray-800" role="status">
-          <span className="min-w-0 flex-1">Neu: Karten zeigen je Tier das Wichtigste (Laktierende: Wägung und Gehalte, {species === 'sheep' ? 'Lämmer' : 'Kälber'}: Zunahmen).</span>
+          <span className="min-w-0 flex-1">Neu: Karten als Kurzfassung der Tier-Info, je nach Lebensphase das Wichtigste (Laktierende: Wägung und Milchkurve, {species === 'sheep' ? 'Lämmer' : 'Kälber'}: Gewicht und Zunahme).</span>
           <span className="flex gap-2">
-            <button type="button" onClick={() => setCardMode('tier')} className="min-h-11 rounded-lg bg-brand-700 px-3 font-semibold text-white">
+            <button type="button" onClick={() => setCardMode('kurz')} className="min-h-11 rounded-lg bg-brand-700 px-3 font-semibold text-white">
               Übernehmen
             </button>
             <button type="button" onClick={() => setCardMode('eigene')} className="min-h-11 rounded-lg border-2 border-gray-300 bg-white px-3">
@@ -1462,7 +1551,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
         return <GroupEditModal name={col.title} title={col.id ? undefined : col.title} exportBox={exportBox(col)} onClose={() => setExportOnly(null)} />
       })()}
 
-      {showLegend && <CardLegend species={species} onClose={() => setShowLegend(false)} />}
+      {showLegend && <CardLegend species={species} mode={cardMode} onClose={() => setShowLegend(false)} />}
 
       {showColumns && (
         <Modal title="Spalten" onClose={() => setShowColumns(false)}>
@@ -1619,7 +1708,10 @@ function ColumnCard({
   pendingTo,
   canDrag,
   onSelect,
+  onOpen,
   onToggle,
+  summarySource,
+  autoField,
   onUndoDraft,
   onRemoveFromList,
   groupChoices,
@@ -1652,7 +1744,12 @@ function ColumnCard({
   pendingTo: string | null
   canDrag: boolean
   onSelect: () => void
-  onToggle: () => void
+  onOpen: () => void
+  onToggle?: () => void
+  /** Kurzfassung statt Kartenfelder (null = Felder) */
+  summarySource: CardSummarySource | null
+  /** sortierter Wert: steht auch auf der Kurzfassung */
+  autoField: CardFieldKey | null
   onUndoDraft: () => void
   onRemoveFromList?: () => void
   groupChoices?: { id: string | null; name: string }[]
@@ -1674,6 +1771,8 @@ function ColumnCard({
   pointerDown: (cardId: string, handle: boolean) => (e: React.PointerEvent) => void
 }) {
   void col
+  const summary = useCardSummary(summarySource)
+  const shownFields = !summarySource ? fields : autoField && !(autoField === 'weight' && summary?.showsWeight) ? [autoField] : []
   return (
     <BoardCardView
       card={card}
@@ -1686,12 +1785,14 @@ function ColumnCard({
       pendingTo={pendingTo}
       canDrag={canDrag}
       onSelect={onSelect}
+      onOpen={onOpen}
       onToggle={onToggle}
+      summary={summary}
       onUndoDraft={pendingTo ? onUndoDraft : undefined}
       onRemoveFromList={onRemoveFromList}
       groupChoices={groupChoices}
       onMoveToGroup={onMoveToGroup}
-      meat={meat}
+      meat={summarySource ? null : meat}
       milkFeed={milkFeed}
       lastMilk={lastMilk ?? null}
       lambValue={lambValue ?? null}
@@ -1700,7 +1801,7 @@ function ColumnCard({
       gainLimits={gainLimits}
       milkFeedSettings={milkFeedSettings}
       meatLimits={meatLimits}
-      fields={fields}
+      fields={shownFields}
       verdict={verdict ?? null}
       money={money ?? null}
       onChoice={onChoice}

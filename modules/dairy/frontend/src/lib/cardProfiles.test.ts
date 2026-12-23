@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answerModeHint, cardProfile, cardProfiles, loadCardMode, loadProfileOverrides, needsModeHint, parseOverrides, profileDefaults, profileFields, saveCardMode, saveProfileOverrides, setProfileFields } from './cardProfiles'
+import { answerModeHint, cardProfile, cardProfiles, loadCardMode, loadProfileOverrides, needsModeHint, parseOverrides, profileDefaults, profileFields, resolveCardMode, saveCardMode, saveProfileOverrides, setProfileFields } from './cardProfiles'
 
 function memStore(init: Record<string, string> = {}) {
   const m = new Map(Object.entries(init))
@@ -93,12 +93,32 @@ describe('Vorgaben und Abweichungen', () => {
 })
 
 describe('Modus', () => {
-  it('ohne Modus: mit eigener Auswahl «eigene», sonst «tier»', () => {
-    expect(loadCardMode('m', memStore())).toBe('tier')
+  it('Auswahl: gespeicherter Modus gilt, sonst eigene Felder, angepasste Profile, Kurzfassung', () => {
+    const none = { mode: null, hasFields: false, hasOverrides: false }
+    expect(resolveCardMode(none)).toBe('kurz')
+    expect(resolveCardMode({ ...none, hasOverrides: true })).toBe('tier')
+    expect(resolveCardMode({ ...none, hasFields: true })).toBe('eigene')
+    // wie bis anhin: ohne Modus geht die eigene Auswahl vor
+    expect(resolveCardMode({ ...none, hasFields: true, hasOverrides: true })).toBe('eigene')
+    for (const mode of ['kurz', 'tier', 'eigene'] as const) expect(resolveCardMode({ mode, hasFields: true, hasOverrides: true })).toBe(mode)
+    expect(resolveCardMode({ ...none, mode: 'quatsch' })).toBe('kurz')
+    expect(resolveCardMode({ ...none, mode: 'quatsch', hasOverrides: true })).toBe('tier')
+  })
+  it('liest den Modus dieses Geräts', () => {
+    expect(loadCardMode('m', memStore())).toBe('kurz')
+    expect(loadCardMode('m', null)).toBe('kurz')
     expect(loadCardMode('m', memStore({ m_board_card_fields: '["milk"]' }))).toBe('eigene')
     expect(loadCardMode('m', memStore({ m_board_card_fields: '["milk"]', m_board_card_mode: 'tier' }))).toBe('tier')
-    expect(loadCardMode('m', memStore({ m_board_card_mode: 'quatsch' }))).toBe('tier')
-    expect(loadCardMode('m', null)).toBe('tier')
+    expect(loadCardMode('m', memStore({ m_board_card_profiles: '{"lamm":{"plus":["zw"],"minus":[]}}' }))).toBe('tier')
+    // die unveränderte alte Vorgabe ist keine eigene Wahl
+    expect(loadCardMode('m', memStore({ m_board_card_fields: '["milk","scc","spark"]' }))).toBe('kurz')
+    expect(loadCardMode('m', memStore({ m_board_card_fields: '["milk","scc"]' }))).toBe('eigene')
+    // ohne wirksame Abweichung zählt der Schlüssel nicht
+    expect(loadCardMode('m', memStore({ m_board_card_profiles: '{"lamm":{"plus":[],"minus":[]}}' }))).toBe('kurz')
+    const s = memStore({ m_board_card_profiles: '{"lamm":{"plus":["zw"],"minus":[]}}' })
+    saveCardMode('m', 'kurz', s)
+    expect(loadCardMode('m', s)).toBe('kurz')
+    expect(loadProfileOverrides('m', s)).toEqual({ lamm: { plus: ['zw'], minus: [] } })
   })
   it('Vorschlag nur mit eigener Auswahl, ohne Modus und nur einmal', () => {
     expect(needsModeHint('m', memStore())).toBe(false)

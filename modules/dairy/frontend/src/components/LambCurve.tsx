@@ -27,7 +27,7 @@ export default function LambCurve({
   compact?: boolean
   /** kleine Fassung: letzte Zunahme als Zahl daneben */
   showGain?: boolean
-  /** grosse Fassung: Höhe in px */
+  /** Höhe in px (kleine Fassung höchstens 40) */
   height?: number
   /** grosse Fassung: eine Farbe statt der Ampel (ausgewachsene Tiere, die Ampel gilt für Jungtiere) */
   color?: string
@@ -36,7 +36,7 @@ export default function LambCurve({
   const curve = useMemo(() => buildCurve(lamb, preview), [lamb, preview])
   const [ref, measured] = useWidth<HTMLSpanElement>(340)
   const W = compact ? 120 : measured
-  const H = compact ? 40 : height
+  const H = compact ? Math.min(40, height) : height
   const box = compact ? { width: W, height: H, padL: 4, padR: 4, padT: 5, padB: 5 } : { width: W, height: H, padL: 16, padR: 16, padT: 16, padB: 30, weekLabelGap: 34, ageLabelGap: 38 }
   const L: CurveLayout = useMemo(() => layoutCurve(curve, box), [curve, box.width, box.height]) // eslint-disable-line react-hooks/exhaustive-deps
   const last = lastSegment(curve)
