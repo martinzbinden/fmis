@@ -25,6 +25,7 @@ import { useCalcSet } from '../hooks/useCalcSet'
 import { cullingInput } from '../lib/herdContext'
 import GroupJump from '../components/GroupJump'
 import CaptureMenu from '../components/CaptureMenu'
+import SlaughterBox from '../components/SlaughterBox'
 import GroupChangePicker from '../components/GroupChangePicker'
 import { useHasPermission } from '@fmis/core/AuthContext'
 import { animalLink, animalProvider } from '@fmis/core/animals'
@@ -402,6 +403,8 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
               </div>
             )}
 
+            {/* Rindvieh: Schlachtwert, messen und vormerken gleich hier, auch im Kalender (Blatt über der Liste) */}
+            {species === 'cattle' && !inactive && <SlaughterBox key={a.id} moduleKey={moduleKey} animalId={a.id} label={nameOf(a)} cattle markable={a.sex !== 'm'} />}
             <div className="grid grid-cols-2 gap-1.5">
               <Tile label="Abstammung" to={`../tiere/${a.id}#abstammung`}>
                 {/* Vater und Mutter je mit eigenem Link (Tier-Info bzw. Stammbaum), über dem Link der Kachel */}
@@ -508,6 +511,8 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
                 )}
               </Tile>
             </div>
+
+            {species === 'sheep' && !inactive && !lamb && a.sex !== 'm' && <SlaughterBox key={a.id} moduleKey={moduleKey} animalId={a.id} label={nameOf(a)} cattle={false} markable />}
 
             {descendants.length > 0 && (
               <section className="rounded-lg bg-white px-2.5 py-1.5 shadow-sm">

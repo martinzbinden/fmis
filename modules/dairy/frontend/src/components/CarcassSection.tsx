@@ -22,19 +22,27 @@ const field = 'min-h-11 rounded-lg border border-gray-300 px-2 py-1.5 text-base'
 const chip = (on: boolean) => `min-h-11 rounded-lg border px-3 text-sm ${on ? 'border-brand-700 bg-brand-50 font-semibold text-brand-900' : 'border-gray-300 bg-white text-gray-800'}`
 const fr = (v: number) => Math.round(v).toLocaleString('de-CH')
 
-/** Tierseite Rindvieh: geschätzter Schlachtwert mit Grundlagen, eigene Gewichts- und CH-TAX-Schätzungen. */
-export default function CarcassSection({ moduleKey, animalId }: { moduleKey: string; animalId: string }) {
+/** Geschätzter Schlachtwert eines Rinds mit seinen Messungen (Tierseite und Tier-Info); undefined = lädt. */
+export function useCarcassValue(moduleKey: string, animalId: string) {
   const { prices, week } = useCattlePrices()
   // Werte «Schlachtwert» der heutigen Gruppe des Tiers, sonst Grundwert (lib/carcassValue.ts CATTLE_VALUE_SPEC)
   const settings = useCalcSet(CATTLE_VALUE_SPEC, moduleKey, speciesOf(moduleKey), useHerdCalc({ members: true })).forAnimal(animalId)
   const date = settings.slaughterDate || localTodayIso()
   const { data } = useQuery((pg) => Promise.all([loadCattleData(pg, prices), loadEstimates(pg, animalId), loadAnimalWeights(pg, animalId)]), [prices, animalId])
-  const [dialog, setDialog] = useState<'gewicht' | 'chtax' | null>(null)
-  if (!data) return <p className="text-sm text-gray-500">Lädt…</p>
+  if (!data) return undefined
   const [cattle, history, weights] = data
   const input = cattle.inputs.get(animalId)
   const v = input ? cattleValue(input, date, prices, settings, cattle.calibration) : null
   const limit = input ? cattleBoundary(input, localTodayIso(), prices, settings, cattle.calibration) : null
+  return { v, limit, history, weights, settings, date, week }
+}
+
+/** Tierseite Rindvieh: geschätzter Schlachtwert mit Grundlagen, eigene Gewichts- und CH-TAX-Schätzungen. */
+export default function CarcassSection({ moduleKey, animalId }: { moduleKey: string; animalId: string }) {
+  const value = useCarcassValue(moduleKey, animalId)
+  const [dialog, setDialog] = useState<'gewicht' | 'chtax' | null>(null)
+  if (!value) return <p className="text-sm text-gray-500">Lädt…</p>
+  const { v, limit, history, weights, settings, date, week } = value
   return (
     <div className="space-y-3 text-sm">
       {!v ? (

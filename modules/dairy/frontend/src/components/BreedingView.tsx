@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import AnimalTag from '@fmis/core/AnimalTag'
 import { animalText } from '@fmis/core/earTag'
@@ -14,8 +14,10 @@ import { shiftText } from '../lib/gestationHint'
 export default function BreedingView({ list, species, today, tier, onFocus }: { list: BreedingList; species: Species; today: string; tier: string | null; onFocus: (id: string | null) => void }) {
   const sheep = species === 'sheep'
   const word = sheep ? { birth: 'Ablammung', service: 'Belegung', toServe: 'Zu belegen', soon: 'Bald zu belegen' } : { birth: 'Abkalbung', service: 'Besamung', toServe: 'Zu besamen', soon: 'Bald zu besamen' }
-  const [picking, setPicking] = useState(false)
-  const [picked, setPicked] = useState<Set<string>>(new Set())
+  // begonnene Auswahl bleibt, auch wenn man zwischendurch eine andere Seite öffnet (nur diese Sitzung)
+  const [picked, setPicked] = useState<Set<string>>(() => readPicked(species))
+  const [picking, setPicking] = useState(() => list.due.some((e) => picked.has(e.animal.id)))
+  useEffect(() => writePicked(species, picked), [species, picked])
   // nur Tiere, die noch in der Liste stehen (anderer Stall, inzwischen belegt)
   const chosen = list.due.filter((e) => picked.has(e.animal.id)).map((e) => e.animal.id)
   const toggle = (id: string) =>
@@ -183,6 +185,25 @@ export default function BreedingView({ list, species, today, tier, onFocus }: { 
       {rest && <p className="px-1 text-sm text-gray-600">Dazu {rest}.</p>}
     </div>
   )
+}
+
+const pickedKey = (species: Species) => `fmis_belegen_auswahl_${species}`
+
+function readPicked(species: Species): Set<string> {
+  try {
+    return new Set((sessionStorage.getItem(pickedKey(species)) ?? '').split(',').filter(Boolean))
+  } catch {
+    return new Set()
+  }
+}
+
+function writePicked(species: Species, picked: ReadonlySet<string>) {
+  try {
+    if (picked.size) sessionStorage.setItem(pickedKey(species), [...picked].join(','))
+    else sessionStorage.removeItem(pickedKey(species))
+  } catch {
+    // Auswahl gilt dann nur, solange die Ansicht offen ist
+  }
 }
 
 function Badge({ count, tone = 'bg-gray-600' }: { count: number; tone?: string }) {

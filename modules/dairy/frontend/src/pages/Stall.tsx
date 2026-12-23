@@ -387,7 +387,8 @@ function StallPage({ moduleKey }: { moduleKey: string }) {
       )}
 
       {infoOpen && (
-        <div className="fixed inset-x-0 z-10 flex max-h-[55vh] flex-col rounded-t-2xl border-t-2 border-brand-700 bg-gray-100 shadow-[0_-4px_12px_rgba(0,0,0,0.15)] lg:left-52" style={{ bottom }}>
+        // offener Dialog (Messen, CH-TAX): Blatt über die Fussleiste heben, sonst verdeckt sie «Speichern»
+        <div className="fixed inset-x-0 z-10 has-[[role=dialog]]:z-30 flex max-h-[55vh] flex-col rounded-t-2xl border-t-2 border-brand-700 bg-gray-100 shadow-[0_-4px_12px_rgba(0,0,0,0.15)] lg:left-52" style={{ bottom }}>
           <div className="flex items-center justify-between px-3 pt-2">
             <span className="text-sm font-semibold text-gray-700">Tier-Info</span>
             <button type="button" onClick={() => setInfoOpen(false)} aria-label="Tier-Info ausblenden" className="grid h-10 w-10 place-items-center rounded-full text-lg active:bg-gray-200">

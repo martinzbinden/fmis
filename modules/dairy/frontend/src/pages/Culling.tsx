@@ -149,7 +149,8 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
       const input = cattle?.inputs.get(id)
       return input ? cattleBoundary({ ...input, expectedCalving: input.calved ? null : expectedBirth }, todayIso(), cattlePrices.prices, cattleSet.forAnimal(id), cattle?.calibration) : null
     }
-    const contexts = [...data.values()].filter((c) => c.animal.status === 'aktiv' && c.animal.sex !== 'm' && ((c.lactationNumber ?? 0) > 0 || c.pregnancy != null))
+    // Rinder ohne Laktation nur, wenn sie zum Schlachten vorgemerkt sind (Tier-Info, components/SlaughterBox.tsx)
+    const contexts = [...data.values()].filter((c) => c.animal.status === 'aktiv' && c.animal.sex !== 'm' && ((c.lactationNumber ?? 0) > 0 || c.pregnancy != null || marks?.get(c.animal.id) === 'schlachten'))
     const totalBvOf = (c: (typeof contexts)[number]) => {
       const bv = latestValues(c.breedingValues)
       return species === 'sheep' ? (bv.gzw ?? null) : (bv.iset ?? null)
@@ -203,9 +204,9 @@ export default function Culling({ moduleKey }: { moduleKey: string }) {
       })
       .map((r) => ({ ...r, milkFeedPoints: milkFeedPoints(r.milkFeed.balance, r.milkFeedSettings.frPerPoint) }))
       .sort((a, b) => b.score - a.score || b.reasons.length - a.reasons.length || a.label.localeCompare(b.label))
-  }, [data, thresholdSet, species, milkData, milkFeedSrc, stallSet, cattle, cattlePrices.prices, cattleSet])
+  }, [data, thresholdSet, species, milkData, milkFeedSrc, stallSet, cattle, cattlePrices.prices, cattleSet, marks])
 
-  const flagged = rows.filter((r) => r.reasons.some((x) => x.weight > 0))
+  const flagged = rows.filter((r) => r.reasons.some((x) => x.weight > 0) || marks?.get(r.id) === 'schlachten')
   const visible = showAll || (jumpTo && !flagged.some((r) => r.id === jumpTo)) ? rows : flagged
   useJumpTo(!!data, jumpTo ? `tier-${jumpTo}` : null)
 
