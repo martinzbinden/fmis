@@ -197,28 +197,31 @@ export default function RotationTimeline({
           return (
             <div key={lineage.lineage_id} className="flex border-b last:border-0">
               <div
-                className="sticky left-0 z-10 flex shrink-0 items-center gap-1 bg-white p-2 text-xs font-medium text-gray-800"
+                className="sticky left-0 z-10 flex shrink-0 items-center gap-1 bg-white p-2 text-xs font-medium text-gray-800 touch:gap-0 touch:py-0 touch:pl-0 touch:pr-1"
                 style={{ width: LABEL_COL_WIDTH }}
                 title={lineage.flurname ?? undefined}
               >
                 {onToggle && (
-                  <input
-                    type="checkbox"
-                    checked={selected?.has(lineage.lineage_id) ?? false}
-                    onChange={() => onToggle(lineage.lineage_id)}
-                    className="h-4 w-4 shrink-0"
-                    aria-label={`${lineage.flurname ?? lineage.kultur_name_de ?? lineage.kultur_code} zum Planen auswählen`}
-                  />
+                  <label className="flex shrink-0 cursor-pointer items-center touch:min-w-11 touch:justify-center">
+                    <input
+                      type="checkbox"
+                      checked={selected?.has(lineage.lineage_id) ?? false}
+                      onChange={() => onToggle(lineage.lineage_id)}
+                      className="h-4 w-4 shrink-0"
+                      aria-label={`${lineage.flurname ?? lineage.kultur_name_de ?? lineage.kultur_code} zum Planen auswählen`}
+                    />
+                  </label>
                 )}
-                <span className="min-w-0 flex-1 truncate">
+                {/* Name öffnet die Details; am Touch-Gerät ersetzt er das ☰, sonst wären die Flächen zu klein */}
+                <button type="button" onClick={() => onOpenDetails(lineage)} className="min-w-0 flex-1 truncate text-left touch:pl-2">
                   {lineage.flurname ?? lineage.kultur_name_de ?? lineage.kultur_code}
-                </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => onFocusMap(lineage)}
                   title="Auf Karte zeigen"
                   aria-label="Auf Karte zeigen"
-                  className="rounded p-1 text-sm leading-none active:bg-gray-100"
+                  className="rounded p-1 text-sm leading-none active:bg-gray-100 touch:min-w-12 touch:text-lg"
                 >
                   🌐
                 </button>
@@ -227,7 +230,7 @@ export default function RotationTimeline({
                   onClick={() => onOpenDetails(lineage)}
                   title="Details"
                   aria-label="Details"
-                  className="rounded p-1 text-sm leading-none text-gray-500 active:bg-gray-100"
+                  className="rounded p-1 text-sm leading-none text-gray-500 active:bg-gray-100 touch:hidden"
                 >
                   ☰
                 </button>
@@ -235,7 +238,7 @@ export default function RotationTimeline({
               <div
                 className="relative flex-1"
                 style={{
-                  height: rowHeight,
+                  minHeight: rowHeight,
                   backgroundImage: `repeating-linear-gradient(to right, #f3f4f6 0, #f3f4f6 1px, transparent 1px, transparent ${YEAR_COL_WIDTH}px)`,
                 }}
               >

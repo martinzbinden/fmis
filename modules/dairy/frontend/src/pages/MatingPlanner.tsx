@@ -102,7 +102,7 @@ export default function MatingPlanner({ moduleKey }: { moduleKey: string }) {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder={`${terms.plural} filtern (Laufnummer, Name, Ohrmarke)`}
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm touch:min-h-12"
         />
       </div>
 

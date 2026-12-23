@@ -74,7 +74,7 @@ export default function MedicationReference() {
   return (
     <div className="mx-auto max-w-lg space-y-4 p-4 pb-24">
       <div>
-        <Link to="/livestock/medikamente" className="text-sm text-brand-700">
+        <Link to="/livestock/medikamente" className="text-sm text-brand-700 touch:inline-flex touch:min-h-12 touch:items-center">
           ← Medikamente erfassen
         </Link>
         <h1 className="mt-1 text-xl font-bold text-gray-800">Medikamenten-Referenz</h1>
@@ -193,12 +193,12 @@ export default function MedicationReference() {
                     {r.verified_at ? `zuletzt geprüft ${fmtDate(r.verified_at)}` : 'noch nie geprüft'}
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-col items-end gap-1 text-xs">
+                <div className="flex shrink-0 flex-col items-end gap-1 text-xs touch:gap-2">
                   <a
                     href={lookupUrl(r.name)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-brand-700"
+                    className="text-brand-700 touch:inline-flex touch:min-h-12 touch:items-center"
                   >
                     🔗 nachschlagen
                   </a>
@@ -215,7 +215,7 @@ export default function MedicationReference() {
                   >
                     Bearbeiten
                   </button>
-                  <button type="button" onClick={() => deleteReference(r)} className="text-red-600">
+                  <button type="button" onClick={() => deleteReference(r)} className="text-red-600 touch:mt-2">
                     Löschen
                   </button>
                 </div>

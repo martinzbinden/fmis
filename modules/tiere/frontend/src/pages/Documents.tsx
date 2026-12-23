@@ -264,10 +264,10 @@ export default function Documents() {
           </button>
           {canWrite && (
             <>
-              <button type="button" onClick={() => setEditing({ id: d.id, meta: { title: d.title, source: d.source ?? '', topic: d.topic, url: d.url ?? '', kind: d.kind, form_key: d.form_key, edition: d.edition ?? '' } })} aria-label={`«${d.title}» bearbeiten`} className="min-h-11 shrink-0 rounded-lg px-2.5 text-gray-700">
+              <button type="button" onClick={() => setEditing({ id: d.id, meta: { title: d.title, source: d.source ?? '', topic: d.topic, url: d.url ?? '', kind: d.kind, form_key: d.form_key, edition: d.edition ?? '' } })} aria-label={`«${d.title}» bearbeiten`} className="min-h-11 shrink-0 rounded-lg px-2.5 text-gray-700 touch:min-w-12">
                 ✎
               </button>
-              <button type="button" onClick={() => remove(d)} aria-label={`«${d.title}» entfernen`} className="min-h-11 shrink-0 rounded-lg px-2.5 text-red-700">
+              <button type="button" onClick={() => remove(d)} aria-label={`«${d.title}» entfernen`} className="min-h-11 shrink-0 rounded-lg px-2.5 text-red-700 touch:ml-3 touch:min-w-12">
                 ✕
               </button>
             </>

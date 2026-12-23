@@ -7,14 +7,14 @@ export default function GridViewToggle() {
       <button
         type="button"
         onClick={() => setView('neu')}
-        className={`px-2 py-1 font-medium ${view === 'neu' ? 'bg-brand-600 text-white' : 'text-gray-600'}`}
+        className={`px-2 py-1 font-medium touch:min-w-14 ${view === 'neu' ? 'bg-brand-600 text-white' : 'text-gray-600'}`}
       >
         Neu
       </button>
       <button
         type="button"
         onClick={() => setView('klassisch')}
-        className={`px-2 py-1 font-medium ${view === 'klassisch' ? 'bg-brand-600 text-white' : 'text-gray-600'}`}
+        className={`px-2 py-1 font-medium touch:min-w-14 ${view === 'klassisch' ? 'bg-brand-600 text-white' : 'text-gray-600'}`}
       >
         Klassisch
       </button>

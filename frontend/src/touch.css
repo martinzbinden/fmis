@@ -1,0 +1,58 @@
+/* Tippflächen am Touch-Gerät (Handy, Tablet): für grosse Hände und Handschuhe mindestens 48 px hoch. Am PC (Maus) gilt
+   nichts davon, die Dichte bleibt.
+
+   Wo: in allen Elementen mit data-tippflaechen (core Layout, PageShell, Import), d.h. überall ausser im
+   Milchvieh-Modul: dort sind die Höhen je Seite auf einen Handy-Bildschirm abgestimmt.
+
+   Wie:
+   - Grundwert mit :where() (Gewicht null): jede Tailwind-Klasse am Element (min-h-*, p-*, flex …) geht vor.
+   - Kleinere Angaben (min-h-6 bis min-h-11, Bausteine .btn/.chip/.inp des Wiesenjournals) werden auf 48 px angehoben.
+   - Ausgenommen: Rasterzellen (role=grid), Karte (leaflet), absolut gesetzte Balken und Zellen, Schalter (role=switch,
+     eigene Form) und alles in einem Element mit der Klasse .tipp-dicht.
+   Tailwind-Klassen stehen hier als [class~='…']: als .min-h-11 geschrieben, würde @apply (agff.css) diese Regeln kopieren.
+   Einzelne Stellen: Variante touch: in Tailwind (tailwind.config.js), z.B. touch:min-w-12. */
+@media screen and (pointer: coarse) {
+  :where([data-tippflaechen] :is(button, [role='button'], select, summary, input:not([type='checkbox'], [type='radio'], [type='hidden'])):not([class~='absolute'], [class~='sr-only'], .treffer, [role='switch'], [role='gridcell'], [tabindex='-1'], .tipp-dicht, .tipp-dicht *, [role='grid'] *, .leaflet-container *)) {
+    min-height: 3rem;
+  }
+  /* Aufklapper ohne eigenen Innenabstand: Text in der Mitte der Fläche */
+  :where([data-tippflaechen] summary:not(.tipp-dicht *)) {
+    padding-block: 0.75rem;
+  }
+
+  [data-tippflaechen] :is(button, a, select, summary, input, label, [role='button']):is([class~='min-h-6'], [class~='min-h-7'], [class~='min-h-8'], [class~='min-h-9'], [class~='min-h-10'], [class~='min-h-11'], .btn, .btn-primary, .chip, .inp, .link-btn):not([class~='sr-only'], [tabindex='-1'], .tipp-dicht, .tipp-dicht *, [role='grid'] *, .leaflet-container *) {
+    min-height: 3rem;
+  }
+  /* Symbolknöpfe: gleich breit wie hoch. Nur wo das Element schon eine Breite angibt; bei Textknöpfen würde eine
+     Mindestbreite das Schrumpfen unter die Wortlänge erlauben. Seiten aus dem AGFF-Spiegel bleiben bei 44 px Breite,
+     ihre Knopfzeilen sind bei 375 px knapp. */
+  [data-tippflaechen] :is(button, a):is([class~='min-w-10'], [class~='min-w-11'], [class~='w-9'], [class~='w-10'], [class~='w-11']):not([class~='absolute'], [tabindex='-1'], .tipp-dicht, .tipp-dicht *, .agff-journal *, .leaflet-container *) {
+    min-width: 3rem;
+  }
+
+  /* Kontrollkästchen: die ganze Zeile mit der Beschriftung ist die Tippfläche */
+  :where([data-tippflaechen] label:has(> input[type='checkbox'], > input[type='radio'])) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  [data-tippflaechen] label:has(> input[type='checkbox'], > input[type='radio']):not(.tipp-dicht, .tipp-dicht *, [role='grid'] *) {
+    min-height: 3rem;
+    align-items: center;
+  }
+  [data-tippflaechen] :is(input[type='checkbox'], input[type='radio']):not([class~='sr-only'], .tipp-dicht *, [role='grid'] *) {
+    width: 1.5rem;
+    height: 1.5rem;
+    flex-shrink: 0;
+  }
+
+  /* Links im Fliesstext: Fläche oben und unten etwas grösser, ohne die Zeilen auseinanderzuziehen */
+  :where([data-tippflaechen] a:not([class~='absolute'], [class~='sr-only'], .tipp-dicht *, [role='grid'] *, .leaflet-container *)) {
+    padding-block: 0.5rem;
+  }
+
+  /* Umbrechende Knopfreihen: mindestens 8 px Abstand */
+  [data-tippflaechen] [class~='flex-wrap']:is([class~='gap-0.5'], [class~='gap-1'], [class~='gap-1.5']):has(> :is(button, a) + :is(button, a)):not(.tipp-dicht, .tipp-dicht *, [role='grid'] *) {
+    gap: 0.5rem;
+  }
+}

@@ -385,7 +385,7 @@ export default function BirthEntry({ moduleKey }: { moduleKey: string }) {
                 key={n}
                 type="button"
                 onClick={() => setCount(n)}
-                className={`px-4 py-2 text-base font-semibold ${offspring.length === n ? 'bg-brand-700 text-white' : 'text-gray-700'}`}
+                className={`px-4 py-2 text-base font-semibold touch:min-h-12 touch:min-w-14 ${offspring.length === n ? 'bg-brand-700 text-white' : 'text-gray-700'}`}
               >
                 {n}
               </button>

@@ -234,10 +234,10 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
       <div className="flex items-baseline justify-between gap-2">
         <PageTitle icon="selektion">Selektion {sheep ? 'Lämmer' : 'Kälber'}</PageTitle>
         <div className="flex gap-2 print:hidden">
-          <button type="button" onClick={exportCsv} className="link-btn rounded border border-gray-300 px-2 py-1 text-xs text-gray-600">
+          <button type="button" onClick={exportCsv} className="link-btn rounded border border-gray-300 px-2 py-1 text-xs text-gray-600 touch:min-h-12 touch:min-w-12">
             CSV
           </button>
-          <button type="button" onClick={() => window.print()} className="link-btn rounded border border-gray-300 px-2 py-1 text-xs text-gray-600">
+          <button type="button" onClick={() => window.print()} className="link-btn rounded border border-gray-300 px-2 py-1 text-xs text-gray-600 touch:min-h-12">
             Drucken
           </button>
         </div>
@@ -251,7 +251,7 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
       </p>
 
       <div className="flex flex-wrap items-center gap-2 print:hidden">
-        <select value={sexFilter} onChange={(e) => setSexFilter(e.target.value as SexFilter)} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+        <select value={sexFilter} onChange={(e) => setSexFilter(e.target.value as SexFilter)} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm touch:min-h-12">
           <option value="w">weiblich</option>
           <option value="m">männlich</option>
           <option value="alle">alle</option>
@@ -259,7 +259,7 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
         <select
           value={decisionFilter}
           onChange={(e) => setDecisionFilter(e.target.value as DecisionFilter)}
-          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm touch:min-h-12"
         >
           <option value="alle">alle Entscheide</option>
           <option value="offen">offen, ohne Zucht/Mast ({count('offen')})</option>
@@ -269,7 +269,7 @@ export default function LambSelection({ moduleKey }: { moduleKey: string }) {
             </option>
           ))}
         </select>
-        <button type="button" onClick={() => setShowSettings((v) => !v)} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700">
+        <button type="button" onClick={() => setShowSettings((v) => !v)} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 touch:min-h-12">
           ⚙ Gewichtung und Geldwert
         </button>
       </div>

@@ -95,7 +95,7 @@ export default function History({ moduleKey }: { moduleKey: string }) {
       </div>
       <div className="mt-1 font-semibold text-gray-800">
         {link ? (
-          <Link to={link} className="-my-2 inline-flex min-h-10 items-center text-brand-700">
+          <Link to={link} className="-my-2 inline-flex min-h-10 items-center text-brand-700 touch:-my-1 touch:min-h-12">
             {label}
           </Link>
         ) : (
@@ -120,7 +120,7 @@ export default function History({ moduleKey }: { moduleKey: string }) {
         <select
           value={tableFilter}
           onChange={(e) => setTableFilter(e.target.value)}
-          className="rounded border border-gray-300 px-3 py-2 text-sm"
+          className="rounded border border-gray-300 px-3 py-2 text-sm touch:min-h-12"
         >
           <option value="">Alle Bereiche</option>
           {availableTables.map((t) => (
@@ -136,7 +136,7 @@ export default function History({ moduleKey }: { moduleKey: string }) {
           onFocus={filterFocus}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="min-w-0 flex-1 rounded border border-gray-300 px-3 py-2 text-sm"
+          className="min-w-0 flex-1 rounded border border-gray-300 px-3 py-2 text-sm touch:min-h-12"
         />
       </div>
 

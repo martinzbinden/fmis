@@ -564,7 +564,7 @@ function DeclarationRow({
             </button>
           )}
           {canWrite && r.source === 'plan' && !superseded && (
-            <button type="button" onClick={onEditPlan} className="ml-1 min-h-11 rounded-lg border border-gray-300 px-2 text-xs text-gray-700" aria-label={`Planung ${r.jahr} ändern`}>
+            <button type="button" onClick={onEditPlan} className="ml-1 min-h-11 rounded-lg border border-gray-300 px-2 text-xs text-gray-700 touch:ml-2" aria-label={`Planung ${r.jahr} ändern`}>
               Ändern
             </button>
           )}
@@ -574,7 +574,7 @@ function DeclarationRow({
               onClick={() =>
                 void undoAction(`Planung gelöscht: ${name} ${r.jahr}`, () => softDeleteRow('field_declarations', r.id)).catch((e) => notifyError(errorText(e)))
               }
-              className="ml-1 inline-grid min-h-11 min-w-11 place-items-center rounded-lg text-lg text-red-700 active:bg-red-50"
+              className="ml-1 inline-grid min-h-11 min-w-11 place-items-center rounded-lg text-lg text-red-700 active:bg-red-50 touch:ml-4"
               aria-label={`Planung ${r.jahr} löschen`}
             >
               ×
@@ -629,7 +629,7 @@ function DatesEditor({ row, onDone }: { row: FieldDeclaration; onDone: () => voi
           Ernte
           <input type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} className={input} />
         </label>
-        <div className="flex gap-1">
+        <div className="flex gap-1 touch:gap-2">
           <button type="button" onClick={onDone} className={`${ICON_BTN} border-gray-400 text-gray-700`} aria-label="Abbrechen" title="Abbrechen">
             ✕
           </button>

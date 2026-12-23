@@ -1,5 +1,7 @@
 /* Bausteine des AGFF-Wiesenjournals (.btn, .chip, .card, .inp, Druckformat), gespiegelt: tools/agff_journal.py */
 @import '../../modules/wiesenjournal/frontend/src/agff/agff.css';
+/* Tippflächen am Touch-Gerät (alle Module ausser Milchvieh) */
+@import './touch.css';
 
 @tailwind base;
 @tailwind components;

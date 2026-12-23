@@ -166,7 +166,7 @@ export default function FilterModal<R>({
               onClick={() => {
                 if (window.confirm(`Filter «${initial.name}» löschen?`)) onDelete()
               }}
-              className="min-h-12 rounded-lg border border-red-300 px-4 font-medium text-red-700"
+              className="min-h-12 rounded-lg border border-red-300 px-4 font-medium text-red-700 touch:ml-2"
             >
               Löschen
             </button>

@@ -432,7 +432,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
   if (loading && !data) return <p className="text-center text-gray-500">Lädt…</p>
   if (data && all.length === 0) return <p className="text-center text-gray-500">{only ? 'Keine Laktationen für diese Auswahl.' : <>Keine Laktationsdaten. {terms.importHint}</>}</p>
 
-  const select = 'rounded border border-gray-300 bg-white px-2 py-1.5 text-sm'
+  const select = 'rounded border border-gray-300 bg-white px-2 py-1.5 text-sm touch:min-h-12'
   const filtered = (!only && filter.search) || filter.status !== 'alle' || filter.parity !== 'alle' || filter.year || (!only && !filter.activeOnly) || filter.curve
   const activeFilters = [filter.status !== 'alle', filter.parity !== 'alle', !!filter.year, !!filter.curve, !only && !filter.activeOnly].filter(Boolean).length
   const metricUnit = metric === 'fe' ? 'kg F+E' : 'kg Milch'
@@ -447,7 +447,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
               placeholder="Suche: Laufnummer, Name, Ohrmarke"
               value={filter.search}
               onChange={(e) => setFilter({ search: e.target.value })}
-              className="min-w-[12rem] flex-1 rounded border border-gray-300 px-3 py-1.5 text-base sm:text-sm"
+              className="min-w-[12rem] flex-1 rounded border border-gray-300 px-3 py-1.5 text-base sm:text-sm touch:min-h-12"
             />
           )}
           <div className="flex rounded border border-gray-300 text-xs">
@@ -461,7 +461,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
                 key={v}
                 type="button"
                 onClick={() => setSettings({ view: v })}
-                className={`px-2.5 py-1.5 ${view === v ? 'bg-brand-700 text-white' : 'text-gray-600'}`}
+                className={`px-2.5 py-1.5 touch:min-h-12 touch:min-w-14 ${view === v ? 'bg-brand-700 text-white' : 'text-gray-600'}`}
               >
                 {label}
               </button>
@@ -563,7 +563,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
             <button
               type="button"
               onClick={() => setOpen(open.size ? new Set() : new Set(animals.map((a) => a.animal_id)))}
-              className="text-brand-700"
+              className="text-brand-700 touch:min-h-12 touch:px-2"
             >
               {open.size ? 'Alle zuklappen' : 'Alle aufklappen'}
             </button>
@@ -613,7 +613,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
           </summary>
           <div className="space-y-1 border-t px-2 pb-2 pt-2">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <select className="rounded border border-gray-300 bg-white px-2 py-1" value={snapshotDate ?? ''} onChange={(e) => setDimDate(e.target.value)}>
+              <select className="rounded border border-gray-300 bg-white px-2 py-1 touch:min-h-12" value={snapshotDate ?? ''} onChange={(e) => setDimDate(e.target.value)}>
                 {days.map((d) => (
                   <option key={d.date} value={d.date}>
                     Wägung {fmtDate(d.date)} ({d.n})
@@ -630,7 +630,7 @@ export default function LactationView({ moduleKey, only = null }: { moduleKey: s
                   key={m}
                   type="button"
                   onClick={() => setDimMetric(m)}
-                  className={`rounded px-2 py-0.5 ${dimMetric === m ? 'bg-brand-700 text-white' : 'border border-gray-300 text-gray-600'}`}
+                  className={`rounded px-2 py-0.5 touch:min-h-12 touch:px-3 ${dimMetric === m ? 'bg-brand-700 text-white' : 'border border-gray-300 text-gray-600'}`}
                 >
                   {label}
                 </button>

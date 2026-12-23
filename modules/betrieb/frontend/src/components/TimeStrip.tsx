@@ -89,7 +89,7 @@ export default function TimeStrip({
           {blocks.length ? blocks.map((b) => <span key={b[0]} className="block">{blocksText([b])}</span>) : <span className="text-gray-400">kein Dienst</span>}
         </span>
         {value && (
-          <button type="button" className="px-1 text-gray-500" onClick={onReset} aria-label={`${label}: Standardzeit`} title="Standardzeit">
+          <button type="button" className="px-1 text-gray-500 touch:min-w-11 touch:text-lg" onClick={onReset} aria-label={`${label}: Standardzeit`} title="Standardzeit">
             ×
           </button>
         )}

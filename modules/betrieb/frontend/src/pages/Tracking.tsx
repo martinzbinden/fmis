@@ -147,7 +147,7 @@ function Tracks({ fields, s, selectedId, onSelect }: { fields: AssistField[]; s:
                 {detail.width ? ` · ${fmt1(detail.width)} m` : ''} · {sel.operator ?? ''}
               </div>
             </div>
-            <button type="button" onClick={() => onSelect(null)} className="px-2 text-lg text-gray-500" aria-label="Schliessen">
+            <button type="button" onClick={() => onSelect(null)} className="px-2 text-lg text-gray-500 touch:-mr-1 touch:-mt-1 touch:min-w-12" aria-label="Schliessen">
               ×
             </button>
           </div>
@@ -196,7 +196,7 @@ function Tracks({ fields, s, selectedId, onSelect }: { fields: AssistField[]; s:
                     refresh()
                   })
                 }}
-                className="rounded-lg border border-red-300 px-3 py-2 text-red-700"
+                className="rounded-lg border border-red-300 px-3 py-2 text-red-700 touch:ml-2"
               >
                 Löschen
               </button>
@@ -505,19 +505,19 @@ export default function Tracking() {
         <GpsChip s={s} now={now} />
         {s.track && (
           <>
-            <button type="button" onClick={() => setLocked(true)} className="shrink-0 rounded-lg border border-gray-300 px-2.5 py-2 text-sm" aria-label="Bildschirm sperren">
+            <button type="button" onClick={() => setLocked(true)} className="shrink-0 rounded-lg border border-gray-300 px-2.5 py-2 text-sm touch:min-w-12" aria-label="Bildschirm sperren">
               🔒
             </button>
-            <button type="button" onClick={() => void stop()} className="shrink-0 rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white">
+            <button type="button" onClick={() => void stop()} className="shrink-0 rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white touch:min-w-12" aria-label="Aufzeichnung beenden">
               ⏹
             </button>
           </>
         )}
       </div>
       {s.notice && (
-        <div className="flex items-start gap-2 bg-sky-50 px-3 py-2 text-sm text-sky-900">
+        <div className="flex items-start gap-2 bg-sky-50 px-3 py-2 touch:items-center touch:py-0 touch:pr-0 text-sm text-sky-900">
           <span className="flex-1">{s.notice.text}</span>
-          <button type="button" onClick={dismissNotice} className="px-1 text-sky-700" aria-label="Hinweis schliessen">
+          <button type="button" onClick={dismissNotice} className="px-1 text-sky-700 touch:min-w-12 touch:text-xl" aria-label="Hinweis schliessen">
             ×
           </button>
         </div>

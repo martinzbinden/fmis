@@ -148,7 +148,9 @@ function PlanAttributeRow({
   return (
     <tr className={`border-b last:border-0 ${selected ? 'bg-brand-50' : ''}`}>
       <td className="py-1 pl-3">
-        <input type="checkbox" checked={selected} onChange={onToggleSelect} />
+        <label className="touch:min-w-12 touch:justify-center">
+          <input type="checkbox" checked={selected} onChange={onToggleSelect} aria-label={`${plan.flurname ?? 'Parzelle'} auswählen`} />
+        </label>
       </td>
       <td className="px-2 py-1">
         <input
@@ -202,11 +204,11 @@ function PlanAttributeRow({
         />
       </td>
       <td className="px-2 py-1 text-gray-500">{fmtArea(plan.area_a)}</td>
-      <td className="px-2 py-1 text-right">
-        <button type="button" onClick={onFocusMap} title="Auf Karte zeigen" className="px-1">
+      <td className="px-2 py-1 text-right touch:whitespace-nowrap">
+        <button type="button" onClick={onFocusMap} title="Auf Karte zeigen" className="px-1 touch:min-w-12 touch:text-lg">
           🌐
         </button>
-        <button type="button" onClick={onOpenDetails} title="Details / Versionen" className="px-1">
+        <button type="button" onClick={onOpenDetails} title="Details / Versionen" className="px-1 touch:min-w-12 touch:text-lg">
           ☰
         </button>
       </td>

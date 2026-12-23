@@ -52,18 +52,18 @@ export default function ShopSettings() {
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">Shop-Anbindung</h2>
         {!edit ? (
-          <button type="button" className={btn} onClick={() => setEdit({ base_url: s.base_url, host: s.host, token: '', variants: new Set(s.variants), poll_minutes: s.poll_minutes })} aria-label="Shop-Anbindung bearbeiten">
+          <button type="button" className={`${btn} touch:min-w-12`} onClick={() => setEdit({ base_url: s.base_url, host: s.host, token: '', variants: new Set(s.variants), poll_minutes: s.poll_minutes })} aria-label="Shop-Anbindung bearbeiten">
             ✎
           </button>
         ) : (
           <span className="flex gap-2">
-            <button type="button" className={btn} onClick={() => setEdit(null)} aria-label="Verwerfen">
+            <button type="button" className={`${btn} touch:min-w-12`} onClick={() => setEdit(null)} aria-label="Verwerfen">
               ✕
             </button>
             <button
               type="button"
               disabled={busy}
-              className={`${btn} border-brand-700 bg-brand-700 text-white`}
+              className={`${btn} border-brand-700 bg-brand-700 text-white touch:min-w-12`}
               aria-label="Speichern"
               onClick={() =>
                 void run(async () => {
@@ -175,7 +175,7 @@ export default function ShopSettings() {
                 <button
                   type="button"
                   disabled={busy}
-                  className={`${btn} text-red-700`}
+                  className={`${btn} text-red-700 touch:ml-2`}
                   onClick={() =>
                     void run(async () => {
                       await deleteShopToken()

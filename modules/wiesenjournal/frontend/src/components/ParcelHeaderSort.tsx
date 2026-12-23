@@ -7,13 +7,13 @@ const FIELD_LABEL: Record<SortField, string> = { name: 'Name', area: 'Fläche', 
  * eigene Spalten (siehe lib/parcelSort.ts). */
 export default function ParcelHeaderSort({ sort, onSort }: { sort: SortState; onSort: (field: SortField) => void }) {
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1.5 touch:-my-2 touch:w-full touch:gap-0">
       {(['name', 'area', 'kultur'] as const).map((f) => (
         <button
           key={f}
           type="button"
           onClick={() => onSort(f)}
-          className={`text-[10px] font-semibold ${sort.field === f ? 'text-brand-700' : 'text-gray-500'}`}
+          className={`text-[10px] font-semibold touch:min-h-11 touch:flex-1 ${sort.field === f ? 'text-brand-700' : 'text-gray-500'}`}
           title={`Nach ${FIELD_LABEL[f]} sortieren`}
         >
           {FIELD_LABEL[f]}

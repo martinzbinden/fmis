@@ -171,7 +171,7 @@ const ClassicRow = memo(function ClassicRow({
               title="Auf Karte zeigen"
               tabIndex={-1}
               aria-label="Auf Karte zeigen"
-              className="shrink-0 rounded text-xs leading-none active:bg-gray-100"
+              className="shrink-0 rounded text-xs leading-none active:bg-gray-100 touch:relative touch:-my-3 touch:-mr-1 touch:px-2 touch:py-3.5"
             >
               🌐
             </button>
@@ -521,7 +521,7 @@ export default function JournalGridClassic({
       aria-label="Journal-Raster: Pfeiltasten bewegen, Enter öffnet den Tag, T springt auf heute"
       onFocus={onGridFocus}
       onKeyDown={onGridKeyDown}
-      className="overflow-auto rounded-lg bg-white shadow-sm focus-visible:outline-offset-[-2px]"
+      className="tipp-dicht overflow-auto rounded-lg bg-white shadow-sm focus-visible:outline-offset-[-2px]"
       // "Magnetische" Monatsgrenzen: proximity statt mandatory, damit nur
       // schnelle/weite Scrolls in der Nähe eines Monatsanfangs einrasten —
       // feines Scrollen Tag für Tag bleibt frei (siehe scrollSnapAlign an

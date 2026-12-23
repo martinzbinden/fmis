@@ -372,7 +372,7 @@ export default function Fields() {
                 type="button"
                 onClick={handleLayerDeleted}
                 title="Layer löschen"
-                className="rounded-lg border border-red-300 px-2 py-1.5 text-sm text-red-700"
+                className="rounded-lg border border-red-300 px-2 py-1.5 text-sm text-red-700 touch:mx-2 touch:min-w-12"
               >
                 🗑
               </button>
@@ -406,7 +406,7 @@ export default function Fields() {
           {planSelectedIds.size > 0 && (
             <div className="flex items-center justify-between rounded-lg bg-brand-50 p-3 text-sm text-brand-900">
               <span>{planSelectedIds.size} ausgewählt</span>
-              <div className="flex gap-2">
+              <div className="flex gap-2 touch:gap-4">
                 <button
                   type="button"
                   onClick={() => setShowBulkEditForm(true)}
@@ -669,12 +669,15 @@ function PlanBulkEditForm({
     <form onSubmit={handleSubmit} className="space-y-3">
       <p className="text-sm text-gray-500">Wird auf {planIds.length} ausgewählte Parzellen angewendet.</p>
       <div className="flex items-start gap-2">
-        <input
-          type="checkbox"
-          checked={applyKultur}
-          onChange={(e) => setApplyKultur(e.target.checked)}
-          className="mt-3"
-        />
+        <label className="touch:mt-5 touch:min-w-12 touch:justify-center">
+          <input
+            type="checkbox"
+            checked={applyKultur}
+            onChange={(e) => setApplyKultur(e.target.checked)}
+            className="mt-3 touch:mt-0"
+            aria-label="Kultur ändern"
+          />
+        </label>
         <label className="flex-1 text-sm">
           Kultur
           <select
@@ -705,7 +708,9 @@ function PlanBulkEditForm({
         </label>
       </div>
       <div className="flex items-center gap-2">
-        <input type="checkbox" checked={applyJahr} onChange={(e) => setApplyJahr(e.target.checked)} />
+        <label className="touch:mt-5 touch:min-w-12 touch:justify-center">
+          <input type="checkbox" checked={applyJahr} onChange={(e) => setApplyJahr(e.target.checked)} aria-label="Jahr ändern" />
+        </label>
         <label className="flex-1 text-sm">
           Jahr
           <NumberInput
@@ -717,7 +722,9 @@ function PlanBulkEditForm({
         </label>
       </div>
       <div className="flex items-center gap-2">
-        <input type="checkbox" checked={applySorte} onChange={(e) => setApplySorte(e.target.checked)} />
+        <label className="touch:mt-5 touch:min-w-12 touch:justify-center">
+          <input type="checkbox" checked={applySorte} onChange={(e) => setApplySorte(e.target.checked)} aria-label="Sorte ändern" />
+        </label>
         <label className="flex-1 text-sm">
           Sorte
           <input

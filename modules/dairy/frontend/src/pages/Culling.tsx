@@ -508,7 +508,7 @@ function CullingPlanView({
                       <TapInfo
                         info="Wert: Leistung, Zuchtwert, Wurfgrösse (Herdenmittel 100)"
                         title="Wert: Leistung, Zuchtwert, Wurfgrösse (Herdenmittel 100)"
-                        className={`min-h-8 rounded-full px-2 text-xs font-semibold ${isValuable(r.value, valueThreshold) ? 'bg-sky-100 text-sky-900' : 'bg-gray-100 text-gray-700'}`}
+                        className={`min-h-8 touch:min-h-12 rounded-full px-2 text-xs font-semibold ${isValuable(r.value, valueThreshold) ? 'bg-sky-100 text-sky-900' : 'bg-gray-100 text-gray-700'}`}
                       >
                         💎 {Math.round(r.value)}
                       </TapInfo>

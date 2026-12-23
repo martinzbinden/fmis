@@ -93,7 +93,7 @@ export default function WeedForm({
 
         <div>
           <span className="mb-1 block text-sm font-medium text-gray-700">Art</span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {WEED_TYPE_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
@@ -112,7 +112,7 @@ export default function WeedForm({
         </div>
         <div>
           <span className="mb-1 block text-sm font-medium text-gray-700">Befall</span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {SEVERITY_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
@@ -159,7 +159,7 @@ export default function WeedForm({
             rows={2}
           />
         </label>
-        <div className="flex items-center justify-between border-t pt-3">
+        <div className="flex flex-wrap items-center justify-between border-t pt-3 touch:gap-4">
           {onDelete ? (
             <button type="button" onClick={onDelete} className="rounded-lg px-3 py-1.5 text-sm text-red-600">
               Löschen

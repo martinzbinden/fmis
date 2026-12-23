@@ -124,7 +124,7 @@ export default function HealthReport() {
   return (
     <div className="mx-auto max-w-3xl space-y-3 p-3 pb-24 sm:p-4">
       <div>
-        <Link to={`/tiere/gefluegel#herde-${group.id}`} className="text-sm text-brand-700 underline">
+        <Link to={`/tiere/gefluegel#herde-${group.id}`} className="text-sm text-brand-700 underline touch:inline-flex touch:min-h-12 touch:items-center">
           ← {group.name}
         </Link>
         <PageTitle icon="huhn" className="mt-1">

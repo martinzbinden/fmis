@@ -409,7 +409,7 @@ export default function DayEntryEditorClassic({
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <label className="flex items-center gap-1 text-xs text-gray-700">
                     <input type="checkbox" checked={dayOnly} onChange={(e) => setDayOnly(e.target.checked)} />
                     nur Tagweide
@@ -432,7 +432,7 @@ export default function DayEntryEditorClassic({
             )}
 
             {family === 'duerr' && (
-              <div className="mt-2 flex gap-1.5">
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 {(['duerrfutter_bel', 'duerrfutter_unbel'] as const).map((t) => (
                   <button
                     key={t}
@@ -528,7 +528,7 @@ export default function DayEntryEditorClassic({
             {family !== 'keine' && (
               <div className="mt-3 border-t pt-2 text-xs">
                 {!rangeOpen ? (
-                  <div className="flex items-center gap-2 text-gray-600">
+                  <div className="flex flex-wrap items-center gap-2 text-gray-600">
                     <span>Am {fmtDate(date)}</span>
                     <button
                       type="button"
@@ -542,7 +542,7 @@ export default function DayEntryEditorClassic({
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 text-gray-600">
+                  <div className="flex flex-wrap items-center gap-2 text-gray-600">
                     <span>Von {fmtDate(date)} bis</span>
                     <input
                       type="date"
@@ -611,7 +611,7 @@ export default function DayEntryEditorClassic({
             />
           </section>
 
-          <div className="flex items-center justify-between gap-2 border-t pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 touch:gap-4">
             {hasExisting ? (
               <button
                 type="button"
@@ -628,7 +628,7 @@ export default function DayEntryEditorClassic({
             ) : (
               <span />
             )}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm text-gray-600">
                 Abbrechen
               </button>

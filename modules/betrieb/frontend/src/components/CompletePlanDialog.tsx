@@ -79,12 +79,14 @@ export default function CompletePlanDialog({
             return (
               <li key={it.parcel_id} className="py-1.5">
                 <div className="flex items-center gap-2">
-                  <input type="checkbox" checked={done.has(it.parcel_id)} onChange={() => toggle(it.parcel_id)} className="h-4 w-4" />
-                  <span className="min-w-0 flex-1">
-                    <span className="font-medium">{it.parcel_name}</span>
-                    <span className="ml-1 text-xs text-gray-500">{fmtArea(it.area_a)}</span>
-                    {visited?.has(it.parcel_id) && <span className="ml-1 text-xs text-green-700">befahren</span>}
-                  </span>
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                    <input type="checkbox" checked={done.has(it.parcel_id)} onChange={() => toggle(it.parcel_id)} className="h-4 w-4" />
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium">{it.parcel_name}</span>
+                      <span className="ml-1 text-xs text-gray-500">{fmtArea(it.area_a)}</span>
+                      {visited?.has(it.parcel_id) && <span className="ml-1 text-xs text-green-700">befahren</span>}
+                    </span>
+                  </label>
                   {fert && (
                     <span className="flex shrink-0 items-center gap-1">
                       <input

@@ -202,7 +202,7 @@ function Companions({ d, date, typeId, mainIds, canWrite, list = false }: { d: D
           >
             <span className="min-w-0 flex-1 truncate">🤝 {personName(d, c.person_id)}</span>
             {canWrite && (
-              <button type="button" onClick={() => void setCompanion(d, date, typeId, c.person_id, false)} className={list ? 'min-h-10 min-w-10 text-gray-500' : 'px-0.5 text-gray-500'} aria-label={`Begleitung ${personName(d, c.person_id)} entfernen`}>
+              <button type="button" onClick={() => void setCompanion(d, date, typeId, c.person_id, false)} className={list ? 'min-h-10 min-w-10 text-gray-500' : 'px-0.5 text-gray-500 touch:min-w-11'} aria-label={`Begleitung ${personName(d, c.person_id)} entfernen`}>
                 ✕
               </button>
             )}
@@ -316,7 +316,7 @@ function TaskDialog({ d, date, task, onClose }: { d: DutyData; date: string; tas
             Speichern
           </button>
           {task && (
-            <button type="button" disabled={busy} onClick={() => void deleteTask(task.id).then(onClose)} className="min-h-11 rounded-lg border border-red-300 px-3 text-red-700">
+            <button type="button" disabled={busy} onClick={() => void deleteTask(task.id).then(onClose)} className="min-h-11 rounded-lg border border-red-300 px-3 text-red-700 touch:ml-2">
               Löschen
             </button>
           )}
@@ -483,13 +483,13 @@ function Week({ d, monday, setMonday, canWrite, refresh, showOlder }: { d: DutyD
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">
-          <button type="button" className={btn} onClick={() => setMonday(addDays(monday, -7))} aria-label="Vorwoche">
+          <button type="button" className={`${btn} touch:min-w-12 touch:text-xl`} onClick={() => setMonday(addDays(monday, -7))} aria-label="Vorwoche">
             ‹
           </button>
           <button type="button" className={`${btn} font-semibold`} onClick={() => setMonday(mondayOf(todayIso()))}>
             KW {isoWeek(monday)} · {dm(monday)}–{dm(addDays(monday, 6))}
           </button>
-          <button type="button" className={btn} onClick={() => setMonday(addDays(monday, 7))} aria-label="Nächste Woche">
+          <button type="button" className={`${btn} touch:min-w-12 touch:text-xl`} onClick={() => setMonday(addDays(monday, 7))} aria-label="Nächste Woche">
             ›
           </button>
         </div>
@@ -1333,7 +1333,7 @@ function TypeEditor({
               <MonthDay value={f.summer_to} onChange={(v) => setF({ ...f, summer_to: v })} label="Sommer bis" />
               <span className="text-xs text-gray-500">übrige Zeit = Winter</span>
             </div>
-            <div className="flex gap-1">
+            <div className="flex gap-1 touch:gap-2">
               {(['sommer', 'winter'] as const).map((sn) => (
                 <button key={sn} type="button" onClick={() => setSeason(sn)} className={`rounded-lg px-3 py-1.5 ${season === sn ? 'bg-brand-700 text-white' : 'border border-gray-300 bg-white text-gray-700'}`}>
                   {sn === 'sommer' ? '☀️ Sommer' : '❄️ Winter'}
@@ -1395,7 +1395,7 @@ function TypeEditor({
               Wirklich löschen? Eingeteilte Dienste verschwinden aus dem Plan.
             </button>
           ) : (
-            <button type="button" className="min-h-11 rounded-lg border border-red-200 px-3 py-1.5 text-red-700" onClick={() => setConfirmDel(true)}>
+            <button type="button" className="min-h-11 rounded-lg border border-red-200 px-3 py-1.5 text-red-700 touch:ml-2" onClick={() => setConfirmDel(true)}>
               Löschen
             </button>
           ))}
@@ -1624,13 +1624,13 @@ function PlacesAndTypes({ d }: { d: DutyData }) {
     edit && (
       <div ref={activeRef} className={`space-y-2 rounded-lg bg-gray-50 p-2 transition-shadow ${flash ? 'ring-2 ring-amber-400' : ''}`}>
         <div className="flex flex-wrap items-center gap-2">
-          <input className={`${field} min-w-0 flex-1`} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Standort, z.B. Hof oder Stall" aria-label="Name des Standorts" autoFocus />
+          <input className={`${field} min-w-0 flex-1 touch:basis-full sm:touch:basis-0`} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Standort, z.B. Hof oder Stall" aria-label="Name des Standorts" autoFocus />
           {l && (
             <>
-              <button type="button" className={btn} disabled={busy || locations[0]?.id === l.id} onClick={() => void run(() => reorderLocations(locations, l.id, -1))} aria-label={`${l.name} nach oben`}>
+              <button type="button" className={`${btn} touch:min-w-12`} disabled={busy || locations[0]?.id === l.id} onClick={() => void run(() => reorderLocations(locations, l.id, -1))} aria-label={`${l.name} nach oben`}>
                 ↑
               </button>
-              <button type="button" className={btn} disabled={busy || locations[locations.length - 1]?.id === l.id} onClick={() => void run(() => reorderLocations(locations, l.id, 1))} aria-label={`${l.name} nach unten`}>
+              <button type="button" className={`${btn} touch:min-w-12`} disabled={busy || locations[locations.length - 1]?.id === l.id} onClick={() => void run(() => reorderLocations(locations, l.id, 1))} aria-label={`${l.name} nach unten`}>
                 ↓
               </button>
             </>
@@ -1947,7 +1947,7 @@ function Settings({ d, highlight }: { d: DutyData; /** aus der Suche: diese Pers
                       </span>
                     </>
                   ) : (
-                    <button type="button" className="link-btn min-h-11 px-1 text-sm text-red-700 underline" onClick={() => setConfirmP(p.id)}>
+                    <button type="button" className="link-btn min-h-11 px-1 text-sm text-red-700 underline touch:ml-2 touch:px-3" onClick={() => setConfirmP(p.id)}>
                       löschen
                     </button>
                   )}
@@ -2161,7 +2161,7 @@ export default function Duty() {
           📋 Übergabe
         </Link>
       </div>
-      <div className="flex gap-1 overflow-x-auto">
+      <div className="flex gap-1 overflow-x-auto touch:gap-2">
         {tabs.map(([k, l]) => (
           <button
             key={k}

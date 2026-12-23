@@ -56,7 +56,7 @@ export default function BirthCard({
           </div>
           <div className="flex min-h-10 items-center gap-1 font-semibold text-gray-900">
             <AnimalTag animal={dam} to={tierInfoPath(moduleKey, b.dam_id)} />
-            <Link to={`../tiere/${b.dam_id}`} relative="path" aria-label={`${damLabel} – Tierdetail`} className="flex min-h-10 min-w-10 shrink-0 items-center justify-center text-brand-700">
+            <Link to={`../tiere/${b.dam_id}`} relative="path" aria-label={`${damLabel} – Tierdetail`} className="flex min-h-10 min-w-10 shrink-0 items-center justify-center text-brand-700 touch:ml-2 touch:min-h-12 touch:min-w-12">
               ›
             </Link>
           </div>
@@ -98,7 +98,7 @@ export default function BirthCard({
                     ) : o.untagged ? (
                       <>
                         <span className={b.source === 'manual' ? 'text-amber-800' : 'text-gray-600'}>{b.source === 'manual' ? 'Ohrmarke offen' : 'ohne Ohrmarke (Import)'}</span>
-                        <Link to={`../ohrmarken?lamm=${o.id}`} relative="path" className="inline-flex min-h-10 items-center font-semibold text-brand-700">
+                        <Link to={`../ohrmarken?lamm=${o.id}`} relative="path" className="inline-flex min-h-10 items-center font-semibold text-brand-700 touch:min-h-12">
                           nachtragen ›
                         </Link>
                       </>

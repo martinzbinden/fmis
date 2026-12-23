@@ -744,7 +744,8 @@ export default function PaddockMap({
   }
 
   return (
-    <div ref={wrapperRef} className="overflow-hidden rounded-lg bg-white shadow-sm">
+    // Vollbild: Karte füllt den Rest unter der Leiste (style am MapContainer gilt nur beim Aufbau)
+    <div ref={wrapperRef} className="overflow-hidden rounded-lg bg-white shadow-sm [&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen>.leaflet-container]:!h-auto [&:fullscreen>.leaflet-container]:flex-1">
       <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
         {(Object.entries(BACKGROUND_LAYERS) as [BackgroundKey, (typeof BACKGROUND_LAYERS)[BackgroundKey]][]).map(
           ([key, cfg]) => (
@@ -836,14 +837,14 @@ export default function PaddockMap({
             <button
               type="button"
               onClick={() => setSheepWindow('2months')}
-              className={`px-2 py-1 font-medium ${sheepWindow === '2months' ? 'bg-red-800 text-white' : 'bg-white text-red-800'}`}
+              className={`px-2 py-1 font-medium touch:min-w-14 ${sheepWindow === '2months' ? 'bg-red-800 text-white' : 'bg-white text-red-800'}`}
             >
               2 Mte.
             </button>
             <button
               type="button"
               onClick={() => setSheepWindow('year')}
-              className={`px-2 py-1 font-medium ${sheepWindow === 'year' ? 'bg-red-800 text-white' : 'bg-white text-red-800'}`}
+              className={`px-2 py-1 font-medium touch:min-w-14 ${sheepWindow === 'year' ? 'bg-red-800 text-white' : 'bg-white text-red-800'}`}
             >
               Jahr
             </button>
@@ -861,7 +862,7 @@ export default function PaddockMap({
           type="button"
           onClick={toggleFullscreen}
           title={isFullscreen ? 'Vollbild verlassen' : 'Vollbild'}
-          className="ml-auto rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
+          className="ml-auto rounded bg-gray-100 px-2 py-1 font-medium text-gray-600 touch:min-w-12 touch:text-lg"
         >
           {isFullscreen ? '⤡' : '⤢'}
         </button>

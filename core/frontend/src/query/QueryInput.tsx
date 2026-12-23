@@ -94,7 +94,7 @@ export default function QueryInput<R, C>({
           aria-label="Suchen oder filtern"
           spellCheck={false}
           autoComplete="off"
-          className={`min-h-11 ${inputClassName} rounded-lg border-2 border-gray-300 bg-white pl-8 pr-8 text-sm`}
+          className={`min-h-11 ${inputClassName} rounded-lg border-2 border-gray-300 bg-white pl-8 pr-8 text-sm touch:pr-11`}
         />
         {value && (
           <button
@@ -104,7 +104,7 @@ export default function QueryInput<R, C>({
               input.current?.focus()
             }}
             aria-label="Eingabe löschen"
-            className="absolute right-1 top-1/2 grid h-9 w-8 -translate-y-1/2 place-items-center rounded text-gray-500 active:bg-gray-100"
+            className="absolute right-1 top-1/2 grid h-9 w-8 -translate-y-1/2 place-items-center rounded text-gray-500 active:bg-gray-100 touch:right-0 touch:h-11 touch:w-11"
           >
             ✕
           </button>

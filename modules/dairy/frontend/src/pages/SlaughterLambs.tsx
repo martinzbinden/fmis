@@ -204,7 +204,7 @@ export default function SlaughterLambs({ moduleKey }: { moduleKey: string }) {
         <div className="flex flex-wrap items-center gap-3 text-sm print:hidden">
           <div className="flex overflow-hidden rounded-lg border border-gray-300">
             {(['alle', 'w', 'm'] as const).map((s) => (
-              <button key={s} type="button" onClick={() => setSex(s)} className={`min-h-11 px-3 ${sex === s ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}>
+              <button key={s} type="button" onClick={() => setSex(s)} className={`min-h-11 px-3 touch:min-h-12 touch:min-w-14 ${sex === s ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}>
                 {s === 'alle' ? 'alle' : s === 'w' ? '♀' : '♂'}
               </button>
             ))}

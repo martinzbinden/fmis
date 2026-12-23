@@ -336,7 +336,7 @@ export default function Map() {
           {canTrack && (
             <Link
               to={recording ? '/betrieb/tracking' : '/betrieb/tracking?start=1'}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium text-white ${recording ? 'bg-brand-700' : 'bg-purple-600'}`}
+              className={`inline-flex items-center rounded-lg px-3 py-1.5 text-sm font-medium text-white touch:min-h-12 ${recording ? 'bg-brand-700' : 'bg-purple-600'}`}
             >
               {recording ? `🧭 Tracking öffnen (${livePoints.length} Punkte)` : '🚜 Tracking starten'}
             </Link>
@@ -354,7 +354,7 @@ export default function Map() {
       )}
 
       {dwellCandidate && (
-        <div className="flex items-center justify-between rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+        <div className="flex items-center justify-between gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
           <span>Hier länger angehalten — Unkraut melden?</span>
           <div className="flex gap-2">
             <button type="button" onClick={() => setDwellCandidate(null)} className="rounded px-2 py-1 text-xs">
@@ -524,7 +524,7 @@ function PaddockDetailsModal({
             rows={2}
           />
         </label>
-        <div className="flex items-center justify-between border-t pt-3">
+        <div className="flex flex-wrap items-center justify-between border-t pt-3 touch:gap-4">
           <button type="button" onClick={end} className="rounded-lg px-3 py-1.5 text-sm text-red-600">
             Weidegang beenden
           </button>
@@ -570,7 +570,7 @@ function CoveragePanel({
             <span className="font-medium text-red-700">rot = doppelt</span> · <span className="font-medium text-yellow-700">gelb = Lücke</span>
           </div>
         </div>
-        <button type="button" onClick={onClose} className="text-gray-500" aria-label="Schliessen">
+        <button type="button" onClick={onClose} className="text-gray-500 touch:-mr-2 touch:-mt-2 touch:min-w-12 touch:text-xl" aria-label="Schliessen">
           ×
         </button>
       </div>

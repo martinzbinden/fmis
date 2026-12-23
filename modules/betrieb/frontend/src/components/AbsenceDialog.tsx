@@ -78,7 +78,7 @@ export default function AbsenceDialog({ absence, who, canWrite, onClose }: { abs
               Wirklich löschen?
             </button>
           ) : (
-            <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="min-h-11 rounded-lg border border-red-300 px-3 text-red-700">
+            <button type="button" disabled={busy} onClick={() => setConfirm(true)} className="min-h-11 rounded-lg border border-red-300 px-3 text-red-700 touch:mx-2">
               Löschen
             </button>
           )}

@@ -220,7 +220,8 @@ export default function FieldMap({
   }
 
   return (
-    <div ref={wrapperRef} className="overflow-hidden rounded-lg bg-white shadow-sm">
+    // Vollbild: Karte füllt den Rest unter der Leiste (style am MapContainer gilt nur beim Aufbau)
+    <div ref={wrapperRef} className="overflow-hidden rounded-lg bg-white shadow-sm [&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen>.relative]:min-h-0 [&:fullscreen>.relative]:flex-1 [&:fullscreen_.leaflet-container]:!h-full">
       <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
         {(Object.entries(BACKGROUND_LAYERS) as [BackgroundKey, (typeof BACKGROUND_LAYERS)[BackgroundKey]][]).map(
           ([key, cfg]) => (

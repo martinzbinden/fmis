@@ -126,7 +126,7 @@ export default function ParcelPicker({
       </button>
       {open && (
         <Modal title={label} onClose={() => setOpen(false)}>
-          <div className="mb-2 flex gap-1">
+          <div className="mb-2 flex gap-1 touch:gap-2">
             {(['karte', 'liste'] as const).map((t) => (
               <button
                 key={t}

@@ -163,7 +163,7 @@ export default function MowPanel({
             key={v}
             type="button"
             onClick={() => setRestPct(v)}
-            className={`rounded px-2 py-1 text-xs ${rest === v ? 'bg-brand-700 text-white' : 'border border-gray-300 bg-white text-gray-700'}`}
+            className={`rounded px-2 py-1 text-xs touch:min-w-12 touch:text-sm ${rest === v ? 'bg-brand-700 text-white' : 'border border-gray-300 bg-white text-gray-700'}`}
           >
             {v} %
           </button>

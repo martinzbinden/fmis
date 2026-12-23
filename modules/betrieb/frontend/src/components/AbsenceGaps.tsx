@@ -84,7 +84,7 @@ export default function AbsenceGaps({ d, personId, from, to, onClose }: { d: Dut
           {to !== from ? `–${dm(to)}` : ''}
         </h3>
         {onClose && (
-          <button type="button" className={btn} onClick={onClose} aria-label="Lücken schliessen">
+          <button type="button" className={`${btn} touch:min-w-12`} onClick={onClose} aria-label="Lücken schliessen">
             ✕
           </button>
         )}

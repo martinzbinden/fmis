@@ -36,7 +36,7 @@ export function TvdNr({ earTag, to, className = '' }: { earTag: string | null | 
       onClick={(e: MouseEvent) => e.stopPropagation()}
       title={`${label} – zum Tier`}
       aria-label={`${label}, Tier öffnen`}
-      className={`relative z-10 -mx-1 -my-3 whitespace-nowrap px-1 py-3 tabular-nums underline underline-offset-2 ${className}`}
+      className={`relative z-10 -mx-1 -my-3 whitespace-nowrap px-1 py-3 tabular-nums touch:-my-3.5 touch:py-3.5 underline underline-offset-2 ${className}`}
     >
       {body}
     </Link>

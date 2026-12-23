@@ -86,7 +86,7 @@ export default function Machines() {
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <Link to="../arbeitsplan" className="text-sm text-brand-700">
+          <Link to="../arbeitsplan" className="text-sm text-brand-700 touch:inline-flex touch:min-h-12 touch:items-center">
             ← Arbeitsplan
           </Link>
           <PageTitle icon="traktor">Maschinen</PageTitle>

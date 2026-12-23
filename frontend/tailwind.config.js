@@ -29,5 +29,6 @@ export default {
       },
     },
   },
-  plugins: [],
+  // touch: nur am Touch-Gerät (Handy, Tablet), z.B. touch:min-h-12; am PC mit Maus bleibt die Dichte (siehe src/touch.css)
+  plugins: [({ addVariant }) => addVariant('touch', '@media (pointer: coarse)')],
 }

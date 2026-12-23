@@ -30,7 +30,7 @@ export default function EarTagSuggestions({
   const current = animalKey(value)
   return (
     <div className="flex items-center gap-1.5">
-      <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1" role="group" aria-label={`Freie Ohrmarken für ${label}`}>
+      <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1 touch:gap-2" role="group" aria-label={`Freie Ohrmarken für ${label}`}>
         {tags.map((t) => {
           const on = current != null && animalKey(t) === current
           const next = t === recommended
@@ -40,7 +40,7 @@ export default function EarTagSuggestions({
               type="button"
               aria-pressed={on}
               onClick={() => onPick(t)}
-              className={`flex min-h-11 shrink-0 flex-col items-center justify-center rounded-lg border px-2.5 text-sm leading-tight tabular-nums ${
+              className={`flex min-h-11 touch:min-h-12 touch:min-w-12 shrink-0 flex-col items-center justify-center rounded-lg border px-2.5 text-sm leading-tight tabular-nums ${
                 on ? 'border-brand-700 bg-brand-700 text-white' : next ? 'border-2 border-brand-700 bg-brand-50 font-semibold text-brand-900' : 'border-gray-300 bg-white text-gray-800'
               }`}
             >
@@ -54,7 +54,7 @@ export default function EarTagSuggestions({
         <select
           value=""
           onChange={(e) => e.target.value && onPick(e.target.value)}
-          className="min-h-11 w-20 shrink-0 rounded-lg border border-gray-300 bg-white px-1 text-sm text-gray-700"
+          className="min-h-11 touch:min-h-12 w-20 shrink-0 rounded-lg border border-gray-300 bg-white px-1 text-sm text-gray-700"
           aria-label={`andere Ohrmarke aus dem Vorrat für ${label}`}
         >
           <option value="">mehr …</option>

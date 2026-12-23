@@ -92,7 +92,7 @@ export default function ViewAsBar() {
           aria-label="Andere Ansicht"
           value=""
           onChange={(e) => void switchTo(e.target.value)}
-          className="min-w-0 flex-1 rounded bg-red-700 px-1 py-1.5 text-xs text-white sm:max-w-[10rem] sm:flex-none"
+          className="min-w-0 flex-1 rounded bg-red-700 px-1 py-1.5 touch:min-h-12 text-xs text-white sm:max-w-[10rem] sm:flex-none"
         >
           <option value="">andere Ansicht…</option>
           {others.map((u) => (
@@ -108,7 +108,7 @@ export default function ViewAsBar() {
           stopViewAs()
           navigate('/dashboard')
         }}
-        className="ml-auto shrink-0 rounded bg-white px-3 py-1.5 text-xs font-bold text-red-700"
+        className="ml-auto shrink-0 rounded bg-white px-3 py-1.5 text-xs font-bold text-red-700 touch:min-h-12"
       >
         Meine Ansicht
       </button>

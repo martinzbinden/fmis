@@ -105,7 +105,7 @@ export default function JournalGrid({
   return (
     <div
       ref={scrollRef}
-      className="overflow-auto rounded-lg bg-white shadow-sm"
+      className="tipp-dicht overflow-auto rounded-lg bg-white shadow-sm"
       style={{ maxHeight: `calc(100vh - ${stickyTop + 170}px)`, scrollSnapType: 'x proximity' }}
     >
       <div style={{ minWidth: LABEL_COL_WIDTH + trackWidth + (showSummary ? SUMMARY_TOTAL_WIDTH : 0) }}>
@@ -174,7 +174,7 @@ export default function JournalGrid({
                 }}
                 title="Auf Karte zeigen"
                 aria-label="Auf Karte zeigen"
-                className="rounded p-1 text-sm leading-none active:bg-gray-100"
+                className="rounded p-1 text-sm leading-none active:bg-gray-100 touch:-my-2 touch:min-w-11 touch:self-stretch touch:text-lg"
               >
                 🌐
               </button>

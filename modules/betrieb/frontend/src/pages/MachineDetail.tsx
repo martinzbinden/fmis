@@ -162,7 +162,7 @@ export default function MachineDetail() {
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-24">
       <div>
-        <Link to="../maschinen" className="text-sm text-brand-700">
+        <Link to="../maschinen" className="text-sm text-brand-700 touch:inline-flex touch:min-h-12 touch:items-center">
           ← Maschinen
         </Link>
         <div className="flex items-start justify-between gap-2">
@@ -276,7 +276,7 @@ export default function MachineDetail() {
                 </div>
               </button>
               {canWrite && (
-                <button type="button" onClick={() => void removeFile(f)} className="shrink-0 rounded px-2 py-1 text-xs text-red-700">
+                <button type="button" onClick={() => void removeFile(f)} className="shrink-0 rounded px-2 py-1 text-xs text-red-700 touch:ml-2">
                   Entfernen
                 </button>
               )}
@@ -340,7 +340,7 @@ export default function MachineDetail() {
                 </button>
               </>
             )}
-            <button type="button" onClick={() => void removeMachine()} className="min-h-11 w-full rounded-lg border border-red-300 font-medium text-red-700">
+            <button type="button" onClick={() => void removeMachine()} className="min-h-11 w-full rounded-lg border border-red-300 font-medium text-red-700 touch:!mt-4">
               Trotzdem löschen
             </button>
             <button type="button" onClick={() => setRemoving(false)} className="min-h-11 w-full rounded-lg text-gray-700">
@@ -353,7 +353,7 @@ export default function MachineDetail() {
       {viewing && (
         <Modal title={viewing.title ?? m.name} onClose={() => setViewing(null)}>
           <MachineImage fileId={viewing.id} alt={viewing.title ?? viewing.filename} className="w-full !object-contain" />
-          <div className="mt-3 flex justify-between text-sm">
+          <div className="mt-3 flex justify-between gap-4 text-sm">
             <button type="button" onClick={() => void openFile(viewing)} className="text-brand-700">
               In voller Grösse öffnen
             </button>

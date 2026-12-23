@@ -82,7 +82,7 @@ export default function PersonPicker({
           aria-expanded={open}
           aria-controls={id ? `${id}-liste` : undefined}
         />
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Liste schliessen' : 'Alle Personen zeigen'} className="min-h-12 shrink-0 rounded-lg border-2 border-gray-400 bg-white px-3 text-gray-800">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Liste schliessen' : 'Alle Personen zeigen'} className="min-h-12 shrink-0 rounded-lg border-2 border-gray-400 bg-white px-3 text-gray-800 touch:min-w-12">
           {open ? '▴' : '▾'}
         </button>
       </div>

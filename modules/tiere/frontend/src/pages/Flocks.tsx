@@ -344,7 +344,7 @@ function EventDialog({
           {ev.kind === 'ausstallung' && ev.reason === 'schlachtung' && !editing ? 'Speichern und Gesundheitsmeldung' : 'Speichern'}
         </button>
         {editing && (
-          <button type="button" onClick={() => void remove()} className="min-h-11 w-full rounded-lg text-sm text-red-700 active:bg-red-50">
+          <button type="button" onClick={() => void remove()} className="min-h-11 w-full rounded-lg text-sm text-red-700 active:bg-red-50 touch:!mt-4">
             Ereignis entfernen
           </button>
         )}
@@ -483,7 +483,7 @@ function FlockCard({
             {stallName ? ` · ${stallName}` : ''}
           </div>
         </div>
-        <Link to={`/tiere#gruppe-${group.id}`} className="text-xs text-brand-700 underline">
+        <Link to={`/tiere#gruppe-${group.id}`} className="shrink-0 text-xs text-brand-700 underline touch:inline-flex touch:min-h-12 touch:items-center touch:px-2">
           Stall/Weide
         </Link>
       </div>

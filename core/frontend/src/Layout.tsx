@@ -145,6 +145,9 @@ export default function Layout({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, page])
 
+  // grosse Tippflächen am Touch-Gerät (frontend/src/touch.css); Milchvieh hat eigene, knapp abgestimmte Höhen
+  const touchTargets = !moduleKey.startsWith('dairy')
+
   return (
     <div data-module={moduleKey} className="flex min-h-screen flex-col bg-gray-50">
       {/* Am Handy (375 px) muss alles in eine Zeile passen: Titel kürzt sich, Abmelden
@@ -161,8 +164,9 @@ export default function Layout({
           </NavLink>
           {/* Modul klein (führt zu dessen Startseite), darunter die Seite — auch
               nach einem Link aus einer anderen Seite sieht man, wo man ist */}
-          <div className="min-w-0 leading-tight">
-            <NavLink to={`/${moduleKey}`} end className="-my-1.5 block truncate py-1.5 text-xs font-semibold text-brand-700">
+          {/* die Fläche des Links (after) reicht über die ganze Höhe der Kopfzeile, samt Seitentitel */}
+          <div className="relative flex min-h-12 min-w-0 flex-col justify-center leading-tight">
+            <NavLink to={`/${moduleKey}`} end className="-my-1.5 block truncate py-1.5 text-xs font-semibold text-brand-700 after:absolute after:inset-0 after:content-['']">
               {title}
             </NavLink>
             <span className="block truncate text-base font-bold text-gray-800">{page ?? title}</span>
@@ -191,14 +195,14 @@ export default function Layout({
       <SessionRenewalBar sidebar />
       <DeviceBar sidebar />
       {canViewHistory && history && (
-        <SidePanel panel="verlauf" title="Verlauf" icon="verlauf">
+        <SidePanel panel="verlauf" title="Verlauf" icon="verlauf" touchTargets={touchTargets}>
           {/* die Verlaufsseite bringt ihren eigenen Titel und Rand mit: hier trägt das Fenster den Titel */}
           <div className="-m-4 [&>div>h1:first-child]:sr-only [&>div]:pb-4">{history}</div>
         </SidePanel>
       )}
 
       {/* Ab Desktop-Breite (lg) steht das Menü links statt unten, unter der Kopfzeile (57 px) */}
-      <main id="inhalt" tabIndex={-1} className="flex-1 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] outline-none lg:pl-52">
+      <main id="inhalt" tabIndex={-1} data-tippflaechen={touchTargets ? '' : undefined} className="flex-1 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] outline-none lg:pl-52">
         {children}
       </main>
 

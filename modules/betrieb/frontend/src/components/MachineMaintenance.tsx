@@ -290,7 +290,7 @@ function EntryDialog({
               onClick={() => {
                 if (confirm(linkedTodos.length ? 'Eintrag löschen? Die Pendenz daraus bleibt bestehen.' : 'Eintrag löschen?')) void deleteEntry(entry.id).then(() => onClose(true))
               }}
-              className="rounded-lg border border-red-200 px-3 py-2 text-red-700"
+              className="rounded-lg border border-red-200 px-3 py-2 text-red-700 touch:mr-2"
             >
               Löschen
             </button>
@@ -391,7 +391,7 @@ function TodoDialog({ machine, todo, onClose, onComplete }: { machine: Machine; 
               onClick={() => {
                 if (confirm(`Pendenz «${todo.title}» löschen? (Erledigen statt löschen behält die Geschichte.)`)) run(deleteTodo(todo.id))
               }}
-              className="rounded-lg border border-red-200 px-3 py-2 text-red-700"
+              className="rounded-lg border border-red-200 px-3 py-2 text-red-700 touch:mr-2"
             >
               Löschen
             </button>
@@ -527,7 +527,7 @@ function TaskDialog({ machine, task, count, onClose }: { machine: Machine; task:
               onClick={() => {
                 if (confirm(`«${task.title}» aus dem Wartungsplan löschen? Die Journal-Einträge bleiben.`)) void deleteTask(task.id).then(() => onClose(true))
               }}
-              className="rounded-lg border border-red-200 px-3 py-2 text-red-700"
+              className="rounded-lg border border-red-200 px-3 py-2 text-red-700 touch:mr-2"
             >
               Löschen
             </button>
@@ -681,7 +681,7 @@ export default function MachineMaintenance({
         <div className="mb-1 flex items-center justify-between gap-2">
           <h3 className="text-xs font-semibold uppercase text-gray-500">Wartungsplan</h3>
           {canWrite && (
-            <span className="flex gap-1">
+            <span className="flex flex-wrap justify-end gap-1">
               {missingTemplate > 0 && (
                 <button
                   type="button"

@@ -172,7 +172,7 @@ export default function MailSettings() {
             Jetzt abrufen
           </button>
           {data.has_password && (
-            <button type="button" onClick={() => void forgetPassword()} className="min-h-11 rounded-lg px-3 text-sm text-red-700">
+            <button type="button" onClick={() => void forgetPassword()} className="min-h-11 rounded-lg px-3 text-sm text-red-700 touch:ml-2">
               Passwort löschen
             </button>
           )}

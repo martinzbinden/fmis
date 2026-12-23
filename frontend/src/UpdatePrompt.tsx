@@ -36,7 +36,7 @@ export default function UpdatePrompt() {
       <button
         type="button"
         onClick={() => void updateServiceWorker(true)}
-        className="shrink-0 rounded bg-brand-600 px-3 py-1.5 font-medium active:bg-brand-700"
+        className="shrink-0 rounded bg-brand-600 px-3 py-1.5 font-medium touch:min-h-12 touch:px-4 active:bg-brand-700"
       >
         Jetzt laden
       </button>

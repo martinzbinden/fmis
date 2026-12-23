@@ -236,7 +236,7 @@ function TaskCard({
             onClick={() => {
               if (confirm(`Plan «${task.title}» (${task.items.length} ${task.items.length === 1 ? 'Parzelle' : 'Parzellen'}) löschen? Bereits Erledigtes bleibt.`)) onDelete()
             }}
-            className="min-h-11 rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700"
+            className="min-h-11 rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 touch:ml-2"
           >
             Plan löschen
           </button>

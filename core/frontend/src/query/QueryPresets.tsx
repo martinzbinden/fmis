@@ -92,7 +92,7 @@ export default function QueryPresets<R, C>({
                 {p.short}
                 {n != null && <span className="text-xs font-normal opacity-70">{n}</span>}
               </button>
-              <button type="button" onClick={() => setEditing(p)} title={`«${p.name}» ändern`} aria-label={`Filtervorschlag ${p.name} ändern`} className={`grid min-h-11 w-8 place-items-center rounded-r-full border border-l-0 text-xs ${state === 'off' ? 'border-gray-300 bg-white text-gray-600' : `${c.chip}`}`}>
+              <button type="button" onClick={() => setEditing(p)} title={`«${p.name}» ändern`} aria-label={`Filtervorschlag ${p.name} ändern`} className={`grid min-h-11 w-11 place-items-center rounded-r-full border border-l-0 text-xs ${state === 'off' ? 'border-gray-300 bg-white text-gray-600' : `${c.chip}`}`}>
                 ✏️
               </button>
             </span>
@@ -190,7 +190,7 @@ function PresetEditor<R, C>({
           Farbe
           <div className="mt-1 flex flex-wrap gap-2">
             {FILTER_COLORS.map((c) => (
-              <button key={c.key} type="button" onClick={() => setColor(c.key)} aria-pressed={color === c.key} aria-label={c.label} title={c.label} className={`h-9 w-9 rounded-full border-2 ${c.dot} ${color === c.key ? 'border-gray-900 ring-2 ring-gray-300' : 'border-white'}`} />
+              <button key={c.key} type="button" onClick={() => setColor(c.key)} aria-pressed={color === c.key} aria-label={c.label} title={c.label} className={`h-9 w-9 touch:h-12 touch:w-12 rounded-full border-2 ${c.dot} ${color === c.key ? 'border-gray-900 ring-2 ring-gray-300' : 'border-white'}`} />
             ))}
           </div>
         </div>
@@ -212,7 +212,7 @@ function PresetEditor<R, C>({
             </button>
           </div>
         ) : (
-          <button type="button" onClick={() => setConfirmRemove(true)} className="min-h-12 w-full rounded-lg border-2 border-red-700 px-3 font-semibold text-red-700">
+          <button type="button" onClick={() => setConfirmRemove(true)} className="min-h-12 w-full rounded-lg border-2 border-red-700 px-3 font-semibold text-red-700 touch:!mt-4">
             Vorschlag löschen …
           </button>
         ))}

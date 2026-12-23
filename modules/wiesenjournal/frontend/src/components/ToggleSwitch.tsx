@@ -13,13 +13,13 @@ export default function ToggleSwitch({
   title?: string
 }) {
   return (
-    <label className="flex cursor-pointer select-none items-center gap-1.5 text-xs text-gray-600" title={title}>
+    <label className="flex cursor-pointer select-none items-center gap-1.5 text-xs text-gray-600 touch:min-h-12 touch:gap-2 touch:text-sm" title={title}>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? 'bg-brand-600' : 'bg-gray-300'}`}
+        className={`relative h-5 w-9 shrink-0 touch:h-7 touch:w-12 rounded-full transition-colors ${checked ? 'bg-brand-600' : 'bg-gray-300'}`}
       >
         <span
           // left-0.5 + right-auto explizit setzen statt dem Browser zu
@@ -29,8 +29,8 @@ export default function ToggleSwitch({
           // herausschiebt (am 2026-10-01 so gefunden — Browser-UA-Quirk,
           // kein Tailwind-Problem, siehe keine passende Regel in den eigenen
           // Stylesheets).
-          className={`absolute left-0.5 right-auto top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
-            checked ? 'translate-x-[18px]' : 'translate-x-0'
+          className={`absolute left-0.5 right-auto top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform touch:h-6 touch:w-6 ${
+            checked ? 'translate-x-[18px] touch:translate-x-5' : 'translate-x-0'
           }`}
         />
       </button>

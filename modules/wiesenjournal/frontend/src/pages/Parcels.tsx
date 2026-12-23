@@ -221,7 +221,7 @@ export default function Parcels() {
         <h1 className="text-xl font-bold text-gray-800">Parzellen {seasonYear}</h1>
         <div className="flex flex-wrap items-center gap-2">
           <AckerToggle />
-          <Link to="../duengerarten" className="text-xs font-medium text-brand-700 underline">
+          <Link to="../duengerarten" className="touch:inline-flex touch:min-h-12 touch:items-center touch:px-2 text-xs font-medium text-brand-700 underline">
             Düngerarten
           </Link>
           <SeasonYearSelect value={seasonYear} onChange={setSeasonYear} />
@@ -344,7 +344,7 @@ export default function Parcels() {
                 {p.notes && <div className="mt-1 text-xs text-gray-500">{p.notes}</div>}
               </div>
               {canWrite && ordering && (
-                <div className="flex shrink-0 gap-1">
+                <div className="flex shrink-0 gap-1 touch:gap-2">
                   <button
                     type="button"
                     disabled={moving || i === 0}
@@ -366,7 +366,7 @@ export default function Parcels() {
                 </div>
               )}
               {canWrite && !ordering && (
-                <div className="flex shrink-0 flex-col items-end gap-0.5 sm:flex-row sm:gap-1">
+                <div className="flex shrink-0 flex-col items-end gap-0.5 sm:flex-row sm:gap-1 touch:gap-2">
                   <button
                     type="button"
                     onClick={() => openEdit(p)}
@@ -390,7 +390,7 @@ export default function Parcels() {
                   <button
                     type="button"
                     onClick={() => remove(p)}
-                    className="rounded px-2 py-1 text-xs text-red-600 active:bg-red-50"
+                    className="rounded px-2 py-1 text-xs text-red-600 active:bg-red-50 touch:mt-2 sm:touch:ml-2 sm:touch:mt-0"
                   >
                     Löschen
                   </button>

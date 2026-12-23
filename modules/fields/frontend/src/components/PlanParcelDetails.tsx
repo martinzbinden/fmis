@@ -215,7 +215,7 @@ export default function PlanParcelDetails({
             type="button"
             onClick={handleDelete}
             disabled={busy}
-            className="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 disabled:opacity-50"
+            className="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 disabled:opacity-50 touch:ml-auto"
           >
             Löschen
           </button>

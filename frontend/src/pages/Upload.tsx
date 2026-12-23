@@ -294,7 +294,7 @@ export default function Upload({ modules, inModal = false }: { modules: ModuleDe
                 <button
                   type="button"
                   onClick={() => setBatches((bs) => bs.filter((b) => b.id !== batch.id))}
-                  className="shrink-0 rounded px-2 py-0.5 text-xs text-gray-500 active:bg-gray-200"
+                  className="shrink-0 rounded px-2 py-0.5 text-xs text-gray-500 active:bg-gray-200 touch:-mt-2 touch:min-w-12 touch:text-lg"
                   title="Aus der Ansicht entfernen"
                 >
                   ✕
@@ -321,12 +321,15 @@ export default function Upload({ modules, inModal = false }: { modules: ModuleDe
                 <div key={r.id} className={`space-y-2 rounded-lg bg-white p-3 text-sm shadow-sm ${r.included ? '' : 'opacity-50'}`}>
                   <div className="flex items-start gap-2">
                     {!batch.started && (
-                      <input
-                        type="checkbox"
-                        className="mt-1"
-                        checked={r.included}
-                        onChange={(e) => setRuns((rs) => ({ ...rs, [r.id]: { ...r, included: e.target.checked } }))}
-                      />
+                      <label className="touch:-my-2 touch:-ml-3 touch:min-w-12 touch:justify-center">
+                        <input
+                          type="checkbox"
+                          className="mt-1 touch:mt-0"
+                          checked={r.included}
+                          onChange={(e) => setRuns((rs) => ({ ...rs, [r.id]: { ...r, included: e.target.checked } }))}
+                          aria-label={`${r.claim.format} importieren`}
+                        />
+                      </label>
                     )}
                     <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <div className="font-medium text-gray-800">

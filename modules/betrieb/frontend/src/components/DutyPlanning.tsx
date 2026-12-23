@@ -371,7 +371,7 @@ function TemplateEditor({ d, t, onClose }: { d: DutyData; t: DutyTemplate; onClo
         )}
       </div>
       {t.cycle_weeks > 1 && (
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           {Array.from({ length: t.cycle_weeks }, (_, i) => (
             <button key={i} type="button" onClick={() => setWeekNo(i)} className={`rounded-lg px-3 py-1 text-sm ${weekNo === i ? 'bg-indigo-700 text-white' : 'border border-gray-300 bg-white'}`}>
               Woche {String.fromCharCode(65 + i)}
@@ -382,7 +382,7 @@ function TemplateEditor({ d, t, onClose }: { d: DutyData; t: DutyTemplate; onClo
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex overflow-hidden rounded-lg border border-gray-300 text-xs">
           {(['dienst', 'person'] as const).map((m) => (
-            <button key={m} type="button" onClick={() => setMode(m)} className={`px-2 py-1 ${mode === m ? 'bg-gray-800 text-white' : 'bg-white text-gray-700'}`}>
+            <button key={m} type="button" onClick={() => setMode(m)} className={`px-2 py-1 touch:px-3 ${mode === m ? 'bg-gray-800 text-white' : 'bg-white text-gray-700'}`}>
               {m === 'dienst' ? 'nach Dienst' : 'nach Person'}
             </button>
           ))}
@@ -558,7 +558,7 @@ function TemplateEditor({ d, t, onClose }: { d: DutyData; t: DutyTemplate; onClo
             Wirklich löschen? Schon erzeugte Wochen bleiben.
           </button>
         ) : (
-          <button type="button" className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700" onClick={() => setConfirmDel(true)}>
+          <button type="button" className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 touch:ml-2" onClick={() => setConfirmDel(true)}>
             Löschen
           </button>
         )}

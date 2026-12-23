@@ -165,7 +165,7 @@ export default function GabenPanel({
                     />
                   </td>
                   <td>
-                    <button type="button" onClick={() => remove(idx)} className="px-1 text-red-500">
+                    <button type="button" onClick={() => remove(idx)} className="px-1 text-red-500 touch:min-w-11 touch:text-lg">
                       ×
                     </button>
                   </td>

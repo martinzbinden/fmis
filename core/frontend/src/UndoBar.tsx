@@ -89,12 +89,14 @@ export default function UndoBar({ moduleKey, onHistory }: { moduleKey?: string; 
     if (onHistory && last && (!moduleKey || last.source === moduleKey)) onHistory()
     else setListOpen(true)
   }
-  const btn = 'flex h-10 shrink-0 items-center gap-1 rounded px-2 text-sm active:bg-white/20'
+  // am Touch-Gerät 48 px hoch; im Milchvieh-Modul 40 px (Seitenhöhen dort knapp abgestimmt)
+  const height = moduleKey?.startsWith('dairy') ? 'h-10' : 'h-10 touch:h-12'
+  const btn = `flex ${height} shrink-0 items-center gap-1 rounded px-2 text-sm active:bg-white/20 touch:min-w-11`
 
   return (
     <>
       {show && last && (
-        <div className="flex h-10 items-center gap-0.5 border-t border-gray-700 bg-black pl-3 pr-0.5 text-sm text-white" role="status">
+        <div className={`flex ${height} items-center gap-0.5 border-t border-gray-700 bg-black pl-3 pr-0.5 text-sm text-white`} role="status">
           <span className="min-w-0 flex-1 truncate">✓ {describeStep(last)}</span>
           <button
             type="button"
@@ -108,7 +110,7 @@ export default function UndoBar({ moduleKey, onHistory }: { moduleKey?: string; 
             ↶ Rückgängig
           </button>
           {/* am Handy nur das Icon: der Text der Änderung braucht den Platz */}
-          <button type="button" onClick={toHistory} className={btn} aria-label="Verlauf" title="Verlauf: alle Schritte dieser Sitzung">
+          <button type="button" onClick={toHistory} className={`${btn} justify-center`} aria-label="Verlauf" title="Verlauf: alle Schritte dieser Sitzung">
             <AppIcon icon="verlauf" size={20} />
             <span className="hidden sm:inline">Verlauf</span>
           </button>

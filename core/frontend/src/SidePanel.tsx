@@ -32,6 +32,7 @@ export default function SidePanel({
   wide = false,
   keepMounted = false,
   rememberScroll = false,
+  touchTargets = true,
 }: {
   panel: PanelKey
   title: string
@@ -43,6 +44,8 @@ export default function SidePanel({
   wide?: boolean
   keepMounted?: boolean
   rememberScroll?: boolean
+  /** grosse Tippflächen am Touch-Gerät (frontend/src/touch.css); aus für Inhalte des Milchvieh-Moduls */
+  touchTargets?: boolean
 }) {
   const openKey = useOpenPanel()
   const open = openKey === panel
@@ -128,6 +131,7 @@ export default function SidePanel({
         aria-modal="false"
         aria-labelledby={titleId}
         tabIndex={-1}
+        data-tippflaechen={touchTargets ? '' : undefined}
         className={`relative flex h-full w-full flex-col bg-gray-50 shadow-2xl outline-none sm:border-l ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
       >
         <div className="flex items-center justify-between gap-2 border-b bg-white px-4 py-1.5">

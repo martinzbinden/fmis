@@ -209,7 +209,7 @@ export default function Pruefbericht({ moduleKey }: { moduleKey: string }) {
             <select
               value={date}
               onChange={(e) => setChosenDate(e.target.value)}
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm touch:min-h-12"
             >
               {dates.map((d) => (
                 <option key={d.date} value={d.date}>
@@ -228,13 +228,13 @@ export default function Pruefbericht({ moduleKey }: { moduleKey: string }) {
                   key={key}
                   type="button"
                   onClick={() => setView(key)}
-                  className={`px-3 py-2 first:rounded-l-lg last:rounded-r-lg ${view === key ? 'bg-brand-700 text-white' : 'text-gray-700'}`}
+                  className={`px-3 py-2 touch:min-h-12 first:rounded-l-lg last:rounded-r-lg ${view === key ? 'bg-brand-700 text-white' : 'text-gray-700'}`}
                 >
                   {label}
                 </button>
               ))}
             </div>
-            <button type="button" onClick={() => window.print()} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+            <button type="button" onClick={() => window.print()} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm touch:min-h-12">
               🖨 Drucken / PDF
             </button>
           </div>
@@ -260,7 +260,7 @@ export default function Pruefbericht({ moduleKey }: { moduleKey: string }) {
           {view === 'tabelle' && (
             <>
               <details className="text-xs text-gray-600">
-                <summary className="cursor-pointer select-none">
+                <summary className="cursor-pointer select-none touch:py-4">
                   Spalten ({visible.length} von {allColumns.length})
                 </summary>
                 <div className="mt-1 space-y-1 rounded bg-white p-2 shadow-sm">
@@ -276,7 +276,7 @@ export default function Pruefbericht({ moduleKey }: { moduleKey: string }) {
                       {allColumns
                         .filter((c) => c.group === g)
                         .map((c) => (
-                          <label key={c.key} className="flex items-center gap-1">
+                          <label key={c.key} className="flex items-center gap-1 touch:min-h-11 touch:gap-2">
                             <input type="checkbox" checked={columnKeys.includes(c.key)} onChange={() => toggleColumn(c.key)} />
                             <span className={c.highlight ? 'font-semibold text-brand-800' : ''}>{c.label}</span>
                           </label>

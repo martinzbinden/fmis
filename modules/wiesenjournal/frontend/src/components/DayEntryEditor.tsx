@@ -381,7 +381,7 @@ export default function DayEntryEditor({
             <div className="space-y-3">
               {usageRows.map((row, idx) => (
                 <div key={idx} className="space-y-2 rounded-lg border border-gray-200 p-2">
-                  <div className="flex items-start gap-1">
+                  <div className="flex items-start gap-1 touch:items-center">
                     <select
                       value={row.usage_type}
                       onChange={(e) => updateUsageRow(idx, { usage_type: e.target.value as UsageType })}
@@ -397,7 +397,7 @@ export default function DayEntryEditor({
                     <button
                       type="button"
                       onClick={() => removeUsageRow(idx)}
-                      className="rounded px-1.5 py-1 text-red-500"
+                      className="rounded px-1.5 py-1 text-red-500 touch:ml-1 touch:min-w-12 touch:text-xl"
                       aria-label="Entfernen"
                     >
                       ×
@@ -423,7 +423,7 @@ export default function DayEntryEditor({
                           </button>
                         ))}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <label className="flex items-center gap-1 text-xs text-gray-700">
                           <input
                             type="checkbox"
@@ -443,7 +443,7 @@ export default function DayEntryEditor({
                           placeholder="Tiergruppe"
                           value={row.animal_group}
                           onChange={(e) => updateUsageRow(idx, { animal_group: e.target.value })}
-                          className={`${input} flex-1`}
+                          className={`${input} min-w-32 flex-1`}
                         />
                       </div>
                     </>
@@ -561,7 +561,7 @@ export default function DayEntryEditor({
                       <button
                         type="button"
                         onClick={() => removeFertRow(idx)}
-                        className="rounded px-1.5 py-1 text-red-500"
+                        className="rounded px-1.5 py-1 text-red-500 touch:ml-1 touch:min-w-12 touch:text-xl"
                         aria-label="Entfernen"
                       >
                         ×

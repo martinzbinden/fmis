@@ -150,13 +150,13 @@ export default function FertilizerTypes() {
                 <td className="px-3 py-2">
                   {t.container_label ? `${t.container_label}${t.container_size ? ` ${t.container_size} ${UNIT_LABEL[t.unit]}` : ''}` : '–'}
                 </td>
-                <td className="px-3 py-2 text-right">
+                <td className="px-3 py-2 text-right touch:whitespace-nowrap">
                   {canWrite && (
                     <>
                       <button type="button" onClick={() => setForm(formFrom(t))} className="px-2 text-xs text-brand-700">
                         Bearbeiten
                       </button>
-                      <button type="button" onClick={() => remove(t)} className="px-2 text-xs text-red-600">
+                      <button type="button" onClick={() => remove(t)} className="px-2 text-xs text-red-600 touch:ml-4">
                         Löschen
                       </button>
                     </>

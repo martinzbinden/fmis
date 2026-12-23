@@ -162,7 +162,7 @@ export default function ShiftHandover({
           {c.timed && <div className="text-xs text-gray-600">{assigned.length ? assigned.map((p) => p?.name ?? '?').join(', ') : 'niemand eingeteilt'}</div>}
         </div>
         {adjust && isAdmin && (
-          <div className="flex shrink-0 gap-1">
+          <div className="flex shrink-0 gap-1 touch:gap-2">
             <button type="button" className={small} disabled={busy || k === 0} onClick={() => void run(() => saveOrder('duty_types', swapWithNeighbor(allSub, subCards.map((x) => x.key), t.id, -1)))} aria-label={`Unterkarte ${t.name} nach oben`}>
               ↑
             </button>

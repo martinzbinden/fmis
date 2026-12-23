@@ -219,7 +219,7 @@ export default function Lambs({ moduleKey }: { moduleKey: string }) {
   // Tag der Wägungsliste (Aktion Wägen): heute, nach dem Speichern der Tag der Wägung
   const [weighDay, setWeighDay] = useState(today)
 
-  const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm ${on ? 'border-brand-700 bg-brand-700 font-semibold text-white' : 'border-gray-300 bg-white text-gray-800'}`
+  const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm touch:min-w-12 ${on ? 'border-brand-700 bg-brand-700 font-semibold text-white' : 'border-gray-300 bg-white text-gray-800'}`
   const big = (on: boolean) => `flex min-h-16 flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 py-2 ${on ? 'border-brand-700 bg-brand-700 font-semibold text-white' : 'border-gray-300 bg-white text-gray-800'}`
   const due = lambs.filter((l) => l.nursing && l.ageDays >= WEAN_FROM_DAYS).length
 

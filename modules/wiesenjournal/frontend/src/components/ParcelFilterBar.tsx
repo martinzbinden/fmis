@@ -66,16 +66,16 @@ export default function ParcelFilterBar({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5 touch:gap-2">
       {chips.map((c) => (
         <span
           key={`${c.kind}-${c.value}`}
-          className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+          className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium touch:py-0 touch:pl-3 touch:pr-0 ${
             c.kind === 'category' ? 'bg-teal-100 text-teal-800' : 'bg-brand-100 text-brand-800'
           }`}
         >
           {chipLabel(c)}
-          <button type="button" onClick={() => removeChip(c)} aria-label={`Filter "${chipLabel(c)}" entfernen`} className="leading-none">
+          <button type="button" onClick={() => removeChip(c)} aria-label={`Filter "${chipLabel(c)}" entfernen`} className="leading-none touch:min-w-12 touch:text-xl">
             ×
           </button>
         </span>

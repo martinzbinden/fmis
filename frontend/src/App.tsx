@@ -464,7 +464,7 @@ function PageShell({ title, children, onLoggedOut }: { title: string; children: 
       </header>
       <SessionRenewalBar />
       <DeviceBar />
-      <main className="flex-1">{children}</main>
+      <main data-tippflaechen="" className="flex-1">{children}</main>
     </div>
   )
 }

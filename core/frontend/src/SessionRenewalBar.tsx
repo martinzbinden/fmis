@@ -76,7 +76,7 @@ export default function SessionRenewalBar({ sidebar = false }: { sidebar?: boole
           type="button"
           onClick={() => void renew()}
           disabled={busy}
-          className="min-h-10 shrink-0 rounded-lg px-3 font-semibold text-amber-900 underline active:bg-amber-100 disabled:opacity-50"
+          className="min-h-10 shrink-0 rounded-lg px-3 font-semibold text-amber-900 touch:min-h-12 underline active:bg-amber-100 disabled:opacity-50"
         >
           {busy ? 'Erneuern…' : 'Erneuern'}
         </button>
@@ -86,7 +86,7 @@ export default function SessionRenewalBar({ sidebar = false }: { sidebar?: boole
         onClick={dismiss}
         aria-label="Heute nicht mehr zeigen"
         title="Heute nicht mehr zeigen"
-        className="grid min-h-10 min-w-10 shrink-0 place-items-center rounded-full text-amber-900 active:bg-amber-100"
+        className="grid min-h-10 min-w-10 touch:min-h-12 touch:min-w-12 shrink-0 place-items-center rounded-full text-amber-900 active:bg-amber-100"
       >
         ✕
       </button>

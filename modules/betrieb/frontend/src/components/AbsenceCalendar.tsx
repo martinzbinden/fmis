@@ -115,13 +115,13 @@ export default function AbsenceCalendar({
     <section className="space-y-2 rounded-xl border bg-white p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">
-          <button type="button" className={btn} onClick={() => (view === 'monat' ? shift(-1) : setYm({ ...ym, y: ym.y - 1 }))} aria-label="zurück">
+          <button type="button" className={`${btn} touch:min-w-12 touch:text-xl`} onClick={() => (view === 'monat' ? shift(-1) : setYm({ ...ym, y: ym.y - 1 }))} aria-label="zurück">
             ‹
           </button>
           <button type="button" className={`${btn} font-semibold`} onClick={() => setYm({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) })}>
             {view === 'monat' ? `${MONTHS[ym.m - 1]} ${ym.y}` : ym.y}
           </button>
-          <button type="button" className={btn} onClick={() => (view === 'monat' ? shift(1) : setYm({ ...ym, y: ym.y + 1 }))} aria-label="weiter">
+          <button type="button" className={`${btn} touch:min-w-12 touch:text-xl`} onClick={() => (view === 'monat' ? shift(1) : setYm({ ...ym, y: ym.y + 1 }))} aria-label="weiter">
             ›
           </button>
         </div>

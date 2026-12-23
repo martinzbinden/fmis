@@ -178,12 +178,12 @@ export default function PlanCreateDialog({
         )}
 
         <div>
-          <div className="mb-1 flex items-center justify-between gap-2">
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-gray-700">
               Parzellen ({chosen.length}
               {chosen.length ? ` · ${fmtArea(areaA)}` : ''})
             </span>
-            <span className="flex gap-1">
+            <span className="flex gap-1 touch:gap-2">
               {(['liste', 'karte'] as const).map((t) => (
                 <button
                   key={t}

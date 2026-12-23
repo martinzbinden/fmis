@@ -215,7 +215,7 @@ function StayEditDialog({ data, group, stay, onClose }: { data: HerdData; group:
           onClick={() => {
             if (confirm(`Aufenthalt ${stayName(data, stay)} (${fmtDate(stay.from_date)}–${stay.to_date ? fmtDate(stay.to_date) : 'heute'}) entfernen?`)) void run(() => deleteStay(stay.id))
           }}
-          className="min-h-11 w-full rounded-lg border border-red-300 font-medium text-red-700 disabled:opacity-50"
+          className="min-h-11 w-full rounded-lg border border-red-300 font-medium text-red-700 disabled:opacity-50 touch:!mt-4"
         >
           Aufenthalt entfernen
         </button>
@@ -457,7 +457,7 @@ function GroupDialog({ data, group, date, onClose }: { data: HerdData; group: He
                 .then(onClose)
                 .finally(() => setBusy(false))
             }}
-            className="min-h-11 w-full rounded-lg border border-red-300 py-2 font-medium text-red-700 disabled:opacity-50"
+            className="min-h-11 w-full rounded-lg border border-red-300 py-2 font-medium text-red-700 disabled:opacity-50 touch:!mt-4"
           >
             Gruppe auflösen (ab {fmtDate(date)})
           </button>
@@ -1181,7 +1181,7 @@ function LaufhofScheduleLine({ data, group, canWrite }: { data: HerdData; group:
             type="button"
             onClick={() => setEdit({ days: new Set(parseDays(group.laufhof_days)), extra: new Set(parseDays(group.laufhof_extra_days)) })}
             aria-label={`Laufhof-Schema «${group.name}» bearbeiten`}
-            className="-m-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-base text-gray-600 active:bg-gray-100"
+            className="-m-2 touch:m-0 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-base text-gray-600 active:bg-gray-100"
           >
             ✎
           </button>
@@ -1246,7 +1246,7 @@ function GroupWeanLine({ group, canWrite }: { group: HerdGroup; canWrite: boolea
           Absetzen vorschlagen, wenn saugende {young} hierher kommen: <b>{group.wean_on_entry ? 'ja' : 'nein'}</b>
         </span>
         {canWrite && (
-          <button type="button" onClick={() => setDraft(!!group.wean_on_entry)} aria-label={`Absetzen vorschlagen «${group.name}» bearbeiten`} className="-m-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-base text-gray-600 active:bg-gray-100">
+          <button type="button" onClick={() => setDraft(!!group.wean_on_entry)} aria-label={`Absetzen vorschlagen «${group.name}» bearbeiten`} className="-m-2 touch:m-0 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-base text-gray-600 active:bg-gray-100">
             ✎
           </button>
         )}
@@ -1259,7 +1259,7 @@ function GroupWeanLine({ group, canWrite }: { group: HerdGroup; canWrite: boolea
         <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} className="h-5 w-5" />
         Absetzen vorschlagen, wenn saugende {young} hierher kommen
       </label>
-      <span className="flex shrink-0 gap-1">
+      <span className="flex shrink-0 gap-1 touch:gap-2">
         <button type="button" onClick={() => setDraft(null)} aria-label="Abbrechen" className="grid h-11 w-11 place-items-center rounded-lg border-2 border-gray-400 text-lg font-bold text-gray-700">
           ✕
         </button>
@@ -1299,7 +1299,7 @@ function GroupColorLine({ group, mark, others, canWrite }: { group: HerdGroup; m
             type="button"
             onClick={() => setChoice(istFarbe(group.color) ? group.color : null)}
             aria-label={`Farbe «${group.name}» bearbeiten`}
-            className="-m-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-base text-gray-600 active:bg-gray-100"
+            className="-m-2 touch:m-0 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-base text-gray-600 active:bg-gray-100"
           >
             ✎
           </button>

@@ -270,9 +270,6 @@ function PendingCard({
           <span className="flex min-w-0 items-baseline gap-1.5 font-semibold text-brand-800">
             Mutter
             <AnimalTag animal={dam} to={tierInfoPath(moduleKey, dam.id)} />
-            <Link to={`../tiere/${dam.id}`} relative="path" className="-my-2 inline-flex min-h-11 min-w-8 items-center justify-center" aria-label="Tierdetail der Mutter" title="Tierdetail der Mutter">
-              ›
-            </Link>
           </span>
         ) : (
           <span className="font-semibold text-gray-900">Mutter ?</span>
@@ -390,13 +387,13 @@ function LitterList({ p, self, sex, idByKey, animals, moduleKey, youngPl, onErro
     void setOffspringSex(db, m.id, next).catch((err) => onError(errorText(err, 'Speichern fehlgeschlagen')))
   }
   return (
-    <ul className="flex flex-wrap gap-1.5 text-xs" aria-label={`Wurf: ${p.members.length} ${youngPl}`}>
+    <ul className="flex flex-wrap gap-1.5 text-xs touch:gap-2" aria-label={`Wurf: ${p.members.length} ${youngPl}`}>
       {p.members.map((m) => {
         const isSelf = m.id === self
         const s = isSelf ? sex : m.sex
         const key = m.ear_tag ? animalKey(m.ear_tag) : null
         const animalId = key ? idByKey.get(key) : undefined
-        const cls = `inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 ${isSelf ? 'border-brand-700 bg-brand-50 font-semibold text-brand-900' : m.death ? 'border-gray-300 bg-gray-50 text-gray-600' : 'border-gray-300 bg-white text-gray-800'}`
+        const cls = `inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 touch:min-h-12 touch:min-w-12 ${isSelf ? 'border-brand-700 bg-brand-50 font-semibold text-brand-900' : m.death ? 'border-gray-300 bg-gray-50 text-gray-600' : 'border-gray-300 bg-white text-gray-800'}`
         return (
           <li key={m.id}>
             {isSelf ? (

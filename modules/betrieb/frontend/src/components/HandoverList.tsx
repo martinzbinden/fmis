@@ -106,10 +106,10 @@ export default function HandoverList({
   const adjustRow = (item: HandoverItem, k: number) => (
     <div className="mt-1 space-y-1">
       <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" className={small} disabled={busy || k === 0} onClick={() => void run(() => saveOrder('handover_items', swapWithNeighbor(full, visibleIds, item.id, -1)))} aria-label={`${item.text} nach oben`}>
+        <button type="button" className={`${small} touch:min-w-12`} disabled={busy || k === 0} onClick={() => void run(() => saveOrder('handover_items', swapWithNeighbor(full, visibleIds, item.id, -1)))} aria-label={`${item.text} nach oben`}>
           ↑
         </button>
-        <button type="button" className={small} disabled={busy || k === visibleIds.length - 1} onClick={() => void run(() => saveOrder('handover_items', swapWithNeighbor(full, visibleIds, item.id, 1)))} aria-label={`${item.text} nach unten`}>
+        <button type="button" className={`${small} touch:min-w-12`} disabled={busy || k === visibleIds.length - 1} onClick={() => void run(() => saveOrder('handover_items', swapWithNeighbor(full, visibleIds, item.id, 1)))} aria-label={`${item.text} nach unten`}>
           ↓
         </button>
         <select
@@ -147,7 +147,7 @@ export default function HandoverList({
         <button type="button" className={small} disabled={busy} onClick={() => setPauseFor(pauseFor?.id === item.id ? null : { id: item.id, withDate: false, until: shift.date })}>
           streichen
         </button>
-        <button type="button" className={`${small} text-red-700`} disabled={busy} onClick={() => setConfirmDel(confirmDel === item.id ? null : item.id)}>
+        <button type="button" className={`${small} text-red-700 touch:ml-2`} disabled={busy} onClick={() => setConfirmDel(confirmDel === item.id ? null : item.id)}>
           löschen
         </button>
       </div>
@@ -243,7 +243,7 @@ export default function HandoverList({
                         </button>
                         {/* eigene Punkte darf man beenden (z.B. Flasche nicht mehr nötig), der Admin jeden */}
                         {!adjust && (isAdmin || (!!item.created_by && item.created_by.toLowerCase() === me)) && (
-                          <button type="button" className={`${small} text-red-700`} onClick={() => setConfirmDel(item.id)}>
+                          <button type="button" className={`${small} text-red-700 touch:ml-2`} onClick={() => setConfirmDel(item.id)}>
                             {item.recurring ? 'beenden' : 'verwerfen'}
                           </button>
                         )}

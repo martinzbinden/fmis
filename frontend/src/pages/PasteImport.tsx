@@ -88,18 +88,18 @@ function BlockCheck({ mod, importer, block }: { mod: ModuleDescriptor; importer:
       {rows && (
         <>
           <div className="flex flex-wrap gap-1 text-xs">
-            <button type="button" onClick={() => setFilter('alle')} className={`rounded-full px-2 py-0.5 ${filter === 'alle' ? 'bg-gray-800 text-white' : 'bg-gray-100'}`}>
+            <button type="button" onClick={() => setFilter('alle')} className={`rounded-full px-2 py-0.5 touch:px-3 ${filter === 'alle' ? 'bg-gray-800 text-white' : 'bg-gray-100'}`}>
               alle {rows.length}
             </button>
             {(Object.keys(STATUS) as CheckStatus[]).map((s) =>
               counts[s] ? (
-                <button key={s} type="button" onClick={() => setFilter(s)} className={`rounded-full px-2 py-0.5 ${filter === s ? 'ring-2 ring-gray-800' : ''} ${STATUS[s].chip}`}>
+                <button key={s} type="button" onClick={() => setFilter(s)} className={`rounded-full px-2 py-0.5 touch:px-3 ${filter === s ? 'ring-2 ring-gray-800' : ''} ${STATUS[s].chip}`}>
                   {counts[s]} {STATUS[s].label}
                 </button>
               ) : null,
             )}
             {withWarnings > 0 && (
-              <button type="button" onClick={() => setFilter('hinweise')} className={`rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 ${filter === 'hinweise' ? 'ring-2 ring-gray-800' : ''}`}>
+              <button type="button" onClick={() => setFilter('hinweise')} className={`rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 touch:px-3 ${filter === 'hinweise' ? 'ring-2 ring-gray-800' : ''}`}>
                 ⚠ {withWarnings} mit Hinweis
               </button>
             )}
@@ -109,7 +109,10 @@ function BlockCheck({ mod, importer, block }: { mod: ModuleDescriptor; importer:
               const selectable = r.status === 'neu' || r.status === 'aehnlich'
               return (
                 <li key={r.index} className={`flex items-start gap-2 px-2 py-1.5 text-sm ${STATUS[r.status].row}`}>
-                  <input type="checkbox" className="mt-1" disabled={!selectable || busy} checked={selected.has(r.index)} onChange={() => toggle(r.index)} />
+                  {/* am Touch-Gerät 48 px breite Fläche um das Kästchen */}
+                  <label className="touch:-my-1.5 touch:-ml-2 touch:min-w-12 touch:justify-center">
+                    <input type="checkbox" className="mt-1 touch:mt-0" disabled={!selectable || busy} checked={selected.has(r.index)} onChange={() => toggle(r.index)} aria-label={`#${r.index + 1} übernehmen`} />
+                  </label>
                   <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     <div className="flex flex-wrap items-baseline gap-1">
                       <span className="text-xs text-gray-500">#{r.index + 1}</span>
@@ -279,7 +282,7 @@ export default function PasteImport({ modules }: { modules: ModuleDescriptor[] }
                       </span>{' '}
                       <code className="text-xs text-gray-500">{key}</code>
                     </span>
-                    <span className="flex gap-1">
+                    <span className="flex gap-1 touch:gap-2">
                       <button type="button" onClick={() => void copy(spec, key)} className="rounded border border-gray-300 px-2 py-0.5 text-xs">
                         {copied === key ? '✓ kopiert' : 'Beschreibung kopieren'}
                       </button>
