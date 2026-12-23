@@ -30,7 +30,10 @@ import { notifyError, errorText } from '@fmis/core/toast'
 import { useSeasonYear } from '../hooks/useSeasonYear'
 import SeasonYearSelect from '../components/SeasonYearSelect'
 import PageTitle from '@fmis/core/PageTitle'
-
+import { countChanges, usePhoneMap } from '@fmis/core/map/mapPhone'
+import { mapAction, MapActions, MapNotice, mapNoticeButton } from '@fmis/core/map/MapShell'
+import MapSheet, { MapRows, mapSheetButton, MapToggle } from '@fmis/core/map/MapSheet'
+import { CURRENT_YEAR } from '../lib/seasonYear'
 
 async function loadMapData(pg: PGlite, seasonYear: number, showAcker: boolean, showSmall: boolean) {
   const [paddocks, { rows: parcels }, { rows: tracks }, { rows: weedObservations }, { rows: fertRows }] = await Promise.all([
@@ -79,8 +82,10 @@ export default function Map() {
   // ?parzelle= (Steckbrief, AGFF-Seiten) und ?parcel= (ältere Links)
   const focusParcelId = searchParams.get('parzelle') ?? searchParams.get('parcel')
   const [seasonYear, setSeasonYear] = useSeasonYear()
-  const [showAcker] = useShowAcker()
-  const [showSmall] = useShowSmall()
+  const [showAcker, setShowAcker] = useShowAcker()
+  const [showSmall, setShowSmall] = useShowSmall()
+  // Handy: die Karte füllt den Bildschirm, alles Übrige steht darüber oder im Blatt «Ebenen» (core/map/MapShell.tsx)
+  const phone = usePhoneMap()
   const { data, refresh } = useQuery((pg) => loadMapData(pg, seasonYear, showAcker, showSmall), [seasonYear, showAcker, showSmall])
   const canTrack = useHasPermission('betrieb:tracking:write')
   const canWeed = useHasPermission('wiesenjournal:tracking:write')
@@ -128,8 +133,10 @@ export default function Map() {
   }, [searchParams, tracks])
 
   // --- Abdeckung: Überlappung und Lücken einer Arbeit (lib/coverage.ts) ---
-  const [coverage, setCoverage] = useState<{ title: string; widthM: number; tracks: number; parcels: CoverageParcel[] } | null>(null)
+  const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [coverageBusy, setCoverageBusy] = useState<string | null>(null)
+  // Handy: Zahlen zur Abdeckung erst auf Wunsch, die Karte zeigt Doppeltes und Lücken schon
+  const [coverageOpen, setCoverageOpen] = useState(false)
   async function showCoverage(track: Track) {
     const width = track.width_m
     if (!width) return
@@ -317,8 +324,95 @@ export default function Map() {
 
   const editingTarget = detailTarget ?? (newPaddockId ? paddocks.find((p) => p.paddock_id === newPaddockId) ?? null : null)
 
+  const slots = {
+    filterChanges: countChanges({ showAcker, showSmall, seasonYear }, { showAcker: false, showSmall: false, seasonYear: CURRENT_YEAR }),
+    filters: (
+      <>
+        <label className="flex items-center justify-between gap-3">
+          <span className="text-base font-medium text-gray-900">Jahr</span>
+          <SeasonYearSelect value={seasonYear} onChange={setSeasonYear} className="w-32" />
+        </label>
+        <MapRows>
+          <MapToggle checked={showAcker} onChange={setShowAcker} label="Ackerkulturen" />
+          <MapToggle checked={showSmall} onChange={setShowSmall} label="Miniflächen" hint="Parzellen unter 5 Aren" />
+        </MapRows>
+      </>
+    ),
+    info: (
+      <>
+        {tracks.length > 0 && (
+          <Link to="/betrieb/tracking" className={mapSheetButton}>
+            {tracks.length} {tracks.length === 1 ? 'Spur' : 'Spuren'} {seasonYear}: Liste, GPX, Abdeckung
+          </Link>
+        )}
+        <p className="text-sm text-gray-600">
+          Weidegang zeichnen: Fünfeck links antippen, dann die Eckpunkte. Zaun verschieben: Stift links. Jede Änderung wird als neue
+          Version gespeichert, die Karte zeigt den aktuellen Stand, die Historie bleibt erhalten.
+        </p>
+      </>
+    ),
+    notices: (
+      <>
+        {data && parcels.length === 0 && paddocks.length === 0 && <MapNotice>Für {seasonYear} sind noch keine Parzellen und Weidegänge da.</MapNotice>}
+        {dwellCandidate && (
+          <MapNotice
+            tone="warn"
+            onClose={() => setDwellCandidate(null)}
+            closeLabel="Verwerfen"
+            action={
+              <button type="button" onClick={confirmDwell} className={`${mapNoticeButton} bg-amber-600 text-white`}>
+                Melden
+              </button>
+            }
+          >
+            Hier länger angehalten: Unkraut melden?
+          </MapNotice>
+        )}
+        {coverageBusy && <MapNotice>Abdeckung wird berechnet…</MapNotice>}
+        {coverage && (
+          <MapNotice
+            onClose={() => {
+              setCoverage(null)
+              setCoverageOpen(false)
+            }}
+            closeLabel="Abdeckung schliessen"
+            action={
+              <button type="button" onClick={() => setCoverageOpen((v) => !v)} aria-expanded={coverageOpen} className={`${mapNoticeButton} border border-gray-400 bg-white`}>
+                Zahlen
+              </button>
+            }
+          >
+            {coverage.parcels.length === 0 ? (
+              'Abdeckung: keine Arbeit in Parzellen gefunden'
+            ) : (
+              <>
+                Abdeckung: <span className="text-red-700">rot = doppelt</span>, <span className="text-yellow-800">gelb = Lücke</span>
+              </>
+            )}
+          </MapNotice>
+        )}
+      </>
+    ),
+    actions: (canTrack || canWeed) && (
+      <MapActions>
+        {canTrack && (
+          <Link to={recording ? '/betrieb/tracking' : '/betrieb/tracking?start=1'} className={`${mapAction} text-white ${recording ? 'bg-brand-700' : 'bg-purple-600'}`}>
+            {recording ? `Tracking öffnen (${livePoints.length} Punkte)` : '🚜 Tracking'}
+          </Link>
+        )}
+        {canWeed && (
+          <button type="button" onClick={openWeedButton} className={`${mapAction} bg-amber-600 text-white`}>
+            🌿 Unkraut melden
+          </button>
+        )}
+      </MapActions>
+    ),
+  }
+
   return (
-    <div className="space-y-4 p-4 pb-24">
+    <div className={phone ? '' : 'space-y-4 p-4 pb-24'}>
+      {!phone && (
+      <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <PageTitle icon="karte">Karte · Weidegänge {seasonYear}</PageTitle>
         <div className="flex flex-wrap items-center gap-2">
@@ -368,8 +462,12 @@ export default function Map() {
       )}
 
       {coverage && <CoveragePanel coverage={coverage} onClose={() => setCoverage(null)} />}
+      </>
+      )}
 
       <PaddockMap
+        phone={phone}
+        slots={slots}
         coverage={coverage?.parcels ?? null}
         paddocks={paddocks}
         parcels={parcels}
@@ -387,10 +485,17 @@ export default function Map() {
         onLocationFound={(lat, lng, accuracyM) => setMapPosition({ lat, lng, accuracyM })}
         onWeedSelect={handleWeedSelect}
         onPickLocation={handlePickLocation}
+        onCancelPick={() => setPickingLocation(false)}
         focusParcelId={focusParcelId}
       />
 
-      {tracks.length > 0 && (
+      {phone && coverage && coverageOpen && (
+        <MapSheet title="Abdeckung" onClose={() => setCoverageOpen(false)}>
+          <CoverageBody coverage={coverage} />
+        </MapSheet>
+      )}
+
+      {!phone && tracks.length > 0 && (
         <p className="text-xs text-gray-500">
           {tracks.length} {tracks.length === 1 ? 'Spur' : 'Spuren'} {seasonYear} auf der Karte — Liste, GPX und Abdeckung im{' '}
           <Link to="/betrieb/tracking" className="text-brand-700 underline">
@@ -550,30 +655,61 @@ function PaddockDetailsModal({
 
 const m2 = (v: number) => (v >= 10000 ? `${(v / 10000).toLocaleString('de-CH', { maximumFractionDigits: 2 })} ha` : `${Math.round(v).toLocaleString('de-CH')} m²`)
 
+interface Coverage {
+  title: string
+  widthM: number
+  tracks: number
+  parcels: CoverageParcel[]
+}
+
 /** Ergebnis der Abdeckung: je Parzelle befahren, Überlappung (zu viel) und
  * Lücken (zu wenig); die Karte zeigt sie rot bzw. gelb. */
 function CoveragePanel({
   coverage,
   onClose,
 }: {
-  coverage: { title: string; widthM: number; tracks: number; parcels: CoverageParcel[] }
+  coverage: Coverage
   onClose: () => void
 }) {
-  const sum = (k: 'area_m2' | 'covered_m2' | 'overlap_m2' | 'gap_m2') => coverage.parcels.reduce((s, p) => s + p[k], 0)
   return (
     <div className="space-y-2 rounded-lg bg-white p-3 text-sm shadow-sm">
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <div className="font-semibold text-gray-800">Abdeckung: {coverage.title}</div>
-          <div className="text-xs text-gray-500">
-            {coverage.tracks} {coverage.tracks === 1 ? 'Spur' : 'Spuren'} · Arbeitsbreite {Number(coverage.widthM)} m ·{' '}
-            <span className="font-medium text-red-700">rot = doppelt</span> · <span className="font-medium text-yellow-700">gelb = Lücke</span>
-          </div>
-        </div>
+        <CoverageHead coverage={coverage} />
         <button type="button" onClick={onClose} className="text-gray-500 touch:-mr-2 touch:-mt-2 touch:min-w-12 touch:text-xl" aria-label="Schliessen">
           ×
         </button>
       </div>
+      <CoverageTable coverage={coverage} />
+    </div>
+  )
+}
+
+/** Inhalt des Blatts am Handy */
+function CoverageBody({ coverage }: { coverage: Coverage }) {
+  return (
+    <div className="space-y-2 text-sm">
+      <CoverageHead coverage={coverage} />
+      <CoverageTable coverage={coverage} />
+    </div>
+  )
+}
+
+function CoverageHead({ coverage }: { coverage: Coverage }) {
+  return (
+    <div>
+      <div className="font-semibold text-gray-800">Abdeckung: {coverage.title}</div>
+      <div className="text-xs text-gray-500">
+        {coverage.tracks} {coverage.tracks === 1 ? 'Spur' : 'Spuren'} · Arbeitsbreite {Number(coverage.widthM)} m ·{' '}
+        <span className="font-medium text-red-700">rot = doppelt</span> · <span className="font-medium text-yellow-700">gelb = Lücke</span>
+      </div>
+    </div>
+  )
+}
+
+function CoverageTable({ coverage }: { coverage: Coverage }) {
+  const sum = (k: 'area_m2' | 'covered_m2' | 'overlap_m2' | 'gap_m2') => coverage.parcels.reduce((s, p) => s + p[k], 0)
+  return (
+    <>
       {coverage.parcels.length === 0 ? (
         <p className="text-xs text-gray-500">Keine Arbeitsabschnitte in Parzellen gefunden (Spur ohne Zeiten/zu kurz oder ausserhalb).</p>
       ) : (
@@ -613,7 +749,7 @@ function CoveragePanel({
         ausgebracht), «Lücke» = in der Parzelle nicht befahren. Streifen unter 2 m Breite gelten als GPS-Ungenauigkeit und werden
         weggelassen (Handy-GPS ±3–5 m — einzelne Flecken mit Vorsicht deuten, ausgelassene oder doppelte Bahnen sind verlässlich).
       </p>
-    </div>
+    </>
   )
 }
 

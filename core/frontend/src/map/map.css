@@ -1,0 +1,134 @@
+/* Kartenseiten am Handy (core/map/MapShell.tsx): die Karte füllt den Platz zwischen Kopfzeile und Menü.
+   data-map-page (html) = Seite steht fest; data-map-phone (Kartenfläche) = grosse Leaflet-Steuerung.
+   --map-bottom: Höhe der Knöpfe unten über der Karte, --map-box-h: Höhe der Kartenfläche (beide aus MapShell). */
+html[data-map-page] body {
+  overflow: hidden;
+}
+html[data-map-page] main {
+  padding-bottom: 0;
+}
+
+/* Blatt von unten: höchstens 70 % der Höhe, die Karte bleibt darüber sichtbar */
+.map-sheet {
+  max-height: 70vh;
+  max-height: 70dvh;
+}
+
+/* Leaflet: links Zoom, darunter die Zeichenwerkzeuge, alles 48 px (agff.css setzt am Handy 44 px mit !important) */
+[data-map-phone] .leaflet-container .leaflet-left .leaflet-control {
+  margin-left: 8px;
+}
+[data-map-phone] .leaflet-container .leaflet-top .leaflet-control {
+  margin-top: 8px;
+}
+[data-map-phone] .leaflet-container .leaflet-bar a {
+  width: 48px !important;
+  height: 48px !important;
+  line-height: 48px !important;
+  font-size: 26px;
+}
+
+/* Zeichenwerkzeuge: einzelne Knöpfe mit Abstand, «Löschen» deutlich abgesetzt; Symbolbild 1.6-fach (30 → 48 px) */
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar.leaflet-bar {
+  margin-top: 8px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar.leaflet-draw-toolbar-top {
+  margin-top: 0;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar a {
+  border: 0;
+  border-radius: 12px;
+  background-color: #fff;
+  background-size: 480px 48px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.15),
+    0 1px 4px rgba(0, 0, 0, 0.3);
+}
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar a.leaflet-draw-toolbar-button-enabled {
+  background-color: #fde68a;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar a.leaflet-draw-edit-remove {
+  margin-top: 20px;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar .leaflet-draw-draw-polygon {
+  background-position: -46.4px -1.6px;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar .leaflet-draw-edit-edit {
+  background-position: -240px -1.6px;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar .leaflet-draw-edit-remove {
+  background-position: -288px -1.6px;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar .leaflet-draw-edit-edit.leaflet-disabled {
+  background-position: -336px -1.6px;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-toolbar .leaflet-draw-edit-remove.leaflet-disabled {
+  background-position: -384px -1.6px;
+}
+/* «Fertig · Punkt zurück · Abbrechen» neben dem Werkzeug; bricht um, bevor es unter die Knöpfe rechts kommt */
+[data-map-phone] .leaflet-container .leaflet-draw-actions {
+  left: 56px;
+  right: auto;
+  width: max-content;
+  max-width: calc(100vw - 8rem);
+  white-space: normal;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-actions li {
+  margin: 0 8px 8px 0;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-actions li a {
+  height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background-color: #1f2937;
+  font-size: 15px;
+  line-height: 48px;
+}
+[data-map-phone] .leaflet-container .leaflet-draw-actions li:first-child a {
+  background-color: #15803d;
+}
+
+/* Unten: Legende und Quellenangabe über den Knöpfen; die Legende endet unter den Werkzeugen links (rund 20rem) */
+[data-map-phone] .leaflet-container .leaflet-bottom {
+  bottom: var(--map-bottom, 0px);
+}
+[data-map-phone] .leaflet-container .leaflet-bottom.leaflet-left {
+  display: flex;
+  flex-direction: column;
+  max-width: 60vw;
+  max-height: max(6rem, calc(var(--map-box-h, 40rem) - var(--map-bottom, 0px) - 20rem));
+  overflow-y: auto;
+}
+[data-map-phone] .leaflet-container .leaflet-bottom.leaflet-left .leaflet-control {
+  flex: none;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+/* Hinweisfenster einer Parzelle: ✕ gross genug für den Daumen */
+[data-map-phone] .leaflet-container a.leaflet-popup-close-button {
+  width: 44px;
+  height: 44px;
+  font-size: 26px;
+  line-height: 44px;
+}
+[data-map-phone] .leaflet-container .leaflet-popup-content {
+  margin-right: 48px;
+  font-size: 15px;
+}
+
+/* Querformat: wenig Höhe – Werkzeuge neben den Zoom, Legende neben die Werkzeuge */
+@media (orientation: landscape) {
+  [data-map-phone] .leaflet-container .leaflet-top.leaflet-left {
+    display: flex;
+    align-items: flex-start;
+  }
+  [data-map-phone] .leaflet-container .leaflet-bottom.leaflet-left {
+    left: 8rem;
+    max-height: max(6rem, calc(var(--map-box-h, 20rem) - var(--map-bottom, 0px) - 4.5rem));
+  }
+}

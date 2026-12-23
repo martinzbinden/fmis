@@ -1,7 +1,8 @@
 // Karten mitten in der Seite: am Handy fängt die Karte sonst jedes Wischen ab und die Seite lässt sich
 // nicht mehr scrollen. Auf Geräten mit Touch (pointer: coarse) ist das Ziehen und Zoomen der Karte darum
 // erst nach «Karte bedienen» an, «fertig» schaltet es wieder aus. Antippen (Parzelle wählen, Popup) geht
-// immer. Am Desktop und im Vollbild bleibt alles wie bisher.
+// immer. Am Desktop und im Vollbild bleibt alles wie bisher. Am Handy füllt die Karte den Bildschirm
+// (core/map/MapShell.tsx), dort entfällt die Sperre; sie gilt also nur noch am Tablet.
 import { useEffect, useState } from 'react'
 import { useMap } from 'react-leaflet'
 

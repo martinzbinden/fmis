@@ -169,6 +169,11 @@ Parzelle entspricht, ohne sie manuell nachzeichnen zu müssen. Funktioniert
 nur, wenn das Kulturen-Modul in diesem Browser schon mal geöffnet/
 synchronisiert wurde; sonst bleibt die Vorlage einfach leer (kein Fehler).
 
+**Karte am Handy**: Die Karte füllt den Bildschirm; Hintergrund, Einfärben,
+Anzeigen und Filter liegen hinter dem Knopf «Ebenen», unten stehen nur
+Tracking und Unkraut melden. Gemeinsamer Umschlag mit dem Modul Kulturen:
+`core/frontend/src/map/MapShell.tsx` (ab 640 px Breite Leiste wie bisher).
+
 ## GPS-Tracking & Unkraut (Karte-Seite)
 
 „🚜 Tracking starten" nutzt `navigator.geolocation.watchPosition` direkt

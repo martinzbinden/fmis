@@ -5,6 +5,12 @@ import 'leaflet/dist/leaflet.css'
 import 'leaflet-draw'
 import 'leaflet-draw/dist/leaflet.draw.css'
 import LocateControl from '@fmis/core/LocateControl'
+import { germanDraw } from '@fmis/core/map/drawLocal'
+import { countChanges, fitPadding } from '@fmis/core/map/mapPhone'
+import MapShell, { MAP_FILL } from '@fmis/core/map/MapShell'
+import { MapBackground } from '@fmis/core/map/MapSheet'
+import { useMapShell } from '@fmis/core/map/useMapShell'
+import type { PhoneMapSlots } from './FieldMap'
 import { MapTouchButton, MapTouchLock, useMapTouchLock } from './MapTouchLock'
 import { BACKGROUND_LAYERS as ALL_BACKGROUNDS, swisstopoUrl } from '@fmis/core/swisstopo'
 import type { PlanParcel } from '../types'
@@ -36,6 +42,8 @@ interface PlanFeatureLayer extends L.Layer {
  * aussen — die eigentliche Versionierung passiert dort (lib/planLayer.ts).
  */
 function DrawLayer({
+  phone,
+  drawing,
   planParcels,
   onCreated,
   onEdited,
@@ -45,6 +53,10 @@ function DrawLayer({
   selectedIds,
   onToggleSelect,
 }: {
+  /** am Handy stehen die Werkzeuge links unter dem Zoom, rechts liegen die Knöpfe der Karte */
+  phone: boolean
+  /** Werkzeuge zeigen (ohne Layer gibt es nichts, worin gezeichnet würde) */
+  drawing: boolean
   planParcels: PlanParcel[]
   onCreated: (geometry: string) => void
   onEdited: (planId: string, geometry: string) => void
@@ -57,6 +69,8 @@ function DrawLayer({
 }) {
   const map = useMap()
   const groupRef = useRef<L.FeatureGroup | null>(null)
+  const controlRef = useRef<L.Control.Draw | null>(null)
+  const position = phone ? 'topleft' : 'topright'
   const layersRef = useRef(new Map<string, L.Layer>())
   const callbacksRef = useRef({ onCreated, onEdited, onDeleted, onSelect, onToggleSelect })
   useEffect(() => {
@@ -76,8 +90,9 @@ function DrawLayer({
     map.addLayer(group)
     groupRef.current = group
 
+    germanDraw('Parzelle zeichnen')
     const control = new L.Control.Draw({
-      position: 'topright',
+      position,
       draw: {
         polygon: { showArea: true, shapeOptions: { color: '#166534' } },
         marker: false,
@@ -88,7 +103,7 @@ function DrawLayer({
       },
       edit: { featureGroup: group },
     })
-    map.addControl(control)
+    controlRef.current = control
 
     map.on(L.Draw.Event.CREATED, (e) => {
       const layer = (e as L.DrawEvents.Created).layer
@@ -117,10 +132,22 @@ function DrawLayer({
       map.off(L.Draw.Event.EDITED)
       map.off(L.Draw.Event.DELETED)
       map.removeControl(control)
+      controlRef.current = null
       map.removeLayer(group)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map])
+
+  // Werkzeuge ein-/ausblenden und beim Wechsel Handy ↔ PC umstellen, ohne die Karte neu aufzubauen
+  useEffect(() => {
+    const control = controlRef.current
+    if (!control || !drawing) return
+    control.options.position = position
+    map.addControl(control)
+    return () => {
+      map.removeControl(control)
+    }
+  }, [map, drawing, position])
 
   // Bei jeder Änderung der Planungsparzellen die FeatureGroup neu befüllen.
   useEffect(() => {
@@ -176,7 +203,22 @@ function DrawLayer({
   return null
 }
 
+/** Zoomt auf alle Parzellen, sobald sie da sind. Als Kind der Karte: beim Wechsel zur Planung sind die Parzellen schon
+ * geladen, bevor es die Karte gibt. */
+function FitAll({ bounds, phone }: { bounds: L.LatLngBounds | null; phone: boolean }) {
+  const map = useMap()
+  useEffect(() => {
+    if (bounds) map.fitBounds(bounds, fitPadding(phone))
+    // nicht beim Wechsel Handy ↔ PC
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, bounds])
+  return null
+}
+
 export default function PlanningMap({
+  phone,
+  slots,
+  drawing = true,
   planParcels,
   onCreated,
   onEdited,
@@ -187,6 +229,10 @@ export default function PlanningMap({
   onToggleSelect,
   focusPlanId,
 }: {
+  /** Karte füllt den Bildschirm (Handy, core/map/mapPhone.ts) */
+  phone: boolean
+  slots: PhoneMapSlots
+  drawing?: boolean
   planParcels: PlanParcel[]
   onCreated: (geometry: string) => void
   onEdited: (planId: string, geometry: string) => void
@@ -199,11 +245,14 @@ export default function PlanningMap({
   focusPlanId?: string | null
 }) {
   const [background, setBackground] = useState<BackgroundKey>('pixelkarte')
-  const [isFullscreen, setIsFullscreen] = useState(false)
-  // am Handy: Karte erst nach «Karte bedienen» ziehen (sonst lässt sich die Seite nicht scrollen)
-  const touchLock = useMapTouchLock(isFullscreen)
-  const mapRef = useRef<L.Map | null>(null)
-  const wrapperRef = useRef<HTMLDivElement>(null)
+  const shell = useMapShell(phone)
+  const { mapRef } = shell
+  const phoneRef = useRef(phone)
+  phoneRef.current = phone
+  // Tablet: Karte erst nach «Karte bedienen» ziehen (sonst lässt sich die Seite nicht scrollen). Am Handy füllt die
+  // Karte den Bildschirm, dort gibt es nichts zu scrollen.
+  const lockOff = phone || shell.isFullscreen
+  const touchLock = useMapTouchLock(lockOff)
 
   const bounds = useMemo(() => {
     const features = planParcels
@@ -215,85 +264,93 @@ export default function PlanningMap({
   }, [planParcels])
 
   useEffect(() => {
-    if (bounds) mapRef.current?.fitBounds(bounds, { padding: [24, 24] })
-  }, [bounds])
-
-  useEffect(() => {
     if (!focusPlanId) return
     const p = planParcels.find((pp) => pp.plan_id === focusPlanId)
     if (!p?.geometry) return
     const b = L.geoJSON(JSON.parse(p.geometry) as never).getBounds()
-    if (b.isValid()) mapRef.current?.fitBounds(b, { padding: [24, 24], maxZoom: 18 })
+    if (b.isValid()) mapRef.current?.fitBounds(b, { ...fitPadding(phoneRef.current), maxZoom: 18 })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusPlanId])
 
-  useEffect(() => {
-    function handleFullscreenChange() {
-      setIsFullscreen(document.fullscreenElement === wrapperRef.current)
-      setTimeout(() => mapRef.current?.invalidateSize(), 50)
-    }
-    document.addEventListener('fullscreenchange', handleFullscreenChange)
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
-  }, [])
-
-  function toggleFullscreen() {
-    if (document.fullscreenElement) void document.exitFullscreen()
-    else void wrapperRef.current?.requestFullscreen()
-  }
-
   function zoomToAll() {
-    if (bounds) mapRef.current?.fitBounds(bounds, { padding: [24, 24] })
+    if (bounds) mapRef.current?.fitBounds(bounds, fitPadding(phoneRef.current))
   }
+
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
+      {(Object.entries(BACKGROUND_LAYERS) as [BackgroundKey, (typeof BACKGROUND_LAYERS)[BackgroundKey]][]).map(
+        ([key, cfg]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setBackground(key)}
+            className={`rounded px-2 py-1 font-medium ${
+              background === key ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600'
+            }`}
+          >
+            {cfg.label}
+          </button>
+        ),
+      )}
+      <button
+        type="button"
+        onClick={zoomToAll}
+        title="Auf Gesamtbetrieb zoomen"
+        className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
+      >
+        Gesamtbetrieb
+      </button>
+      <button
+        type="button"
+        onClick={shell.locate}
+        title="Auf meinen Standort zoomen"
+        className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
+      >
+        📍 Mein Standort
+      </button>
+      <button
+        type="button"
+        onClick={shell.toggleFullscreen}
+        aria-label={shell.isFullscreen ? 'Vollbild verlassen' : 'Vollbild'}
+        className="ml-auto min-h-10 min-w-10 rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
+      >
+        {shell.isFullscreen ? '⤡' : '⤢'}
+      </button>
+    </div>
+  )
+
+  const sheet = (close: () => void) => (
+    <>
+      {slots.top}
+      <MapBackground
+        layers={BACKGROUND_LAYERS}
+        value={background}
+        onChange={setBackground}
+        onShowAll={() => {
+          zoomToAll()
+          close()
+        }}
+      />
+      {slots.rest(close)}
+    </>
+  )
 
   return (
-    // Vollbild: Karte füllt den Rest unter der Leiste (style am MapContainer gilt nur beim Aufbau)
-    <div ref={wrapperRef} className="overflow-hidden rounded-lg bg-white shadow-sm [&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen>.relative]:min-h-0 [&:fullscreen>.relative]:flex-1 [&:fullscreen_.leaflet-container]:!h-full">
-      <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
-        {(Object.entries(BACKGROUND_LAYERS) as [BackgroundKey, (typeof BACKGROUND_LAYERS)[BackgroundKey]][]).map(
-          ([key, cfg]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setBackground(key)}
-              className={`rounded px-2 py-1 font-medium ${
-                background === key ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              {cfg.label}
-            </button>
-          ),
-        )}
-        <button
-          type="button"
-          onClick={zoomToAll}
-          title="Auf Gesamtbetrieb zoomen"
-          className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
-        >
-          Gesamtbetrieb
-        </button>
-        <button
-          type="button"
-          onClick={() => mapRef.current?.locate({ setView: true, maxZoom: 18, enableHighAccuracy: true })}
-          title="Auf meinen Standort zoomen"
-          className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
-        >
-          📍 Mein Standort
-        </button>
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          aria-label={isFullscreen ? 'Vollbild verlassen' : 'Vollbild'}
-          className="ml-auto min-h-10 min-w-10 rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
-        >
-          {isFullscreen ? '⤡' : '⤢'}
-        </button>
-      </div>
-      <div className="relative">
+    <MapShell
+      shell={shell}
+      toolbar={toolbar}
+      sheet={sheet}
+      changes={countChanges({ background }, { background: 'pixelkarte' as BackgroundKey }) + slots.changes}
+      buttons={slots.buttons}
+      notices={phone && slots.notices}
+      actions={slots.actions}
+      overlay={<MapTouchButton lock={touchLock} isFullscreen={lockOff} />}
+    >
       <MapContainer
         ref={mapRef}
         center={[46.92, 7.6]}
         zoom={13}
-        style={{ height: isFullscreen ? 'calc(100vh - 57px)' : 480, width: '100%' }}
+        style={MAP_FILL}
       >
         <TileLayer
           key={background}
@@ -302,6 +359,8 @@ export default function PlanningMap({
           attribution="&copy; swisstopo"
         />
         <DrawLayer
+          phone={phone}
+          drawing={drawing}
           planParcels={planParcels}
           onCreated={onCreated}
           onEdited={onEdited}
@@ -311,11 +370,10 @@ export default function PlanningMap({
           selectedIds={selectedIds ?? EMPTY_SELECTION}
           onToggleSelect={onToggleSelect ?? noop}
         />
+        <FitAll bounds={bounds} phone={phone} />
         <LocateControl />
         <MapTouchLock locked={touchLock.locked} />
       </MapContainer>
-      <MapTouchButton lock={touchLock} isFullscreen={isFullscreen} />
-      </div>
-    </div>
+    </MapShell>
   )
 }

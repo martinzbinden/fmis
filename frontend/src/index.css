@@ -2,6 +2,8 @@
 @import '../../modules/wiesenjournal/frontend/src/agff/agff.css';
 /* Tippflächen am Touch-Gerät (alle Module ausser Milchvieh) */
 @import './touch.css';
+/* Kartenseiten am Handy (core/map/MapShell.tsx) */
+@import '../../core/frontend/src/map/map.css';
 
 @tailwind base;
 @tailwind components;

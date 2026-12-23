@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MapContainer, TileLayer, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -6,6 +6,11 @@ import 'leaflet-draw'
 import { colorForKultur } from '@fmis/fields/lib/kulturColor'
 import 'leaflet-draw/dist/leaflet.draw.css'
 import LocateControl from '@fmis/core/LocateControl'
+import { germanDraw } from '@fmis/core/map/drawLocal'
+import { countChanges, fitPadding } from '@fmis/core/map/mapPhone'
+import MapShell, { MAP_FILL, MapNotice, mapNoticeButton } from '@fmis/core/map/MapShell'
+import { MapBackground, MapChoice, MapRows, mapSheetButton, MapSection, MapToggle } from '@fmis/core/map/MapSheet'
+import { useMapShell } from '@fmis/core/map/useMapShell'
 import { getDb } from '../db/pglite'
 import { loadDerivedWeide } from '../lib/journalEntry'
 import { loadFieldsBackground, type FieldsBackgroundFeature } from '../lib/fieldsBackground'
@@ -48,12 +53,15 @@ interface PaddockFeatureLayer extends L.Layer {
 /** Freiform Zeichnen/Editieren/Löschen (leaflet-draw) für die aktuell angezeigten Weidegänge. */
 function DrawLayer({
   paddocks,
+  phone,
   onCreated,
   onEdited,
   onDeleted,
   onSelect,
 }: {
   paddocks: Paddock[]
+  /** am Handy stehen die Werkzeuge links unter dem Zoom, rechts liegen die Knöpfe der Karte */
+  phone: boolean
   onCreated: (geometry: string) => void
   onEdited: (paddockId: string, geometry: string) => void
   onDeleted: (paddockId: string) => void
@@ -61,6 +69,8 @@ function DrawLayer({
 }) {
   const map = useMap()
   const groupRef = useRef<L.FeatureGroup | null>(null)
+  const controlRef = useRef<L.Control.Draw | null>(null)
+  const position = phone ? 'topleft' : 'topright'
   const callbacksRef = useRef({ onCreated, onEdited, onDeleted, onSelect })
   useEffect(() => {
     callbacksRef.current = { onCreated, onEdited, onDeleted, onSelect }
@@ -71,8 +81,9 @@ function DrawLayer({
     map.addLayer(group)
     groupRef.current = group
 
+    germanDraw('Weidegang zeichnen')
     const control = new L.Control.Draw({
-      position: 'topright',
+      position,
       draw: {
         polygon: { showArea: true, shapeOptions: { color: '#d97706' } },
         marker: false,
@@ -84,6 +95,7 @@ function DrawLayer({
       edit: { featureGroup: group },
     })
     map.addControl(control)
+    controlRef.current = control
 
     map.on(L.Draw.Event.CREATED, (e) => {
       const layer = (e as L.DrawEvents.Created).layer
@@ -108,10 +120,17 @@ function DrawLayer({
       map.off(L.Draw.Event.EDITED)
       map.off(L.Draw.Event.DELETED)
       map.removeControl(control)
+      controlRef.current = null
       map.removeLayer(group)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map])
+
+  // Handy ↔ PC (Fenster schmaler gezogen): Werkzeuge umstellen, ohne die Karte neu aufzubauen
+  useEffect(() => {
+    const control = controlRef.current
+    if (control && control.getPosition() !== position) control.setPosition(position)
+  }, [position])
 
   useEffect(() => {
     const group = groupRef.current
@@ -460,9 +479,12 @@ function TracksLayer({ tracks, livePoints }: { tracks: Track[]; livePoints: Trac
 /** Unkraut-Beobachtungen als kleine farbige Punkte (Farbe nach Art), Klick öffnet die Bearbeitung. */
 function WeedMarkersLayer({
   observations,
+  phone,
   onSelect,
 }: {
   observations: WeedObservation[]
+  /** grössere Punkte, damit sie mit dem Finger zu treffen sind */
+  phone: boolean
   onSelect: (observation: WeedObservation) => void
 }) {
   const map = useMap()
@@ -474,7 +496,7 @@ function WeedMarkersLayer({
       const geo = JSON.parse(o.geometry) as { coordinates: [number, number] }
       const [lng, lat] = geo.coordinates
       const color = WEED_TYPE_COLOR[o.weed_type] ?? '#6b7280'
-      const marker = L.circleMarker([lat, lng], { radius: 6, color, fillColor: color, fillOpacity: 0.85, weight: 1 })
+      const marker = L.circleMarker([lat, lng], { radius: phone ? 11 : 6, color, fillColor: color, fillOpacity: 0.85, weight: 1 })
       marker.bindTooltip(`${WEED_TYPE_LABEL[o.weed_type] ?? o.weed_type}${o.treatment ? ' · behandelt' : ''}`)
       marker.on('click', () => onSelectRef.current(o))
       marker.addTo(group)
@@ -483,7 +505,7 @@ function WeedMarkersLayer({
     return () => {
       map.removeLayer(group)
     }
-  }, [map, observations])
+  }, [map, observations, phone])
   return null
 }
 
@@ -632,7 +654,34 @@ function FertilizationHeatLayer({ seasonYear, onError }: { seasonYear: number; o
   return null
 }
 
+/** Was die Seite am Handy über der Karte und im Blatt «Ebenen» dazugibt (pages/Map.tsx) */
+export interface PhoneMapSlots {
+  /** Filter der Seite: Saison, Ackerkulturen, Miniflächen */
+  filters: ReactNode
+  /** so viele davon weichen vom Standard ab */
+  filterChanges: number
+  /** Hinweise zum Zeichnen, Links */
+  info: ReactNode
+  notices: ReactNode
+  /** Knöpfe unten: Tracking, Unkraut melden */
+  actions: ReactNode
+}
+
+/** Ebenen beim Öffnen der Karte; was davon abweicht, zählt am Knopf «Ebenen». */
+const STANDARD_LAYERS = {
+  background: 'pixelkarte' as BackgroundKey,
+  color: '' as ColorMode | '',
+  animals: true,
+  sheep: false,
+  heat: false,
+  fertilization: false,
+  template: false,
+  replay: false,
+}
+
 export default function PaddockMap({
+  phone,
+  slots,
   paddocks,
   parcels,
   fertilization = [],
@@ -650,8 +699,12 @@ export default function PaddockMap({
   onLocationFound,
   onWeedSelect,
   onPickLocation,
+  onCancelPick,
   focusParcelId,
 }: {
+  /** Karte füllt den Bildschirm (Handy, core/map/mapPhone.ts) */
+  phone: boolean
+  slots: PhoneMapSlots
   paddocks: Paddock[]
   parcels: Parcel[]
   /** Düngungsmassnahmen für den Layer „Düngung" (optional). */
@@ -673,9 +726,14 @@ export default function PaddockMap({
   onLocationFound?: (lat: number, lng: number, accuracyM: number) => void
   onWeedSelect: (observation: WeedObservation) => void
   onPickLocation?: (lat: number, lng: number) => void
+  onCancelPick?: () => void
   focusParcelId?: string | null
 }) {
-  const [background, setBackground] = useState<BackgroundKey>('pixelkarte')
+  const shell = useMapShell(phone)
+  const { mapRef } = shell
+  const phoneRef = useRef(phone)
+  phoneRef.current = phone
+  const [background, setBackground] = useState<BackgroundKey>(STANDARD_LAYERS.background)
   const [showTemplate, setShowTemplate] = useState(false)
   const [showFertilization, setShowFertilization] = useState(false)
   const [showHeat, setShowHeat] = useState(false)
@@ -697,10 +755,6 @@ export default function PaddockMap({
   const today = todayIso()
   const sheepFrom = sheepWindow === '2months' ? addDaysIso(today, -60) : `${seasonYear}-01-01`
   const sheepTo = sheepWindow === '2months' ? today : `${seasonYear}-12-31`
-  const [isFullscreen, setIsFullscreen] = useState(false)
-  const mapRef = useRef<L.Map | null>(null)
-  const wrapperRef = useRef<HTMLDivElement>(null)
-
   const bounds = useMemo(() => {
     const geometries = [
       ...paddocks.map((p) => p.geometry),
@@ -713,8 +767,8 @@ export default function PaddockMap({
   }, [paddocks, parcels])
 
   useEffect(() => {
-    if (bounds) mapRef.current?.fitBounds(bounds, { padding: [24, 24] })
-  }, [bounds])
+    if (bounds) mapRef.current?.fitBounds(bounds, fitPadding(phoneRef.current))
+  }, [bounds, mapRef])
 
   const focusParcel = useMemo(
     () => parcels.find((p) => p.id === focusParcelId),
@@ -726,152 +780,256 @@ export default function PaddockMap({
   useEffect(() => {
     if (!focusParcel?.base_geometry) return
     const b = L.geoJSON(JSON.parse(focusParcel.base_geometry) as never).getBounds()
-    if (b.isValid()) mapRef.current?.fitBounds(b, { padding: [40, 40], maxZoom: 18 })
-  }, [focusParcel])
+    if (b.isValid()) mapRef.current?.fitBounds(b, { ...fitPadding(phoneRef.current, 40), maxZoom: 18 })
+  }, [focusParcel, mapRef])
 
-  useEffect(() => {
-    function handleFullscreenChange() {
-      setIsFullscreen(document.fullscreenElement === wrapperRef.current)
-      setTimeout(() => mapRef.current?.invalidateSize(), 50)
-    }
-    document.addEventListener('fullscreenchange', handleFullscreenChange)
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
-  }, [])
+  const fertilizationOn = showFertilization && fertilization.length > 0
+  const changes =
+    countChanges({ background, color: colorMode, animals: showAnimals, sheep: showSheep, heat: showHeat, fertilization: fertilizationOn, template: showTemplate, replay: replayOn }, STANDARD_LAYERS) +
+    slots.filterChanges
 
-  function toggleFullscreen() {
-    if (document.fullscreenElement) void document.exitFullscreen()
-    else void wrapperRef.current?.requestFullscreen()
+  function toggleReplay() {
+    setReplayAt(0)
+    setReplayOn((v) => !v)
   }
 
-  return (
-    // Vollbild: Karte füllt den Rest unter der Leiste (style am MapContainer gilt nur beim Aufbau)
-    <div ref={wrapperRef} className="overflow-hidden rounded-lg bg-white shadow-sm [&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen>.leaflet-container]:!h-auto [&:fullscreen>.leaflet-container]:flex-1">
-      <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
-        {(Object.entries(BACKGROUND_LAYERS) as [BackgroundKey, (typeof BACKGROUND_LAYERS)[BackgroundKey]][]).map(
-          ([key, cfg]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setBackground(key)}
-              className={`rounded px-2 py-1 font-medium ${
-                background === key ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              {cfg.label}
-            </button>
-          ),
-        )}
-        <label className={`flex items-center gap-1 rounded px-1 font-medium ${colorMode ? 'bg-blue-700 text-white' : 'bg-gray-100 text-gray-600'}`}>
-          <span className="pl-1">🎨</span>
-          <select
-            value={colorMode}
-            onChange={(e) => setColorMode(e.target.value as ColorMode | '')}
-            className="bg-transparent py-1 pr-1 text-xs font-medium outline-none"
-            aria-label="Parzellen einfärben nach"
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
+      {(Object.entries(BACKGROUND_LAYERS) as [BackgroundKey, (typeof BACKGROUND_LAYERS)[BackgroundKey]][]).map(
+        ([key, cfg]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setBackground(key)}
+            className={`rounded px-2 py-1 font-medium ${
+              background === key ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600'
+            }`}
           >
-            <option value="">Einfärben…</option>
-            {(Object.keys(COLOR_MODE_LABEL) as ColorMode[]).map((m) => (
-              <option key={m} value={m} className="text-gray-800">
-                {COLOR_MODE_LABEL[m]}
-              </option>
-            ))}
-          </select>
-        </label>
+            {cfg.label}
+          </button>
+        ),
+      )}
+      <label className={`flex items-center gap-1 rounded px-1 font-medium ${colorMode ? 'bg-blue-700 text-white' : 'bg-gray-100 text-gray-600'}`}>
+        <span className="pl-1">🎨</span>
+        <select
+          value={colorMode}
+          onChange={(e) => setColorMode(e.target.value as ColorMode | '')}
+          className="bg-transparent py-1 pr-1 text-xs font-medium outline-none"
+          aria-label="Parzellen einfärben nach"
+        >
+          <option value="">Einfärben…</option>
+          {(Object.keys(COLOR_MODE_LABEL) as ColorMode[]).map((m) => (
+            <option key={m} value={m} className="text-gray-800">
+              {COLOR_MODE_LABEL[m]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {tracks.length > 0 && (
+        <button
+          type="button"
+          onClick={toggleReplay}
+          title="GPS-Spuren der Saison nacheinander abspielen, nach Arbeit eingefärbt"
+          className={`rounded px-2 py-1 font-medium ${replayOn ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600'}`}
+        >
+          ▶ Feldarbeiten
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => setShowTemplate((v) => !v)}
+        title="Parzellen aus dem Kulturen-Modul als Vorlage einblenden — anklicken übernimmt die Fläche 1:1 als Weidegang"
+        className={`rounded px-2 py-1 font-medium ${showTemplate ? 'bg-sky-600 text-white' : 'bg-gray-100 text-gray-600'}`}
+      >
+        Kulturen-Vorlage
+      </button>
+      {fertilization.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowFertilization((v) => !v)}
+          title="Gedüngte Flächen dieser Saison einblenden"
+          className={`rounded px-2 py-1 font-medium ${showFertilization ? 'bg-amber-600 text-white' : 'bg-gray-100 text-gray-600'}`}
+        >
+          Düngung ({fertilization.length})
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => setShowHeat((v) => !v)}
+        title="Düngungskarte: Verschnitt aller Massnahmen des Jahres, Summe kg N/ha je Teilfläche — unabhängig von Parzellengrenzen (Internet nötig)"
+        className={`rounded px-2 py-1 font-medium ${showHeat ? 'bg-amber-800 text-white' : 'bg-gray-100 text-gray-600'}`}
+      >
+        Düngungskarte
+      </button>
+      <button
+        type="button"
+        onClick={() => setShowAnimals((v) => !v)}
+        title="Tiergruppen gemäss Wiesenjournal (heutige Weide-Nutzung) als Symbol anzeigen"
+        className={`rounded px-2 py-1 font-medium ${showAnimals ? 'bg-emerald-700 text-white' : 'bg-gray-100 text-gray-600'}`}
+      >
+        🐄 Tiergruppen
+      </button>
+      <button
+        type="button"
+        onClick={() => setShowSheep((v) => !v)}
+        title="Parasitendruck: Weidetage mit Schafen je Parzelle im gewählten Zeitraum"
+        className={`rounded px-2 py-1 font-medium ${showSheep ? 'bg-red-800 text-white' : 'bg-gray-100 text-gray-600'}`}
+      >
+        🐑 Parasitendruck
+      </button>
+      {showSheep && (
+        <div className="flex overflow-hidden rounded border border-red-800">
+          <button
+            type="button"
+            onClick={() => setSheepWindow('2months')}
+            className={`px-2 py-1 font-medium touch:min-w-14 ${sheepWindow === '2months' ? 'bg-red-800 text-white' : 'bg-white text-red-800'}`}
+          >
+            2 Mte.
+          </button>
+          <button
+            type="button"
+            onClick={() => setSheepWindow('year')}
+            className={`px-2 py-1 font-medium touch:min-w-14 ${sheepWindow === 'year' ? 'bg-red-800 text-white' : 'bg-white text-red-800'}`}
+          >
+            Jahr
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={shell.locate}
+        title="Auf meinen Standort zoomen"
+        className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
+      >
+        📍 Mein Standort
+      </button>
+      <button
+        type="button"
+        onClick={shell.toggleFullscreen}
+        title={shell.isFullscreen ? 'Vollbild verlassen' : 'Vollbild'}
+        className="ml-auto rounded bg-gray-100 px-2 py-1 font-medium text-gray-600 touch:min-w-12 touch:text-lg"
+      >
+        {shell.isFullscreen ? '⤡' : '⤢'}
+      </button>
+    </div>
+  )
+
+  const sheet = (close: () => void) => (
+    <>
+      <MapBackground
+        layers={BACKGROUND_LAYERS}
+        value={background}
+        onChange={setBackground}
+        onShowAll={
+          bounds
+            ? () => {
+                mapRef.current?.fitBounds(bounds, fitPadding(phone))
+                close()
+              }
+            : undefined
+        }
+      />
+      <MapSection title="Parzellen einfärben nach">
+        <MapChoice
+          label="Parzellen einfärben nach"
+          value={colorMode}
+          onChange={setColorMode}
+          options={[['', 'nicht einfärben'] as const, ...(Object.keys(COLOR_MODE_LABEL) as ColorMode[]).map((m) => [m, COLOR_MODE_LABEL[m]] as const)]}
+        />
+      </MapSection>
+      <MapSection title="Anzeigen">
+        <MapRows>
+          <MapToggle checked={showAnimals} onChange={setShowAnimals} label="Tiergruppen" hint="Wo heute geweidet wird" />
+          <MapToggle checked={showSheep} onChange={setShowSheep} label="Parasitendruck" hint={(showSheep && sheepInfo) || 'Weidetage mit Schafen je Parzelle'}>
+            <MapChoice
+              label="Zeitraum Parasitendruck"
+              value={sheepWindow}
+              onChange={setSheepWindow}
+              options={[
+                ['2months', 'letzte 2 Monate'],
+                ['year', `Jahr ${seasonYear}`],
+              ]}
+            />
+          </MapToggle>
+          <MapToggle checked={showHeat} onChange={setShowHeat} label="Düngungskarte" hint={(showHeat && heatError) || 'kg N je ha aus allen Massnahmen, braucht Internet'} />
+          {fertilization.length > 0 && (
+            <MapToggle checked={showFertilization} onChange={setShowFertilization} label={`Gedüngte Flächen (${fertilization.length})`} hint={`Massnahmen ${seasonYear}, antippen zeigt Menge und Datum`} />
+          )}
+          <MapToggle checked={showTemplate} onChange={setShowTemplate} label="Kulturen-Vorlage" hint="Fläche antippen übernimmt sie als Weidegang" />
+        </MapRows>
+      </MapSection>
+      <MapSection title="Filter">{slots.filters}</MapSection>
+      <MapSection title="Weiteres">
         {tracks.length > 0 && (
           <button
             type="button"
             onClick={() => {
-              setReplayAt(0)
-              setReplayOn((v) => !v)
+              toggleReplay()
+              // die Wiedergabe-Leiste liegt unten, wo jetzt das Blatt ist
+              close()
             }}
-            title="GPS-Spuren der Saison nacheinander abspielen, nach Arbeit eingefärbt"
-            className={`rounded px-2 py-1 font-medium ${replayOn ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600'}`}
+            className={mapSheetButton}
           >
-            ▶ Feldarbeiten
+            {replayOn ? '■ Wiedergabe beenden' : '▶ Feldarbeiten abspielen'}
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setShowTemplate((v) => !v)}
-          title="Parzellen aus dem Kulturen-Modul als Vorlage einblenden — anklicken übernimmt die Fläche 1:1 als Weidegang"
-          className={`rounded px-2 py-1 font-medium ${showTemplate ? 'bg-sky-600 text-white' : 'bg-gray-100 text-gray-600'}`}
+        {slots.info}
+      </MapSection>
+    </>
+  )
+
+  // Meldungen der eingeschalteten Ebenen: am Handy über der Karte, am PC wie bisher darunter
+  const notices = phone ? (
+    <>
+      {pickingLocation && (
+        <MapNotice
+          tone="warn"
+          action={
+            onCancelPick && (
+              <button type="button" onClick={onCancelPick} className={`${mapNoticeButton} border border-amber-700`}>
+                Abbrechen
+              </button>
+            )
+          }
         >
-          Kulturen-Vorlage
-        </button>
-        {fertilization.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowFertilization((v) => !v)}
-            title="Gedüngte Flächen dieser Saison einblenden"
-            className={`rounded px-2 py-1 font-medium ${showFertilization ? 'bg-amber-600 text-white' : 'bg-gray-100 text-gray-600'}`}
-          >
-            Düngung ({fertilization.length})
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setShowHeat((v) => !v)}
-          title="Düngungskarte: Verschnitt aller Massnahmen des Jahres, Summe kg N/ha je Teilfläche — unabhängig von Parzellengrenzen (Internet nötig)"
-          className={`rounded px-2 py-1 font-medium ${showHeat ? 'bg-amber-800 text-white' : 'bg-gray-100 text-gray-600'}`}
-        >
-          Düngungskarte
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowAnimals((v) => !v)}
-          title="Tiergruppen gemäss Wiesenjournal (heutige Weide-Nutzung) als Symbol anzeigen"
-          className={`rounded px-2 py-1 font-medium ${showAnimals ? 'bg-emerald-700 text-white' : 'bg-gray-100 text-gray-600'}`}
-        >
-          🐄 Tiergruppen
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowSheep((v) => !v)}
-          title="Parasitendruck: Weidetage mit Schafen je Parzelle im gewählten Zeitraum"
-          className={`rounded px-2 py-1 font-medium ${showSheep ? 'bg-red-800 text-white' : 'bg-gray-100 text-gray-600'}`}
-        >
-          🐑 Parasitendruck
-        </button>
-        {showSheep && (
-          <div className="flex overflow-hidden rounded border border-red-800">
-            <button
-              type="button"
-              onClick={() => setSheepWindow('2months')}
-              className={`px-2 py-1 font-medium touch:min-w-14 ${sheepWindow === '2months' ? 'bg-red-800 text-white' : 'bg-white text-red-800'}`}
-            >
-              2 Mte.
-            </button>
-            <button
-              type="button"
-              onClick={() => setSheepWindow('year')}
-              className={`px-2 py-1 font-medium touch:min-w-14 ${sheepWindow === 'year' ? 'bg-red-800 text-white' : 'bg-white text-red-800'}`}
-            >
-              Jahr
-            </button>
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={() => mapRef.current?.locate({ setView: true, maxZoom: 18, enableHighAccuracy: true })}
-          title="Auf meinen Standort zoomen"
-          className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
-        >
-          📍 Mein Standort
-        </button>
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          title={isFullscreen ? 'Vollbild verlassen' : 'Vollbild'}
-          className="ml-auto rounded bg-gray-100 px-2 py-1 font-medium text-gray-600 touch:min-w-12 touch:text-lg"
-        >
-          {isFullscreen ? '⤡' : '⤢'}
-        </button>
-      </div>
+          Tippe auf die Karte, um den Standort zu wählen…
+        </MapNotice>
+      )}
+      {showHeat && heatError && <MapNotice tone="warn">{heatError}</MapNotice>}
+      {showSheep && sheepInfo && <MapNotice tone="warn">{sheepInfo}</MapNotice>}
+      {slots.notices}
+    </>
+  ) : (
+    <>
+      {showHeat && heatError && <div className="border-t bg-amber-50 p-2 text-center text-xs text-amber-800">{heatError}</div>}
+      {showSheep && sheepInfo && <div className="border-t bg-red-50 p-2 text-center text-xs text-red-800">{sheepInfo}</div>}
+      {pickingLocation && (
+        <div className="border-t bg-amber-50 p-2 text-center text-xs font-medium text-amber-800">
+          Tippe auf die Karte, um den Standort zu wählen…
+        </div>
+      )}
+    </>
+  )
+
+  return (
+    <MapShell
+      shell={shell}
+      toolbar={toolbar}
+      sheet={sheet}
+      changes={changes}
+      notices={notices}
+      actions={slots.actions}
+      bottom={
+        replay && (
+          <ReplayControls segments={replay.segments} total={replay.total} at={replayAt} onAt={setReplayAt} colors={replayColors} onClose={() => setReplayOn(false)} />
+        )
+      }
+    >
       <MapContainer
         ref={mapRef}
         center={[46.92, 7.6]}
         zoom={13}
-        style={{ height: isFullscreen ? 'calc(100vh - 41px)' : 480, width: '100%' }}
+        style={MAP_FILL}
       >
         <TileLayer
           key={background}
@@ -888,34 +1046,13 @@ export default function PaddockMap({
         {showAnimals && <AnimalGroupMarkersLayer parcels={parcels} today={today} />}
         {showSheep && <SheepPressureLayer parcels={parcels} from={sheepFrom} to={sheepTo} onInfo={setSheepInfo} />}
         {showTemplate && <FieldsTemplateLayer onAdopt={onAdoptFieldsGeometry} />}
-        <DrawLayer paddocks={paddocks} onCreated={onCreated} onEdited={onEdited} onDeleted={onDeleted} onSelect={onSelect} />
+        <DrawLayer phone={phone} paddocks={paddocks} onCreated={onCreated} onEdited={onEdited} onDeleted={onDeleted} onSelect={onSelect} />
         <TracksLayer tracks={replayOn ? NO_TRACKS : tracks} livePoints={livePoints} />
         {replay && <ReplayLayer segments={replay.segments} at={replayAt} colors={replayColorMap} />}
-        <WeedMarkersLayer observations={weedObservations} onSelect={onWeedSelect} />
+        <WeedMarkersLayer phone={phone} observations={weedObservations} onSelect={onWeedSelect} />
         <LocateControl onLocationFound={onLocationFound} />
         {onPickLocation && <MapClickCatcher active={pickingLocation} onPick={onPickLocation} />}
       </MapContainer>
-      {replay && (
-        <ReplayControls
-          segments={replay.segments}
-          total={replay.total}
-          at={replayAt}
-          onAt={setReplayAt}
-          colors={replayColors}
-          onClose={() => setReplayOn(false)}
-        />
-      )}
-      {showHeat && heatError && (
-        <div className="border-t bg-amber-50 p-2 text-center text-xs text-amber-800">{heatError}</div>
-      )}
-      {showSheep && sheepInfo && (
-        <div className="border-t bg-red-50 p-2 text-center text-xs text-red-800">{sheepInfo}</div>
-      )}
-      {pickingLocation && (
-        <div className="border-t bg-amber-50 p-2 text-center text-xs font-medium text-amber-800">
-          Tippe auf die Karte, um den Standort zu wählen…
-        </div>
-      )}
-    </div>
+    </MapShell>
   )
 }

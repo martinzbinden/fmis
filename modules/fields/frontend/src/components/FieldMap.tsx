@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MapContainer, TileLayer, GeoJSON, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import LocateControl from '@fmis/core/LocateControl'
+import { countChanges, fitPadding } from '@fmis/core/map/mapPhone'
+import MapShell, { MAP_FILL } from '@fmis/core/map/MapShell'
+import { MapBackground } from '@fmis/core/map/MapSheet'
+import { useMapShell } from '@fmis/core/map/useMapShell'
 import { MapTouchButton, MapTouchLock, useMapTouchLock } from './MapTouchLock'
 import { BACKGROUND_LAYERS as ALL_BACKGROUNDS, swisstopoUrl } from '@fmis/core/swisstopo'
 import type { FieldDeclaration } from '../types'
@@ -49,11 +53,13 @@ function FitToFeatures({
   focusFeatureIds,
   popupsRef,
   openPopupIdRef,
+  phone,
 }: {
   features: Feature[]
   focusFeatureIds: Set<string> | null
   popupsRef: React.MutableRefObject<Map<string, L.Layer>>
   openPopupIdRef: React.MutableRefObject<string | null>
+  phone: boolean
 }) {
   const map = useMap()
   useEffect(() => {
@@ -65,7 +71,7 @@ function FitToFeatures({
     const target = focused.length > 0 ? focused : features
     const bounds = L.geoJSON(target as never).getBounds()
     if (bounds.isValid()) {
-      map.fitBounds(bounds, { padding: [24, 24], maxZoom: focused.length > 0 ? 18 : undefined })
+      map.fitBounds(bounds, { ...fitPadding(phone), maxZoom: focused.length > 0 ? 18 : undefined })
     }
     if (focused.length > 0) {
       // Auch merken, nicht nur öffnen: der Zoom auf die Parzelle baut die
@@ -79,24 +85,52 @@ function FitToFeatures({
   return null
 }
 
+/** Am Handy rückt die Karte das Popup zwischen die schwebenden Knöpfe links, rechts und unten. */
+function popupOptions(phone: boolean): L.PopupOptions {
+  return phone ? { maxWidth: 230, autoPanPaddingTopLeft: [64, 12], autoPanPaddingBottomRight: [64, 80] } : {}
+}
+
 /** Meldet Zoom-Änderungen nach aussen (für die Einzelbaum-Sichtbarkeit). */
 function TrackZoom({ onZoom }: { onZoom: (zoom: number) => void }) {
   const map = useMapEvents({ zoomend: () => onZoom(map.getZoom()) })
   return null
 }
 
+/** Was die Seite am Handy über der Karte und im Blatt «Ebenen» dazugibt (pages/Fields.tsx); gilt auch für PlanningMap */
+export interface PhoneMapSlots {
+  /** Blatt, zuoberst: Deklaration oder Planung */
+  top: ReactNode
+  /** Blatt, nach dem Hintergrund: Filter, Legende, seltene Funktionen */
+  rest: (close: () => void) => ReactNode
+  /** so viele Einstellungen der Seite weichen vom Standard ab */
+  changes: number
+  /** Knopf rechts: Suche bzw. Liste */
+  buttons: ReactNode
+  notices: ReactNode
+  /** Knöpfe unten: Parzellen auswählen */
+  actions: ReactNode
+}
+
 export default function FieldMap({
+  phone,
+  slots,
   declarations,
   farmNameById,
   focusLineageId,
+  focusNonce = 0,
   selectionMode = false,
   selectedIds,
   onToggleSelect,
   onOpenDetails,
 }: {
+  /** Karte füllt den Bildschirm (Handy, core/map/mapPhone.ts) */
+  phone: boolean
+  slots: PhoneMapSlots
   declarations: FieldDeclaration[]
   farmNameById: Map<string, string>
   focusLineageId?: string | null
+  /** hochzählen, um dieselbe Parzelle nochmals anzuspringen */
+  focusNonce?: number
   /** Auswahl-Modus: Klick auf eine Parzelle togglet ihre Auswahl statt das Info-Popup zu öffnen. */
   selectionMode?: boolean
   selectedIds?: Set<string>
@@ -105,9 +139,14 @@ export default function FieldMap({
   onOpenDetails?: (declarationId: string) => void
 }) {
   const [background, setBackground] = useState<BackgroundKey>('pixelkarte')
-  const [isFullscreen, setIsFullscreen] = useState(false)
-  // am Handy: Karte erst nach «Karte bedienen» ziehen (sonst lässt sich die Seite nicht scrollen)
-  const touchLock = useMapTouchLock(isFullscreen)
+  const shell = useMapShell(phone)
+  const { mapRef } = shell
+  const phoneRef = useRef(phone)
+  phoneRef.current = phone
+  // Tablet: Karte erst nach «Karte bedienen» ziehen (sonst lässt sich die Seite nicht scrollen). Am Handy füllt die
+  // Karte den Bildschirm, dort gibt es nichts zu scrollen.
+  const lockOff = phone || shell.isFullscreen
+  const touchLock = useMapTouchLock(lockOff)
   const [zoom, setZoom] = useState(13)
   const byId = useMemo(() => new Map(declarations.map((d) => [d.id, d])), [declarations])
   const popupsRef = useRef(new Map<string, L.Layer>())
@@ -117,8 +156,6 @@ export default function FieldMap({
   // Überschreiten von MIN_ZOOM_FOR_TREES), was offene Popups schliesst —
   // über diesen Ref wird es auf der neuen Ebene wieder geöffnet.
   const openPopupIdRef = useRef<string | null>(null)
-  const mapRef = useRef<L.Map | null>(null)
-  const wrapperRef = useRef<HTMLDivElement>(null)
 
   // Aktuelle Werte per Ref verfügbar halten, damit die einmal in
   // onEachFeature registrierten Leaflet-Click-Handler (kein Re-Mount bei
@@ -166,14 +203,15 @@ export default function FieldMap({
     if (!focusLineageId) return null
     const ids = declarations.filter((d) => d.lineage_id === focusLineageId).map((d) => d.id)
     return ids.length > 0 ? new Set(ids) : null
-  }, [declarations, focusLineageId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [declarations, focusLineageId, focusNonce])
 
   // Popups im Auswahl-Modus deaktivieren (kein Aufpoppen beim Klicken zum
   // Auswählen) und beim Verlassen wieder herstellen.
   useEffect(() => {
     for (const { layer, popupHtml } of layersRef.current.values()) {
       if (selectionMode) layer.unbindPopup()
-      else layer.bindPopup(popupHtml)
+      else layer.bindPopup(popupHtml, popupOptions(phoneRef.current))
     }
   }, [selectionMode])
 
@@ -192,82 +230,87 @@ export default function FieldMap({
     }
   }, [selectedIds, byId])
 
-  useEffect(() => {
-    function handleFullscreenChange() {
-      const active = document.fullscreenElement === wrapperRef.current
-      setIsFullscreen(active)
-      // Leaflet misst die Kartengrösse beim Erstellen — nach einer
-      // Grössenänderung (Vollbild rein/raus) muss neu gemessen werden,
-      // sonst bleiben Teile der Karte grau/abgeschnitten.
-      setTimeout(() => mapRef.current?.invalidateSize(), 50)
-    }
-    document.addEventListener('fullscreenchange', handleFullscreenChange)
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
-  }, [])
-
-  function toggleFullscreen() {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen()
-    } else {
-      void wrapperRef.current?.requestFullscreen()
-    }
-  }
-
   function zoomToAll() {
     if (features.length === 0) return
     const bounds = L.geoJSON(features as never).getBounds()
-    if (bounds.isValid()) mapRef.current?.fitBounds(bounds, { padding: [24, 24] })
+    if (bounds.isValid()) mapRef.current?.fitBounds(bounds, fitPadding(phoneRef.current))
   }
 
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
+      {(Object.entries(BACKGROUND_LAYERS) as [BackgroundKey, (typeof BACKGROUND_LAYERS)[BackgroundKey]][]).map(
+        ([key, cfg]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setBackground(key)}
+            className={`rounded px-2 py-1 font-medium ${
+              background === key ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600'
+            }`}
+          >
+            {cfg.label}
+          </button>
+        ),
+      )}
+      <button
+        type="button"
+        onClick={zoomToAll}
+        title="Auf Gesamtbetrieb zoomen"
+        className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
+      >
+        Gesamtbetrieb
+      </button>
+      <button
+        type="button"
+        onClick={shell.locate}
+        title="Auf meinen Standort zoomen"
+        className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
+      >
+        📍 Mein Standort
+      </button>
+      <button
+        type="button"
+        onClick={shell.toggleFullscreen}
+        aria-label={shell.isFullscreen ? 'Vollbild verlassen' : 'Vollbild'}
+        className="ml-auto min-h-10 min-w-10 rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
+      >
+        {shell.isFullscreen ? '⤡' : '⤢'}
+      </button>
+    </div>
+  )
+
+  const sheet = (close: () => void) => (
+    <>
+      {slots.top}
+      <MapBackground
+        layers={BACKGROUND_LAYERS}
+        value={background}
+        onChange={setBackground}
+        onShowAll={() => {
+          zoomToAll()
+          close()
+        }}
+      />
+      {slots.rest(close)}
+    </>
+  )
+
   return (
-    // Vollbild: Karte füllt den Rest unter der Leiste (style am MapContainer gilt nur beim Aufbau)
-    <div ref={wrapperRef} className="overflow-hidden rounded-lg bg-white shadow-sm [&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen>.relative]:min-h-0 [&:fullscreen>.relative]:flex-1 [&:fullscreen_.leaflet-container]:!h-full">
-      <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
-        {(Object.entries(BACKGROUND_LAYERS) as [BackgroundKey, (typeof BACKGROUND_LAYERS)[BackgroundKey]][]).map(
-          ([key, cfg]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setBackground(key)}
-              className={`rounded px-2 py-1 font-medium ${
-                background === key ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              {cfg.label}
-            </button>
-          ),
-        )}
-        <button
-          type="button"
-          onClick={zoomToAll}
-          title="Auf Gesamtbetrieb zoomen"
-          className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
-        >
-          Gesamtbetrieb
-        </button>
-        <button
-          type="button"
-          onClick={() => mapRef.current?.locate({ setView: true, maxZoom: 18, enableHighAccuracy: true })}
-          title="Auf meinen Standort zoomen"
-          className="rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
-        >
-          📍 Mein Standort
-        </button>
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          aria-label={isFullscreen ? 'Vollbild verlassen' : 'Vollbild'}
-          className="ml-auto min-h-10 min-w-10 rounded bg-gray-100 px-2 py-1 font-medium text-gray-600"
-        >
-          {isFullscreen ? '⤡' : '⤢'}
-        </button>
-      </div>
-      <div className="relative">
+    <MapShell
+      shell={shell}
+      toolbar={toolbar}
+      sheet={sheet}
+      changes={countChanges({ background }, { background: 'pixelkarte' as BackgroundKey }) + slots.changes}
+      buttons={slots.buttons}
+      notices={phone && slots.notices}
+      actions={slots.actions}
+      overlay={<MapTouchButton lock={touchLock} isFullscreen={lockOff} />}
+    >
       <MapContainer
         ref={mapRef}
         center={[46.92, 7.6]}
         zoom={13}
-        style={{ height: isFullscreen ? 'calc(100vh - 57px)' : 480, width: '100%' }}
+        style={MAP_FILL}
       >
         <TileLayer
           key={background}
@@ -306,10 +349,10 @@ export default function FieldMap({
                 `${fmtArea(decl.area_a)}<br/>` +
                 `${farmNameById.get(decl.farm_id) ?? ''}` +
                 (onOpenDetailsRef.current
-                  ? '<br/><button type="button" data-details style="margin-top:6px;min-height:36px;padding:0 12px;border-radius:8px;background:var(--brand-700);color:#fff;font-weight:600">Details</button>'
+                  ? '<br/><button type="button" data-details class="mt-1.5 min-h-9 rounded-lg bg-brand-700 px-3 font-semibold text-white touch:min-h-12 touch:px-5">Details</button>'
                   : '')
               layersRef.current.set(decl.id, { layer, popupHtml })
-              if (!selectionModeRef.current) layer.bindPopup(popupHtml)
+              if (!selectionModeRef.current) layer.bindPopup(popupHtml, popupOptions(phoneRef.current))
               layer.on('click', () => {
                 if (selectionModeRef.current) onToggleSelectRef.current?.(decl.id)
               })
@@ -318,8 +361,8 @@ export default function FieldMap({
                 const btn = e.popup.getElement()?.querySelector<HTMLButtonElement>('[data-details]')
                 if (btn)
                   btn.onclick = () => {
-                    // Der Dialog liegt ausserhalb der Karte: im Vollbild nicht zu sehen
-                    if (document.fullscreenElement) void document.exitFullscreen()
+                    // Der Dialog liegt ausserhalb der Karte: im Vollbild der Karte (PC) nicht zu sehen
+                    if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) void document.exitFullscreen()
                     mapRef.current?.closePopup()
                     onOpenDetailsRef.current?.(decl.id)
                   }
@@ -340,10 +383,9 @@ export default function FieldMap({
           focusFeatureIds={focusFeatureIds}
           popupsRef={popupsRef}
           openPopupIdRef={openPopupIdRef}
+          phone={phone}
         />
       </MapContainer>
-      <MapTouchButton lock={touchLock} isFullscreen={isFullscreen} />
-      </div>
-    </div>
+    </MapShell>
   )
 }
