@@ -1,7 +1,8 @@
 import { matchesQuery as engineMatches, parseQuery as engineParse } from '@fmis/core/query/engine'
 import { describe, expect, it } from 'vitest'
 import type { BoardCard } from './board'
-import { boardQueryFields, describeCondition, matchesQuery, parseQuery, suggest, type QueryContext } from './boardQuery'
+import { suggest as engineSuggest } from '@fmis/core/query/engine'
+import { boardExamples, boardPresets as presetsOf, boardQueryFields, describeCondition, matchesQuery, parseQuery, suggest, type QueryContext } from './boardQuery'
 
 const card = (p: Partial<BoardCard>): BoardCard =>
   ({
@@ -98,7 +99,8 @@ describe('Vorgefertigte Filtervorschläge sind Formeln', () => {
     const { boardPresets } = await import('./boardQuery')
     for (const sheep of [true, false]) {
       for (const p of boardPresets(sheep)) {
-        const q = parseQuery(p.formula)
+        // mit den Feldern der Tierart, wie das Dashboard (pages/Board.tsx)
+        const q = engineParse(boardQueryFields(sheep), p.formula)
         expect(q.errors, p.name).toHaveLength(0)
         expect(q.conditions.length, p.name).toBeGreaterThan(0)
       }
@@ -138,5 +140,70 @@ describe('Gewicht und Tageszunahme (nur Rindvieh)', () => {
 
   it('bei den Schafen unbekannt', () => {
     expect(engineParse(boardQueryFields(true), 'Gewicht > 40').errors[0].reason).toMatch(/kein bekanntes Feld/)
+  })
+})
+
+describe('Zu besamen (nur Rindvieh)', () => {
+  const fields = boardQueryFields(false)
+  const cattle = (q: string, c: BoardCard, x: QueryContext = ctx) => engineMatches(c, engineParse(fields, q), x, () => [])
+  const key = (q: string) => engineParse(fields, q).conditions.map((c) => c.field.key)
+  /** Rind ohne Geburt, 16 Monate, nie belegt */
+  const heifer = (p: Partial<BoardCard> = {}) => card({ earTag: 'CH120900000203', ageMonths: 16, parity: 0, lastBirth: null, daysSinceBirth: null, lastService: null, servicesSinceBirth: 0, ...p })
+  const service = { date: '2026-10-25', to: null, kind: 'kb' as const, sire: 'Teststier', daysAgo: 20 }
+
+  it('Namen: zu besamen, besamen, zu belegen, belegen', () => {
+    for (const q of ['zu besamen', 'Zu Besamen', 'zubesamen', 'besamen', 'zu belegen', 'belegen']) expect(key(q), q).toEqual(['zubesamen'])
+  })
+  it('die ähnlichen Namen bleiben, was sie waren', () => {
+    expect(key('besamt')).toEqual(['belegt'])
+    expect(key('belegt')).toEqual(['belegt'])
+    expect(key('nicht belegt')).toEqual(['nichtbelegt'])
+    expect(key('Besamung')).toEqual(['kb'])
+    expect(key('Besamungen >= 2')).toEqual(['belegungen'])
+    expect(key('Tage seit Besamung < 30')).toEqual(['tagebel'])
+    expect(key('Belegt mit = Teststier')).toEqual(['vater'])
+    // ein Merkmal nimmt keinen Wert: Fehler statt stiller Wirkung
+    expect(engineParse(fields, 'besamen > 2').errors).toHaveLength(1)
+  })
+  it('Vorgaben Rindvieh ohne Regeln im Kontext: Rind ab 15 Monaten, Kuh ab Tag 45', () => {
+    expect(cattle('zu besamen', heifer())).toBe(true)
+    expect(cattle('zu besamen', heifer({ ageMonths: 12 }))).toBe(false)
+    expect(cattle('zu besamen', heifer({ lastService: service, servicesSinceBirth: 1 }))).toBe(false)
+    expect(cattle('besamt', heifer({ lastService: service, servicesSinceBirth: 1 }))).toBe(true)
+    expect(cattle('zu besamen', card({ lastBirth: '2026-09-01', daysSinceBirth: 74, servicesSinceBirth: 0 }))).toBe(true)
+    expect(cattle('zu besamen', card({ lastBirth: '2026-10-20', daysSinceBirth: 25, servicesSinceBirth: 0 }))).toBe(false)
+    expect(cattle('zu besamen', heifer({ sex: 'm' }))).toBe(false)
+  })
+  it('Regeln der Gruppe des Tiers aus dem Kontext', () => {
+    const x: QueryContext = { ...ctx, serviceRules: (c) => (c.groupId === 'g1' ? { besamenAbMonate: 18, besamenAbTage: 60 } : { besamenAbMonate: 15, besamenAbTage: 45 }) }
+    expect(cattle('zu besamen', heifer(), x)).toBe(true)
+    expect(cattle('zu besamen', heifer({ groupId: 'g1' }), x)).toBe(false)
+    expect(cattle('zu besamen', heifer({ groupId: 'g1', ageMonths: 18 }), x)).toBe(true)
+  })
+  it('kombinierbar mit Gewicht und Gruppe', () => {
+    const heavy = heifer({ groupId: 'g1', weight: { latest: { kg: 400 }, gain: null } as never })
+    expect(cattle('zu besamen und Gewicht > 380', heavy)).toBe(true)
+    expect(cattle('zu besamen und Gewicht > 380', heifer({ weight: { latest: { kg: 360 }, gain: null } as never }))).toBe(false)
+    expect(cattle('zu besamen und Gruppe = galt', heavy)).toBe(true)
+    expect(cattle('zu besamen und Gruppe = galt', heifer())).toBe(false)
+  })
+  it('Vorschläge beim Tippen', () => {
+    const labels = (typed: string) => engineSuggest(fields, typed).map((s) => s.label)
+    for (const typed of ['zu b', 'zub', 'besam', 'beleg']) expect(labels(typed).some((l) => l.startsWith('zu besamen')), typed).toBe(true)
+    expect(labels('besam')).toContain('belegt seit der letzten Geburt')
+    expect(engineSuggest(fields, 'zub')[0].insert).toBe('zubesamen')
+  })
+  it('Vorgabe «Zu besamen» und Beispiel nur beim Rindvieh', () => {
+    const p = presetsOf(false).find((x) => x.id === 'p-service')!
+    expect(p).toMatchObject({ name: 'Zu besamen', short: 'Besam.', formula: 'zu besamen', builtin: true })
+    expect(key(p.formula)).toEqual(['zubesamen'])
+    expect(presetsOf(true).some((x) => x.id === 'p-service')).toBe(false)
+    expect(new Set(presetsOf(false).map((x) => x.id)).size).toBe(presetsOf(false).length)
+    expect(boardExamples(false).some((e) => e.q === 'zu besamen')).toBe(true)
+    expect(boardExamples(true).some((e) => e.q === 'zu besamen')).toBe(false)
+  })
+  it('bei den Schafen unbekannt: Freitext, kein Merkmal', () => {
+    expect(engineParse(boardQueryFields(true), 'zu besamen').conditions).toHaveLength(0)
+    expect(parseQuery('zu besamen').free).toBe('zu besamen')
   })
 })

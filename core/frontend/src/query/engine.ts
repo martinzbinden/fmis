@@ -20,12 +20,13 @@ export interface NumField<R, C> {
   /** z.B. Zellzahl: «200000» meint Zellen je ml, «200» Tausend */
   normalize?: (v: number) => number
 }
-export interface FlagField<R> {
+export interface FlagField<R, C = unknown> {
   kind: 'flag'
   key: string
   label: string
   aliases: string[]
-  test: (row: R) => boolean
+  /** `ctx`: Werte der Liste, die nicht im Datensatz stehen (z.B. Regeln je Tiergruppe) */
+  test: (row: R, ctx: C) => boolean
 }
 export interface ChoiceField<R, C> {
   kind: 'choice'
@@ -35,7 +36,7 @@ export interface ChoiceField<R, C> {
   /** Werte des Datensatzes (mehrere möglich, z.B. Merklisten) */
   options: (row: R, ctx: C) => string[]
 }
-export type QueryField<R, C> = NumField<R, C> | FlagField<R> | ChoiceField<R, C>
+export type QueryField<R, C> = NumField<R, C> | FlagField<R, C> | ChoiceField<R, C>
 
 /** klein, ohne Umlaute, Leerzeichen und Punkte: so werden Feldnamen verglichen */
 export const norm = (s: string) =>
@@ -153,7 +154,7 @@ function compare(a: number, op: Op, b: number): boolean {
 
 export function matchesCondition<R, C>(row: R, cond: Condition<R, C>, ctx: C): boolean {
   const f = cond.field
-  if (f.kind === 'flag') return f.test(row)
+  if (f.kind === 'flag') return f.test(row, ctx)
   if (f.kind === 'num') {
     const v = f.get(row, ctx)
     // Ohne Wert trifft keine Bedingung zu: unbekannt ist nicht «anders»

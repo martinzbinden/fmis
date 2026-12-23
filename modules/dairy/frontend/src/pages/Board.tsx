@@ -359,8 +359,10 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
       listNames: (c) => c.listIds.map((id) => lists.find((l) => l.id === id)?.name ?? ''),
       meat: (c) => meatAll.get(c.id)?.net ?? null,
       milkFeed: (c) => milkFeedById.get(c.id) ?? null,
+      // «zu besamen»: Stall-Regeln der Gruppe des Tiers (mit Entwurf), ohne Gruppe der Grundwert
+      serviceRules: (c) => stallSet.forGroup(groupOf(c.id)),
     }),
-    [groups, lists, meatAll, milkFeedById, today],
+    [groups, lists, meatAll, milkFeedById, today, stallSet, groupOf],
   )
   const queryFields = boardQueryFields(species === 'sheep')
   const sorts = boardSorts(species === 'sheep')
@@ -985,6 +987,12 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
                 <ul className="list-disc space-y-1 pl-5">
                   <li>Zellzahl: «ZZ &gt; 200» heisst 200 Tausend Zellen pro ml, «200000» geht auch. Alter: Einheit J, Mt oder T, ohne Einheit Jahre.</li>
                   <li>Die Eingabe wirkt zusammen mit den Filtern darüber (Knöpfe «nur zeigen»). «Zuchtwert» nimmt den eigenen Wert, sonst die Schätzung. «Fleischwert» ist eine Schätzung nach den Einstellungen des Fleischwerts.</li>
+                  {species === 'cattle' && (
+                    <li>
+                      «zu besamen»: weibliche Tiere, nicht zur Mast gewählt, seit der letzten Geburt weder belegt noch trächtig oder unsicher («leer» nach einer Belegung zählt wieder). Rinder ab {stallSet.base.besamenAbMonate} Monaten, Kühe ab Tag{' '}
+                      {stallSet.base.besamenAbTage} nach der Abkalbung; je Tiergruppe einstellbar unter Kalender → «Regeln für die Hinweise» (0 = aus).
+                    </li>
+                  )}
                 </ul>
               </section>
             }

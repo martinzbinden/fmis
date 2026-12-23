@@ -747,7 +747,7 @@ function Tierarzt({ data, vet, today, moduleKey, view, onView, onFocus, tier }: 
 
 /** Regeln für die Hinweise: Grundwert der Tierart und Abweichung je Tiergruppe, auf allen Geräten gleich
  * (lib/stallRules.ts STALL_RULES_SPEC). Alter je Jungtier nach seiner Gruppe; Vorlauf, Trockenstellen, Trächtigkeit und
- * «Vater gilt als belegt» nach dem Grundwert. */
+ * «Vater gilt als belegt» nach dem Grundwert. «Besamen ab» (Rindvieh) braucht nur das Dashboard (lib/board.ts serviceDue). */
 function RulesForm({ species, calc }: { species: 'cattle' | 'sheep'; calc: HerdCalc }) {
   return (
     <CalcPanel
@@ -756,7 +756,9 @@ function RulesForm({ species, calc }: { species: 'cattle' | 'sheep'; calc: HerdC
       calc={calc}
       label="Regeln"
       className="mt-2"
-      title="0 schaltet den Hinweis aus. Je Gruppe wirken nur die Alter der Jungtiere (Gruppe des Jungtiers, sonst der Mutter); Vorlauf, Trockenstellen, Trächtigkeit und Vater gelten nach dem Grundwert."
+      title={`0 schaltet den Hinweis aus. Je Gruppe wirken nur die Alter der Jungtiere (Gruppe des Jungtiers, sonst der Mutter)${
+        species === 'cattle' ? ' und «besamen ab» (Gruppe des Tiers; für «zu besamen» in den Karten)' : ''
+      }; Vorlauf, Trockenstellen, Trächtigkeit und Vater gelten nach dem Grundwert.`}
     >
       {({ value, set, editing, marked }) => (
         <div className="mt-2 space-y-1">

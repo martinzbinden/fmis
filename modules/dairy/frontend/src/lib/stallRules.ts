@@ -1,6 +1,7 @@
 // Regeln des Stallkalenders (lib/stallCalendar.ts): ab welchem Alter oder Zeitpunkt welcher Hinweis
-// kommt. Auf allen Geräten gleich: Grundwert der Tierart und Abweichung je Tiergruppe (Modul tiere,
-// lib/calcSettings.ts); je Tier gelten die Werte seiner Gruppe, wo bekannt, sonst der Grundwert (hooks/useCalcSet.ts).
+// kommt; dazu «besamen ab» für die Abfrage «zu besamen» im Dashboard (lib/board.ts serviceDue). Auf allen Geräten
+// gleich: Grundwert der Tierart und Abweichung je Tiergruppe (Modul tiere, lib/calcSettings.ts); je Tier gelten die
+// Werte seiner Gruppe, wo bekannt, sonst der Grundwert (hooks/useCalcSet.ts).
 
 import type { Species } from './fertility'
 import { parseDeviceNumbers, type CalcSpec } from './calcSpec'
@@ -22,11 +23,15 @@ export interface StallRules {
   lookaheadDays: number
   /** Geburt: ein bei der Erfassung gewählter Vater gilt als belegt (1 = ja, 0 = nein: nur passende Belegungen zählen) */
   vaterGewaehlt: number
+  /** Rinder (noch ohne Geburt): besamen ab diesem Alter (Monate); 0 = aus (lib/board.ts serviceDue) */
+  besamenAbMonate: number
+  /** Kühe: besamen ab so vielen Tagen nach der Abkalbung; 0 = aus */
+  besamenAbTage: number
 }
 
 export const DEFAULT_STALL_RULES: Record<Species, StallRules> = {
-  sheep: { eimerDay: 10, absetzenDay: 40, milchzusatzDays: 0, abtraenkenDays: 0, kontrolleFromDays: 35, trockenDays: 56, lookaheadDays: 3, vaterGewaehlt: 1 },
-  cattle: { eimerDay: 0, absetzenDay: 0, milchzusatzDays: 30, abtraenkenDays: 106, kontrolleFromDays: 40, trockenDays: 60, lookaheadDays: 3, vaterGewaehlt: 1 },
+  sheep: { eimerDay: 10, absetzenDay: 40, milchzusatzDays: 0, abtraenkenDays: 0, kontrolleFromDays: 35, trockenDays: 56, lookaheadDays: 3, vaterGewaehlt: 1, besamenAbMonate: 0, besamenAbTage: 0 },
+  cattle: { eimerDay: 0, absetzenDay: 0, milchzusatzDays: 30, abtraenkenDays: 106, kontrolleFromDays: 40, trockenDays: 60, lookaheadDays: 3, vaterGewaehlt: 1, besamenAbMonate: 15, besamenAbTage: 45 },
 }
 
 /** Beschriftung und Einheit der Regeln je Tierart (nur die, die für die Tierart gelten). */
@@ -44,6 +49,9 @@ export const RULE_FIELDS: Record<Species, { key: keyof StallRules; label: string
     { key: 'kontrolleFromDays', label: 'Trächtigkeit untersuchen ab Tag nach Besamung' },
     { key: 'trockenDays', label: 'Trockenstellen Tage vor der Abkalbung' },
     { key: 'lookaheadDays', label: 'Hinweis Tage vorher zeigen' },
+    // Dashboard, Abfrage «zu besamen» (lib/boardQuery.ts); für Schafe vorerst nicht angeboten
+    { key: 'besamenAbMonate', label: 'Rinder besamen ab Alter (Monate)' },
+    { key: 'besamenAbTage', label: 'Kühe besamen ab Tag nach der Abkalbung' },
   ],
 }
 

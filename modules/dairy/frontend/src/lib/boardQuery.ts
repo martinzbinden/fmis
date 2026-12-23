@@ -4,9 +4,10 @@
 
 import { describeCondition, matchesQuery as engineMatches, norm, parseQuery as engineParse, suggest as engineSuggest, type ParsedQuery, type QueryField } from '@fmis/core/query/engine'
 import type { QueryPreset } from '@fmis/core/query/presets'
-import { choiceValue, weanedOfLastLitter, type BoardCard } from './board'
+import { choiceValue, serviceDue, weanedOfLastLitter, type BoardCard, type ServiceRules } from './board'
 import { isOpenChoice } from './breedingChoice'
 import { preselectionLabel, type Preselection } from './lambRecommendation'
+import { DEFAULT_STALL_RULES } from './stallRules'
 
 export interface QueryContext {
   /** heute (ISO) */
@@ -17,6 +18,8 @@ export interface QueryContext {
   meat?: (card: BoardCard) => number | null
   /** Milch gegen Futter bis zur nächsten Geburt (lib/milkFeed.ts): Bilanz in Fr. und Tagesmilch heute in kg */
   milkFeed?: (card: BoardCard) => { balance: number | null; dailyKg: number | null; correctedKg: number | null } | null
+  /** Stall-Regeln «besamen ab» der Gruppe des Tiers (lib/stallRules.ts); ohne: Vorgaben Rindvieh */
+  serviceRules?: (card: BoardCard) => ServiceRules
 }
 
 const none = <T,>(v: T | null | undefined) => (v == null ? null : v)
@@ -100,8 +103,17 @@ export const QUERY_FIELDS: QueryField<BoardCard, QueryContext>[] = [
   { kind: 'choice', key: 'liste', label: 'Merkliste', aliases: ['liste', 'merkliste'], options: (c, ctx) => ctx.listNames(c) },
 ]
 
-/** Nur beim Rindvieh: nur dort stehen Gewichte auf den Karten (lib/weights.ts). */
+/** Nur beim Rindvieh: «zu besamen» (lib/board.ts serviceDue; für Schafe vorerst nicht angeboten) und Gewichte, die nur
+ * dort auf den Karten stehen (lib/weights.ts). «zu besamen»/«besamen» sind eigene Namen neben «besamt» (belegt),
+ * «Besamung» (letzte Belegung KB) und «Besamungen» (Anzahl): Merkmale gelten nur mit ganzem Namen. */
 const CATTLE_FIELDS: QueryField<BoardCard, QueryContext>[] = [
+  {
+    kind: 'flag',
+    key: 'zubesamen',
+    label: 'zu besamen (alt genug, nicht belegt, nicht trächtig)',
+    aliases: ['zubesamen', 'besamen', 'zubelegen', 'belegen'],
+    test: (c, ctx) => serviceDue(c, ctx.serviceRules?.(c) ?? DEFAULT_STALL_RULES.cattle, ctx.today),
+  },
   { kind: 'num', key: 'gewicht', label: 'Gewicht (letzte Messung)', unit: 'kg', aliases: ['gewicht', 'lebendgewicht'], example: 'Gewicht > 350', get: (c) => c.weight?.latest.kg ?? null },
   { kind: 'num', key: 'zunahme', label: 'Tageszunahme', unit: 'g/Tag', aliases: ['tageszunahme', 'zunahme', 'tzn'], example: 'Zunahme < 600', units: { g: 1 }, get: (c) => c.weight?.gain?.gain ?? null },
 ]
@@ -130,6 +142,7 @@ const CATTLE_BOARD_EXAMPLES = [
   ...BOARD_EXAMPLES,
   { q: 'Gewicht > 350', text: 'letzte Messung über 350 kg (schwerste zuerst)' },
   { q: 'Zunahme < 600', text: 'Tageszunahme unter 600 g (tiefste zuerst)' },
+  { q: 'zu besamen', text: 'Rinder ab dem Besamungsalter und Kühe ab der Wartezeit nach der Abkalbung, weder belegt noch trächtig (Grenzen: Kalender → «Regeln für die Hinweise»)' },
 ]
 /** Beispiele der Hilfe zum Suchfeld */
 export const boardExamples = (sheep: boolean) => (sheep ? BOARD_EXAMPLES : CATTLE_BOARD_EXAMPLES)
@@ -146,6 +159,9 @@ export const suggest = (input: string, groupNames: string[] = [], listNames: str
 export function boardPresets(sheep: boolean): QueryPreset[] {
   return [
     { id: 'p-pregnant', name: 'Trächtig', short: 'Trächt.', formula: 'trächtig', color: 'blau' },
+    // nur Rindvieh, vorne (am Handy ohne «mehr…» sichtbar); alle Farben sind vergeben, violett teilt sich mit «Geburt in
+    // 30 Tagen» (schliesst sich fast immer aus)
+    ...(sheep ? [] : [{ id: 'p-service', name: 'Zu besamen', short: 'Besam.', formula: 'zu besamen', color: 'violett' }]),
     { id: 'p-empty', name: 'Leer (nicht trächtig)', short: 'Leer', formula: 'leer', color: 'orange' },
     { id: 'p-soon', name: 'Geburt in 30 Tagen', short: 'Geb ≤30T', formula: 'Tage bis Geburt <= 30', color: 'violett' },
     { id: 'p-nursing', name: sheep ? 'Mit saugenden Lämmern' : 'Mit saugenden Kälbern', short: sheep ? 'm.Lämm.' : 'm.Käl.', formula: 'mit Lämmern', color: 'gruen' },

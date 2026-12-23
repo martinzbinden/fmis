@@ -10,7 +10,7 @@ import { DEFAULT_LAMB_VALUE, LAMB_VALUE_SPEC } from './lambValue'
 import { DEFAULT_GAIN_LIMITS, GAIN_LIMITS_SPEC, gainLimitsInvalid, normalizeGainDraft, parseDeviceGain } from './lambGainLimits'
 import { CULLING_SPEC } from './cullingSettings'
 import { DEFAULT_THRESHOLDS } from './culling'
-import { DEFAULT_STALL_RULES, normalizeRules, STALL_RULES_SPEC } from './stallRules'
+import { DEFAULT_STALL_RULES, normalizeRules, RULE_FIELDS, STALL_RULES_SPEC } from './stallRules'
 import { DEFAULT_SELECTION_SETTINGS, SELECTION_SPEC, parseDeviceSelection } from './lambSelection'
 import { DEFAULT_SLAUGHTER_CALC, SLAUGHTER_SPEC, parseDeviceSlaughter } from './slaughterLambs'
 import { DEFAULT_GROUP_CALC, GROUP_COMPARE_SPEC, parseDeviceGroup } from './groupCompare'
@@ -119,6 +119,31 @@ describe('Stall-Regeln', () => {
     expect(STALL_RULES_SPEC.parseDevice('{"absetzenDay":"42.6","eimerDay":-3}', 'sheep')).toEqual({ ...DEFAULT_STALL_RULES.sheep, absetzenDay: 43 })
     expect(normalizeRules({ ...DEFAULT_STALL_RULES.sheep, absetzenDay: 44.4, eimerDay: Number.NaN }, DEFAULT_STALL_RULES.sheep)).toEqual({ ...DEFAULT_STALL_RULES.sheep, absetzenDay: 44 })
     expect(resolveCalc(DEFAULT_STALL_RULES.sheep, { absetzenDay: 45.5 }, { absetzenDay: 50 }, STALL_RULES_SPEC.accept).absetzenDay).toBe(50)
+  })
+  it('«besamen ab»: Vorgaben Rindvieh 15 Monate und Tag 45, Schafe aus und ohne Feld im Editor', () => {
+    expect(DEFAULT_STALL_RULES.cattle).toMatchObject({ besamenAbMonate: 15, besamenAbTage: 45 })
+    expect(DEFAULT_STALL_RULES.sheep).toMatchObject({ besamenAbMonate: 0, besamenAbTage: 0 })
+    expect(RULE_FIELDS.cattle.filter((f) => f.key.startsWith('besamen')).map((f) => f.label)).toEqual(['Rinder besamen ab Alter (Monate)', 'Kühe besamen ab Tag nach der Abkalbung'])
+    expect(RULE_FIELDS.sheep.some((f) => f.key.startsWith('besamen'))).toBe(false)
+  })
+  it('ältere gespeicherte Sätze ohne «besamen ab»: es gilt die Vorgabe, der Rest bleibt', () => {
+    const c = DEFAULT_STALL_RULES.cattle
+    // Grundwert und Gruppe von vor 12.2026 (ohne die neuen Felder)
+    expect(resolveCalc(c, { trockenDays: 56 }, { abtraenkenDays: 120 }, STALL_RULES_SPEC.accept)).toEqual({ ...c, trockenDays: 56, abtraenkenDays: 120 })
+    expect(resolveCalc(c, null, null, STALL_RULES_SPEC.accept)).toEqual(c)
+    // Grundwert der Tierart, Abweichung der Gruppe, unbrauchbarer Wert
+    expect(resolveCalc(c, { besamenAbMonate: 16 }, { besamenAbTage: 60 }, STALL_RULES_SPEC.accept)).toMatchObject({ besamenAbMonate: 16, besamenAbTage: 60 })
+    expect(resolveCalc(c, { besamenAbMonate: 16 }, { besamenAbMonate: 18 }, STALL_RULES_SPEC.accept).besamenAbMonate).toBe(18)
+    expect(resolveCalc(c, { besamenAbMonate: -3, besamenAbTage: 'bald' }, null, STALL_RULES_SPEC.accept)).toEqual(c)
+    // alter Gerätewert und Entwurf ohne die Felder
+    expect(STALL_RULES_SPEC.parseDevice('{"trockenDays":50}', 'cattle')).toEqual({ ...c, trockenDays: 50 })
+    const old = { ...c, trockenDays: 50 } as Partial<typeof c>
+    delete old.besamenAbMonate
+    delete old.besamenAbTage
+    expect(normalizeRules(old as typeof c, c)).toEqual({ ...c, trockenDays: 50 })
+    expect(normalizeRules({ ...c, besamenAbMonate: 14.6, besamenAbTage: Number.NaN }, c)).toEqual({ ...c, besamenAbMonate: 15 })
+    // gespeichert wird nur, was abweicht
+    expect(diffCalc({ ...c, besamenAbTage: 60 }, c)).toEqual({ besamenAbTage: 60 })
   })
 })
 

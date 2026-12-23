@@ -37,6 +37,12 @@ describe('generische Engine', () => {
     expect(suggestSort(parseQuery(fields, 'aktiv'))).toBeNull()
     expect(suggestSort(parseQuery(fields, 'Fläche = 3'))).toBeNull()
   })
+  it('Merkmal mit Kontext: Werte, die nicht im Datensatz stehen', () => {
+    const withCtx: QueryField<Row, { min: number }>[] = [{ kind: 'flag', key: 'gross', label: 'gross', aliases: ['gross'], test: (r, ctx) => (r.area ?? 0) >= ctx.min }]
+    const big = (min: number) => rows.filter((r) => matchesQuery(r, parseQuery(withCtx, 'gross'), { min }, (x) => [x.name])).map((r) => r.name)
+    expect(big(1)).toEqual(['Hofstatt', 'Acker Nord'])
+    expect(big(3)).toEqual(['Hofstatt'])
+  })
   it('Vorschläge', () => {
     expect(suggest(fields, 'fl').some((x) => x.label === 'Fläche')).toBe(true)
     expect(suggest(fields, 'Art = ', { type: ['Wiese', 'Acker'] }).length).toBe(2)

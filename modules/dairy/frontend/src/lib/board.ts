@@ -18,6 +18,7 @@ import type { Watchlist, WatchlistEntry } from './watchlists'
 import type { Preselection } from './lambRecommendation'
 import type { LitterInfo, YoungState } from './milkRowInfo'
 import type { CardWeight } from './weights'
+import type { StallRules } from './stallRules'
 
 export interface BoardCard {
   id: string
@@ -430,4 +431,22 @@ export function breedingBadge(c: Pick<BoardCard, 'lastService' | 'lastBirth' | '
   if (after && p?.result === 'unsicher') return { kind: 'unsicher', days, title: `${checked}; ${mated}` }
   if (m) return { kind: 'belegt', days, title: `${mated}${p ? ` (${checked}, vor der Belegung)` : ''}` }
   return null
+}
+
+/** Die zwei Stall-Regeln (lib/stallRules.ts) für «zu besamen»; je Tier die Werte seiner Gruppe. */
+export type ServiceRules = Pick<StallRules, 'besamenAbMonate' | 'besamenAbTage'>
+
+/** «Zu besamen» (Rindvieh): weiblich, nicht zur Mast gewählt, seit der letzten Geburt weder trächtig noch unsicher noch
+ * ungeprüft belegt (breedingBadge: leer oder nichts) und alt genug — ohne eigene Geburt (Rind) ab `besamenAbMonate`
+ * Monaten, mit Geburt (Kuh) ab `besamenAbTage` Tagen nach der Abkalbung. Regel 0 = aus; ohne Geburtsdatum bzw. Alter nie. */
+export function serviceDue(
+  c: Pick<BoardCard, 'sex' | 'choice' | 'ageMonths' | 'lastBirth' | 'daysSinceBirth' | 'lastService' | 'pregnancy'>,
+  rules: ServiceRules,
+  today: string,
+): boolean {
+  if (c.sex === 'm' || c.sex === 'k' || c.choice === 'mast') return false
+  const badge = breedingBadge(c, today)
+  if (badge && badge.kind !== 'leer') return false
+  const [value, from] = c.lastBirth == null ? [c.ageMonths, rules.besamenAbMonate] : [c.daysSinceBirth, rules.besamenAbTage]
+  return from > 0 && value != null && value >= from
 }

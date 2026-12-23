@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyFilters, matchesFilter } from '@fmis/core/filters/filterModel'
-import { boardFields, boardPresets, boardSorts, breedingBadge, buildColumns, cardsInColumn, columnKey, sortCards, type BoardCard } from './board'
+import { boardFields, boardPresets, boardSorts, breedingBadge, buildColumns, cardsInColumn, columnKey, serviceDue, sortCards, type BoardCard } from './board'
 import { clearTargets, draftSize, effectiveGroup, groupByTarget, pruneDraft, setTargets, summarizeDraft } from './boardDraft'
 
 const card = (p: Partial<BoardCard> = {}): BoardCard => ({
@@ -248,6 +248,61 @@ describe('Badge Belegung / Trächtigkeit', () => {
   it('leer nur, wenn nach der Belegung festgestellt', () => {
     expect(breedingBadge({ lastService: svc('2026-09-01'), lastBirth: null, pregnancy: preg('nein', '2026-10-20') }, today)).toMatchObject({ kind: 'leer' })
     expect(breedingBadge({ lastService: svc('2026-11-01'), lastBirth: null, pregnancy: preg('nein', '2026-10-20') }, today)).toMatchObject({ kind: 'belegt', days: 18 })
+  })
+})
+
+describe('Zu besamen (Rindvieh)', () => {
+  const today = '2026-11-19'
+  const rules = { besamenAbMonate: 15, besamenAbTage: 45 }
+  const svc = (date: string) => ({ date, to: null, kind: 'kb' as const, sire: 'Teststier', daysAgo: 0 })
+  const preg = (result: 'ja' | 'nein' | 'unsicher', date: string) => ({ result, date, examiner: null, method: null, weeks: null })
+  /** Rind ohne Geburt, 16 Monate */
+  const heifer = (p: Partial<BoardCard> = {}) => card({ ageMonths: 16, parity: 0, lactationNumber: null, lastBirth: null, daysSinceBirth: null, ...p })
+  /** Kuh, vor 60 Tagen abgekalbt */
+  const cow = (p: Partial<BoardCard> = {}) => card({ lastBirth: '2026-09-20', daysSinceBirth: 60, ...p })
+  const due = (c: BoardCard, r = rules) => serviceDue(c, r, today)
+
+  it('Rind ohne Geburt: ab dem Besamungsalter, ohne Geburtsdatum nie', () => {
+    expect(due(heifer())).toBe(true)
+    expect(due(heifer({ ageMonths: 15 }))).toBe(true)
+    expect(due(heifer({ ageMonths: 14 }))).toBe(false)
+    expect(due(heifer({ ageMonths: null }))).toBe(false)
+  })
+  it('Kuh: ab der Wartezeit nach der Abkalbung, das Alter zählt nicht', () => {
+    expect(due(cow())).toBe(true)
+    expect(due(cow({ daysSinceBirth: 45 }))).toBe(true)
+    expect(due(cow({ daysSinceBirth: 44 }))).toBe(false)
+    expect(due(cow({ daysSinceBirth: null }))).toBe(false)
+    expect(due(cow({ daysSinceBirth: 30, ageMonths: 82 }))).toBe(false)
+  })
+  it('belegt, trächtig oder unsicher: nicht zu besamen', () => {
+    // Rind ohne Geburt: jede Belegung zählt als «belegt»
+    expect(due(heifer({ lastService: svc('2026-11-01'), servicesSinceBirth: 1 }))).toBe(false)
+    expect(due(cow({ lastService: svc('2026-11-01'), servicesSinceBirth: 1 }))).toBe(false)
+    expect(due(heifer({ lastService: svc('2026-09-01'), pregnancy: preg('ja', '2026-10-20') }))).toBe(false)
+    expect(due(heifer({ lastService: svc('2026-09-01'), pregnancy: preg('unsicher', '2026-10-20') }))).toBe(false)
+    expect(due(cow({ pregnancy: preg('ja', '2026-11-10') }))).toBe(false)
+  })
+  it('leer nach der Belegung: wieder zu besamen; neu belegt nach «leer»: nicht', () => {
+    expect(due(heifer({ lastService: svc('2026-09-01'), pregnancy: preg('nein', '2026-10-20') }))).toBe(true)
+    expect(due(heifer({ lastService: svc('2026-11-01'), pregnancy: preg('nein', '2026-10-20') }))).toBe(false)
+    expect(due(cow({ pregnancy: preg('nein', '2026-11-10') }))).toBe(true)
+  })
+  it('Belegung vor der letzten Abkalbung zählt nicht', () => {
+    expect(due(cow({ lastService: svc('2025-12-10'), servicesSinceBirth: 0 }))).toBe(true)
+  })
+  it('männlich, kastriert und zur Mast gewählt: nie', () => {
+    expect(due(heifer({ sex: 'm' }))).toBe(false)
+    expect(due(heifer({ sex: 'k' }))).toBe(false)
+    expect(due(heifer({ choice: 'mast' }))).toBe(false)
+    expect(due(heifer({ choice: 'zucht' }))).toBe(true)
+    expect(due(heifer({ choice: 'eher_nein' }))).toBe(true)
+  })
+  it('Regel 0 schaltet aus (Vorgabe Schafe); eigene Grenzen gelten', () => {
+    expect(due(heifer(), { besamenAbMonate: 0, besamenAbTage: 45 })).toBe(false)
+    expect(due(cow(), { besamenAbMonate: 15, besamenAbTage: 0 })).toBe(false)
+    expect(due(heifer({ ageMonths: 13 }), { besamenAbMonate: 13, besamenAbTage: 45 })).toBe(true)
+    expect(due(cow(), { besamenAbMonate: 15, besamenAbTage: 70 })).toBe(false)
   })
 })
 
