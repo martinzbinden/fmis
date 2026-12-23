@@ -95,8 +95,24 @@ describe('matchNumber', () => {
   })
   it('Ohrmarken-Ende nur eindeutig', () => {
     expect(matchNumber(list, '112222')).toBe(list[2])
-    expect(matchNumber(list, '2222')).toBe('mehrdeutig')
     expect(matchNumber(list, '9999')).toBeNull()
+  })
+  it('Ziffern auf der Marke: Rinder ohne Prüfziffer, Schafe in der Langform ohne Prüfziffer', () => {
+    // erfunden: Rinder 9000.0020.3 und 9000.0021.5, Schafe 9000.0130 (Kurzform) und 9001.0020 (Langform)
+    const tiere = [a(null, 'CH120900000203'), a(null, 'CH120900000215'), a(null, 'CH90000130'), a(null, 'CH113900100207')]
+    expect(matchNumber(tiere, '0021')).toBe(tiere[1])
+    expect(matchNumber(tiere, '0130')).toBe(tiere[2])
+    expect(matchNumber(tiere, '0020')).toBe('mehrdeutig')
+    expect(matchNumber(tiere, '90000020')).toBe(tiere[0])
+    expect(matchNumber(tiere, '9001.0020')).toBe(tiere[3])
+    // die letzten vier samt Prüfziffer sind nicht die grossen vier
+    expect(matchNumber(tiere, '0203')).toBeNull()
+    expect(matchNumber(tiere, '0207')).toBeNull()
+    // ganze Nummer samt Prüfziffer, mit oder ohne CH
+    expect(matchNumber(tiere, '900000203')).toBe(tiere[0])
+    expect(matchNumber(tiere, 'CH120900000215')).toBe(tiere[1])
+    expect(matchNumber(tiere, 'ch113900100207')).toBe(tiere[3])
+    expect(matchNumber(tiere, '113900100207')).toBe(tiere[3])
   })
 
   it('Weide-Aufenthalt als eine Zeile, Bestand am letzten Tag, Wechsel erkannt', () => {
@@ -140,6 +156,10 @@ describe('Tiere zuteilen: ein Suchfeld', () => {
     expect(searchMoveSources('schlacht', input).map((s) => s.kind)).toEqual(['group', 'list'])
     expect(searchMoveSources('101', input).map((s) => (s.kind === 'animal' ? s.animal.id : s.kind))).toEqual(['a'])
     expect(searchMoveSources('0190', input).map((s) => (s.kind === 'animal' ? s.animal.id : s.kind))).toEqual(['c'])
+    // Rind: die vier grossen Ziffern vor der Prüfziffer
+    const rind = { ...input, animals: [...input.animals, t('r', null, 'CH120900000203')] }
+    expect(searchMoveSources('0020', rind).map((s) => (s.kind === 'animal' ? s.animal.id : s.kind))).toEqual(['r'])
+    expect(searchMoveSources('9000.0020.3', rind).map((s) => (s.kind === 'animal' ? s.animal.id : s.kind))).toEqual(['r'])
     expect(searchMoveSources('ber', input).map((s) => (s.kind === 'animal' ? s.animal.id : s.kind))).toEqual(['a'])
   })
 })

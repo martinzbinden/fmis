@@ -41,6 +41,13 @@ describe('Rinder-Ohrmarke ohne Prüfziffer getippt', () => {
   it('die 4 grossen Ziffern treffen', () => {
     expect(ownNumberMatch(rinder, '0020')).toBe(rinder[0])
     expect(ownNumberMatch(rinder, '00205')).toBe(rinder[0])
+    expect(ownNumberMatch(rinder, '0030')).toBe(rinder[1])
+  })
+  it('ganze Nummer samt Prüfziffer trifft weiterhin, die letzten vier samt Prüfziffer nicht', () => {
+    expect(ownNumberMatch(rinder, '9999.0020.5')).toBe(rinder[0])
+    expect(ownNumberMatch(rinder, '120999900307')).toBe(rinder[1])
+    expect(ownNumberMatch(rinder, '0205')).toBeNull()
+    expect(matchesOwnNumber(rinder[0], '0020')).toBe(true)
   })
 })
 

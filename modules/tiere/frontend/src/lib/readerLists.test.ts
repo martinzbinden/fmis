@@ -18,18 +18,22 @@ describe('deviceText', () => {
 })
 
 describe('VID: Laufnummer, UID, Tage in Laktation, saugende Lämmer', () => {
-  it('«101 (0103) 245d 1L»', () => {
-    expect(vidText(entry(), 'gruppe', today)).toBe('101 (0103) 245d 1L')
-    expect(vidText(entry(), 'traechtigkeit', today)).toBe('101 (0103) 245d 1L')
+  it('«101 (0010) 245d 1L»', () => {
+    expect(vidText(entry(), 'gruppe', today)).toBe('101 (0010) 245d 1L')
+    expect(vidText(entry(), 'traechtigkeit', today)).toBe('101 (0010) 245d 1L')
   })
   it('ohne saugende Lämmer kein «L», trockengestellt «trocken», ohne Geburt nur Nummer und UID', () => {
-    expect(vidText(entry({ facts: { lastBirth: '2026-03-12', pregnancy: null, nursing: 0 } }), 'gruppe', today)).toBe('101 (0103) 245d')
-    expect(vidText(entry({ dry: true, facts: { lastBirth: '2026-03-12', pregnancy: null, nursing: 0 } }), 'gruppe', today)).toBe('101 (0103) trocken')
-    expect(vidText(entry({ facts: { lastBirth: null, pregnancy: null } }), 'gruppe', today)).toBe('101 (0103)')
+    expect(vidText(entry({ facts: { lastBirth: '2026-03-12', pregnancy: null, nursing: 0 } }), 'gruppe', today)).toBe('101 (0010) 245d')
+    expect(vidText(entry({ dry: true, facts: { lastBirth: '2026-03-12', pregnancy: null, nursing: 0 } }), 'gruppe', today)).toBe('101 (0010) trocken')
+    expect(vidText(entry({ facts: { lastBirth: null, pregnancy: null } }), 'gruppe', today)).toBe('101 (0010)')
     expect(lactationText(entry({ dry: true }), today)).toBe('trocken')
   })
+  it('UID sind die vier grossen Ziffern der Marke: Schaf Kurzform, Rind ohne Prüfziffer', () => {
+    expect(vidText(entry({ earTag: 'CH90000130' }), 'gruppe', today)).toBe('101 (0130) 245d 1L')
+    expect(vidText(entry({ earTag: 'CH120900000203' }), 'gruppe', today)).toBe('101 (0020) 245d 1L')
+  })
   it('ohne Laufnummer die kurze Ohrmarke, höchstens 20 Zeichen', () => {
-    expect(vidText(entry({ laufNr: null }), 'gruppe', today)).toMatch(/^9000\.0010 \(0103\)/)
+    expect(vidText(entry({ laufNr: null }), 'gruppe', today)).toMatch(/^9000\.0010 \(0010\)/)
     const long = entry({ laufNr: '12345678', facts: { lastBirth: '2020-01-01', pregnancy: null, nursing: 12 } })
     expect(vidText(long, 'gruppe', today).length).toBeLessThanOrEqual(20)
   })
@@ -79,7 +83,7 @@ describe('buildReaderLists', () => {
     expect(lines[0]).toBe('[FileType]')
     expect(lines[1]).toBe('FileType=AgriLink Linklist File, File Version 1.00')
     expect(lines).toContain('[LinkList]')
-    expect(lines).toContain('756000090000010,101 (0103) 245d 1L,1')
+    expect(lines).toContain('756000090000010,101 (0010) 245d 1L,1')
     const alerts = out.alertList.split('\r\n')
     expect(alerts[1]).toBe('FileType=AgriLink Alertlist File, File Version 1.00')
     expect(alerts).toContain('[AlertList]')
@@ -92,8 +96,8 @@ describe('buildReaderLists', () => {
     const c = entry({ earTag: 'CH113900000125', laufNr: '103', facts: null })
     const out = buildReaderLists([a, b, c], 'gruppe', today)
     expect(out.stats).toEqual({ animals: 3, withAlert: 3, noTag: 0, alertOverflow: 0, alerts: 2 })
-    expect(out.linkList).toContain('756000090000011,102 (0114) 245d 1L,1')
-    expect(out.linkList).toContain('756000090000012,103 (0125),2')
+    expect(out.linkList).toContain('756000090000011,102 (0011) 245d 1L,1')
+    expect(out.linkList).toContain('756000090000012,103 (0012),2')
   })
 
   it('Tiere ohne verwertbare Ohrmarke fehlen in der Liste', () => {
@@ -117,8 +121,8 @@ describe('Zeilen fürs direkte Senden', () => {
   it('rows entsprechen der Link-Liste, mit Ohrmarke aus 15 Ziffern', () => {
     const out = buildReaderLists([entry(), entry({ earTag: 'CH113900000114', laufNr: '102' })], 'gruppe', today)
     expect(out.rows).toEqual([
-      { iso: '756000090000010', vid: '101 (0103) 245d 1L', alert: 1 },
-      { iso: '756000090000011', vid: '102 (0114) 245d 1L', alert: 1 },
+      { iso: '756000090000010', vid: '101 (0010) 245d 1L', alert: 1 },
+      { iso: '756000090000011', vid: '102 (0011) 245d 1L', alert: 1 },
     ])
     for (const r of out.rows) expect(r.iso).toMatch(/^\d{15}$/)
   })

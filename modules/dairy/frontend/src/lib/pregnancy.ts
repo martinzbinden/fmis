@@ -1,28 +1,23 @@
-// Trächtigkeit erfassen (pages/PregnancyEntry.tsx): Tier über die letzten Ziffern der Ohrmarke finden.
+// Trächtigkeit erfassen (pages/PregnancyEntry.tsx): Tier über die grossen Ziffern der Ohrmarke finden.
 
-import { shortEarTag } from '@fmis/core/earTag'
+import { bigDigits, earTagEndsWith } from '@fmis/core/earTag'
 import { isoDate } from './format'
 import type { Animal, DurationUnit, PregnancyCheck, PregnancyMethod, PregnancyResult } from '../types'
 
 export const RESULT_LABEL: Record<PregnancyResult, string> = { ja: 'trächtig', nein: 'leer', unsicher: 'unsicher' }
 export const METHOD_LABEL: Record<PregnancyMethod, string> = { auge: 'Auge', farbtupfer: 'Farbtupfer', ultraschall: 'Ultraschall', rektal: 'Touchieren', fertalys: 'FERTALYS' }
 
-/** Ziffern der Ohrmarke in Kurzform (CH 9000 0200 → 90000200). */
-export const tagDigits = (a: Pick<Animal, 'ear_tag'>) => shortEarTag(a.ear_tag).replace(/\D/g, '')
-
-/** Ganz eingetippt: Laufnummer oder die letzten 4 (und mehr) Ziffern der Ohrmarke. */
-const isComplete = (a: Animal, q: string) => a.lauf_nr === q || (q.length >= 4 && tagDigits(a).endsWith(q))
+/** Ganz eingetippt: Laufnummer oder die 4 grossen (und mehr) Ziffern der Ohrmarke — bei Rindern die vier vor der
+ * Prüfziffer (core/earTag.ts:earTagEndsWith). */
+const isComplete = (a: Animal, q: string) => a.lauf_nr === q || (q.length >= 4 && earTagEndsWith(a.ear_tag, q))
 
 /** Alle Tiere, die zur (auch erst halb) eingetippten Nummer passen: Ohrmarke
- * endet darauf, die letzten 4 Ziffern beginnen damit («01» → 9000.0130) oder
+ * endet darauf, die 4 grossen Ziffern beginnen damit («01» → 9000.0130) oder
  * die Laufnummer beginnt damit. Ganz eingetippte Treffer zuerst. */
 export function matchAnimals(animals: Animal[], input: string): Animal[] {
   const q = input.replace(/\D/g, '')
   if (!q) return []
-  const m = animals.filter((a) => {
-    const d = tagDigits(a)
-    return d.endsWith(q) || (q.length < 4 && d.slice(-4).startsWith(q)) || (a.lauf_nr ?? '').startsWith(q)
-  })
+  const m = animals.filter((a) => earTagEndsWith(a.ear_tag, q) || (q.length < 4 && bigDigits(a.ear_tag).startsWith(q)) || (a.lauf_nr ?? '').startsWith(q))
   return [...m.filter((a) => isComplete(a, q)), ...m.filter((a) => !isComplete(a, q))]
 }
 

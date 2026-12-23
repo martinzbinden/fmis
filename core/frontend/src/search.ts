@@ -4,7 +4,7 @@
 
 import type { ModuleDescriptor } from './ModuleDescriptor'
 import { animalProviders, type AnimalRef } from './animals'
-import { animalKey, animalText } from './earTag'
+import { animalKey, animalText, earTagEndsWith } from './earTag'
 import { nameAndBirthMatch, parseAnimalQuery } from './animalQuery'
 
 /** Reihenfolge der Gruppen in der Trefferliste */
@@ -159,7 +159,8 @@ export function functionHits(modules: FnModule[], q: string): SearchHit[] {
 /** Ziffern der Nummer (Laufnummer oder Ohrmarke ohne CH/Punkte). */
 const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '')
 
-/** Wie gut passt `q` zu einem Tier? Ziffern: Laufnummer genau/Anfang, Ohrmarke Ende/enthalten; Buchstaben: Name. */
+/** Wie gut passt `q` zu einem Tier? Ziffern: Laufnummer genau/Anfang, Ohrmarke Ende (grosse Ziffern, bei Rindern ohne
+ * Prüfziffer: earTagEndsWith)/enthalten; Buchstaben: Name. */
 export function animalRank(q: string, a: Pick<AnimalRef, 'ear_tag' | 'lauf_nr' | 'name'> & { birth_date?: string | null }): number | null {
   const t = q.trim()
   if (!t) return null
@@ -176,7 +177,7 @@ export function animalRank(q: string, a: Pick<AnimalRef, 'ear_tag' | 'lauf_nr' |
     const lauf = digits(a.lauf_nr)
     const ear = digits(animalKey(a.ear_tag) ?? a.ear_tag)
     if (lauf && lauf === qd) return 0
-    if (ear.endsWith(qd) && qd.length >= 4) return qd.length >= 8 ? 0 : 1
+    if (qd.length >= 4 && earTagEndsWith(a.ear_tag, qd)) return qd.length >= 8 ? 0 : 1
     if (lauf.startsWith(qd)) return 1
     if (qd.length >= 4 && ear.includes(qd)) return 2
     return null

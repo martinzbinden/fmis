@@ -67,6 +67,34 @@ export function tvdParts(id: string | null | undefined): { head: string; tail: s
   return null
 }
 
+/** Ziffern der Ohrmarke wie auf der Marke, ohne Prüfziffer: bei Schafen und Rindern die 8 Ziffern ("90000130",
+ * "90000020" aus CH120900000203), bei anderen IDs (ausländische Tiere, unvollständige Nummern) alle Ziffern. */
+export function tagDigits(id: string | null | undefined): string {
+  const p = tvdParts(id)
+  return p ? p.head + p.tail : (id ?? '').replace(/\D/g, '')
+}
+
+/** Die vier grossen Ziffern der Marke: bei Schafen die letzten vier, bei Rindern die vier vor der Prüfziffer
+ * ("0020" aus CH120900000203); bei anderen IDs die letzten vier Ziffern. */
+export function bigDigits(id: string | null | undefined): string {
+  return tvdParts(id)?.tail ?? (id ?? '').replace(/\D/g, '').slice(-4)
+}
+
+/** Endet die Ohrmarke auf die Eingabe `q` (Punkte und Leerzeichen zählen nicht)? Massgebend sind die Ziffern auf
+ * der Marke ohne Prüfziffer: vier Ziffern meinen bei Rindern wie bei Schafen die grossen vier. Wer die Nummer samt
+ * Prüfziffer tippt oder einfügt ("9000.0020.3", "120900000203"), trifft auch — aber erst ab 5 Ziffern, sonst träfe
+ * «0203» neben dem Rind …0203 auch das Rind …0020.3. Mit Buchstaben ("CH…") zählt die ganze Nummer. */
+export function earTagEndsWith(id: string | null | undefined, q: string): boolean {
+  const t = q.replace(/[\s.]/g, '').toUpperCase()
+  if (!id || !t) return false
+  if (!/^\d+$/.test(t)) return id.replace(/[\s.]/g, '').toUpperCase().endsWith(t) || (animalKey(t) != null && animalKey(t) === animalKey(id))
+  if (tagDigits(id).endsWith(t)) return true
+  if (t.length <= 4) return false
+  const all = id.replace(/\D/g, '')
+  // Rinder: Ende samt Prüfziffer; sonst (Schafe in der Langform CH113…) nur die ganze Nummer wie gespeichert
+  return tvdParts(id)?.check ? all.endsWith(t) : all === t
+}
+
 /** Tier als reiner Text (Meldungen, Auswahlfelder, Druck, Titel): «2212 · 9000.0130 Berta» — Laufnummer, falls
  * vorhanden, immer mit der TVD-Nummer; der Name zuletzt. Für die Anzeige auf Seiten: Komponente AnimalTag. */
 export function animalText(a: { ear_tag?: string | null; lauf_nr?: string | null; name?: string | null }): string {

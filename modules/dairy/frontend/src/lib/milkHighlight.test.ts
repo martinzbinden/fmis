@@ -79,5 +79,8 @@ describe('Tabelle: Farben, Legende, letzte Wägung, Ohrmarke', () => {
     expect(earTagParts('CH 1234.5678.9012')).toEqual({ head: '5678', tail: '9012' })
     expect(earTagParts('CH 98765432')).toEqual({ head: '9876', tail: '5432' })
     expect(earTagParts('')).toEqual({ head: '', tail: '' })
+    // wie gespeichert: Schaf in der Langform und Rind ohne Prüfziffer (erfundene Nummern)
+    expect(earTagParts('CH113900001305')).toEqual({ head: '9000', tail: '0130' })
+    expect(earTagParts('CH120900000203')).toEqual({ head: '9000', tail: '0020' })
   })
 })

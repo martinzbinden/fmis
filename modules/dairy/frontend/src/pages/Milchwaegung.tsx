@@ -18,7 +18,7 @@ import { INT_KEYS, readMilkingSettings, saveMilkingSettings, useMilkingSettings,
 import { bumpDraft, cancelEntry, confirmEntry, fmtKg, kgOf, pendingSave, setDraft, startEdit as startEntryEdit, syncEntry, tapRow, type MilkEntryState } from '../lib/milkEntry'
 import MilkEntryBar from '../components/MilkEntryBar'
 import type { Animal, MilkingBank, MilkingSlot } from '../types'
-import { animalText, earTagProblem, shortEarTag } from '@fmis/core/earTag'
+import { animalText, earTagEndsWith, earTagProblem, shortEarTag } from '@fmis/core/earTag'
 import { tierInfoPath } from '../lib/animalLinks'
 import { inTransaction } from '../db/transaction'
 import { notSupersededSql } from '../lib/journal'
@@ -595,7 +595,8 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoFetch, openBank?.bank.id, date])
 
-  // Vorschläge: Laufnummer beginnt mit / Ohrmarke enthält / Name beginnt mit
+  // Vorschläge: Laufnummer beginnt mit / Ohrmarke endet auf (grosse Ziffern, bei Rindern ohne Prüfziffer) oder
+  // enthält / Name beginnt mit
   const suggestions = useMemo(() => {
     const q = manualInput.trim().toLowerCase()
     if (!q) return []
@@ -607,9 +608,10 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       const nm = (a.name ?? '').toLowerCase()
       if (ln === q || et === q) return 0
       if (ln.startsWith(q)) return 1
-      if (et.endsWith(q) || et.includes(q)) return 2
-      if (nm.startsWith(q)) return 3
-      if (nm.includes(q)) return 4
+      if (earTagEndsWith(a.ear_tag, q)) return 2
+      if (et.includes(q.replace(/[.\s]/g, ''))) return 3
+      if (nm.startsWith(q)) return 4
+      if (nm.includes(q)) return 5
       return -1
     }
     return all
@@ -1818,7 +1820,7 @@ function BankTable({
           <tbody>
             {!editing &&
               rows.map((s) => {
-                const tag = earTagParts(shortEarTag(s.ear_tag ?? s.animal?.ear_tag ?? ''))
+                const tag = earTagParts(s.ear_tag ?? s.animal?.ear_tag ?? '')
                 const tvd = tag.tail
                 const sessionDate = isoDate(bank.bank.session_date) ?? ''
                 const dim = s.lastBirth ? Math.round((Date.parse(`${sessionDate}T00:00:00Z`) - Date.parse(`${s.lastBirth}T00:00:00Z`)) / 86_400_000) : null

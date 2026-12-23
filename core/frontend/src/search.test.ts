@@ -37,6 +37,15 @@ describe('Suche über alles', () => {
     expect(animalRank('345', a)).toBeNull()
     expect(animalRank('testl', a)).toBe(1)
     expect(animalRank('999', a)).toBeNull()
+    // Rind (erfunden, 9000.0020.3): die vier grossen Ziffern stehen vor der Prüfziffer
+    const r = { ear_tag: 'CH120900000203', lauf_nr: null, name: null }
+    expect(animalRank('0020', r)).toBe(1)
+    expect(animalRank('90000020', r)).toBe(0)
+    expect(animalRank('900000203', r)).toBe(0)
+    expect(animalRank('9000.0020.3', r)).toBe(0)
+    expect(animalRank('120900000203', r)).toBe(0)
+    expect(animalRank('0203', r)).toBe(2)
+    expect(animalRank('0021', r)).toBeNull()
     const b = { ...a, birth_date: '2021-03-12' }
     expect(animalRank('12.3.2021', b)).toBe(1)
     expect(animalRank('testl 3.2021', b)).toBe(1)

@@ -2,6 +2,7 @@
 // Auge behalten). Rein (testbar); die Merklisten werden nur gelesen. Das Laden des Milchverlaufs steht ganz unten.
 
 import type { PGlite } from '@electric-sql/pglite'
+import { tvdParts } from '@fmis/core/earTag'
 import { isoDate } from './format'
 import type { Watchlist, WatchlistEntry } from './watchlists'
 
@@ -130,8 +131,11 @@ export function lastMilk(days: MilkDay[], refDate: string): MilkDay | null {
   return days.filter((x) => x.date < refDate && x.kg > 0).sort((a, b) => b.date.localeCompare(a.date))[0] ?? null
 }
 
-/** Ohrmarke für die Tabelle: die vier Ziffern vor den letzten vier (klein) und die letzten vier (gross). */
+/** Ohrmarke für die Tabelle: vier Ziffern klein und die vier grossen der Marke (bei Rindern ohne Prüfziffer);
+ * Nummern, die sich nicht zerlegen lassen: die vier Ziffern vor den letzten vier und die letzten vier. */
 export function earTagParts(earTag: string): { head: string; tail: string } {
+  const p = tvdParts(earTag)
+  if (p) return { head: p.head, tail: p.tail }
   const digits = earTag.replace(/\D/g, '')
   return { head: digits.slice(-8, -4), tail: digits.slice(-4) }
 }

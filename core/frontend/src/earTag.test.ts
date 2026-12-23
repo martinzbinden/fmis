@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { animalKey, animalLabel, animalText, earTagProblem, shortEarTag, tvdParts } from './earTag'
+import { animalKey, animalLabel, animalText, bigDigits, earTagEndsWith, earTagProblem, shortEarTag, tagDigits, tvdParts } from './earTag'
 
 describe('shortEarTag', () => {
   it('Schafe: 8 Ziffern der TVD-Nummer, aus Lang- und Kurzform', () => {
@@ -51,6 +51,64 @@ describe('tvdParts', () => {
     expect(tvdParts('FR0099999012')).toBeNull()
     expect(tvdParts('0130')).toBeNull()
     expect(tvdParts(null)).toBeNull()
+  })
+})
+
+describe('tagDigits / bigDigits (Ziffern auf der Marke, ohne Prüfziffer)', () => {
+  it('Rinder: die 8 Ziffern vor der Prüfziffer, gross die letzten vier davon', () => {
+    expect(tagDigits('CH120900000203')).toBe('90000020')
+    expect(bigDigits('CH120900000203')).toBe('0020')
+    expect(bigDigits('CH 120.9000.0021.5')).toBe('0021')
+  })
+  it('Schafe: 8 Ziffern aus Kurz- und Langform, gross die letzten vier', () => {
+    expect(tagDigits('CH90000130')).toBe('90000130')
+    expect(tagDigits('CH113900001305')).toBe('90000130')
+    expect(bigDigits('CH113900001305')).toBe('0130')
+    expect(bigDigits('CH9000.0130')).toBe('0130')
+  })
+  it('andere IDs: alle Ziffern, gross die letzten vier', () => {
+    expect(tagDigits('FR009999901520')).toBe('009999901520')
+    expect(bigDigits('FR009999901520')).toBe('1520')
+    expect(bigDigits(null)).toBe('')
+  })
+})
+
+describe('earTagEndsWith', () => {
+  const rind = 'CH120900000203'
+  it('Rind: die vier grossen Ziffern treffen, nicht die letzten vier samt Prüfziffer', () => {
+    expect(earTagEndsWith(rind, '0020')).toBe(true)
+    expect(earTagEndsWith(rind, '020')).toBe(true)
+    expect(earTagEndsWith(rind, '9000.0020')).toBe(true)
+    expect(earTagEndsWith(rind, '0203')).toBe(false)
+    expect(earTagEndsWith(rind, '203')).toBe(false)
+  })
+  it('Rind: ganze Nummer samt Prüfziffer trifft weiterhin (ab 5 Ziffern)', () => {
+    expect(earTagEndsWith(rind, '9000.0020.3')).toBe(true)
+    expect(earTagEndsWith(rind, '120900000203')).toBe(true)
+    expect(earTagEndsWith(rind, '120 9000 0020 3')).toBe(true)
+    expect(earTagEndsWith(rind, '00203')).toBe(true)
+    expect(earTagEndsWith(rind, 'ch120900000203')).toBe(true)
+    expect(earTagEndsWith(rind, '900000215')).toBe(false)
+  })
+  it('Schaf: unverändert die letzten Ziffern der 8, Kurz- und Langform', () => {
+    for (const schaf of ['CH90000130', 'CH113900001305']) {
+      expect(earTagEndsWith(schaf, '0130')).toBe(true)
+      expect(earTagEndsWith(schaf, '00130')).toBe(true)
+      expect(earTagEndsWith(schaf, '9000.0130')).toBe(true)
+      expect(earTagEndsWith(schaf, 'CH9000.0130')).toBe(true)
+      expect(earTagEndsWith(schaf, '0131')).toBe(false)
+      expect(earTagEndsWith(schaf, '1305')).toBe(false)
+    }
+    // die ganze Langform wie gespeichert
+    expect(earTagEndsWith('CH113900001305', '113900001305')).toBe(true)
+    expect(earTagEndsWith('CH113900001305', 'CH113900001305')).toBe(true)
+  })
+  it('andere IDs: Ende aller Ziffern; leere Eingabe trifft nichts', () => {
+    expect(earTagEndsWith('FR009999901520', '1520')).toBe(true)
+    expect(earTagEndsWith('FR009999901520', 'fr009999901520')).toBe(true)
+    expect(earTagEndsWith('FR009999901520', '9015')).toBe(false)
+    expect(earTagEndsWith(rind, '')).toBe(false)
+    expect(earTagEndsWith(null, '0020')).toBe(false)
   })
 })
 

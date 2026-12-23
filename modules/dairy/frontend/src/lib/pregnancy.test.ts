@@ -24,6 +24,29 @@ describe('Tier über die Ohrmarke finden', () => {
     expect(uniqueMatch(h, '016')).toBeNull()
     expect(uniqueMatch(h, '1300')?.id).toBe('1')
   })
+  it('Rinder: die vier grossen Ziffern (vor der Prüfziffer) finden und wählen das Tier', () => {
+    // erfundene Nummern: 9000.0020.3, 9000.0021.5, dazu ein Schaf 9000.0130
+    const h = [a('r1', 'CH120900000203'), a('r2', 'CH120900000215'), a('s1', 'CH90000130')]
+    expect(matchAnimals(h, '0020').map((x) => x.id)).toEqual(['r1'])
+    expect(uniqueMatch(h, '0020')?.id).toBe('r1')
+    expect(uniqueMatch(h, '0021')?.id).toBe('r2')
+    expect(uniqueMatch(h, '0130')?.id).toBe('s1')
+    // halb eingetippt: die grossen vier beginnen damit
+    expect(matchAnimals(h, '002').map((x) => x.id)).toEqual(['r1', 'r2'])
+    expect(uniqueMatch(h, '002')).toBeNull()
+    // die letzten vier samt Prüfziffer sind nicht die grossen vier
+    expect(matchAnimals(h, '0203')).toEqual([])
+    // ganze Nummer samt Prüfziffer trifft weiterhin
+    expect(uniqueMatch(h, '9000 0020 3')?.id).toBe('r1')
+    expect(uniqueMatch(h, '120900000215')?.id).toBe('r2')
+    expect(uniqueMatch(h, '00203')?.id).toBe('r1')
+  })
+  it('Rinder: gleiche grosse Ziffern bleiben mehrdeutig', () => {
+    const h = [a('r1', 'CH120900000203'), a('r3', 'CH120900100204'), a('s2', 'CH90020020')]
+    expect(matchAnimals(h, '0020').map((x) => x.id)).toEqual(['r1', 'r3', 's2'])
+    expect(uniqueMatch(h, '0020')).toBeNull()
+    expect(uniqueMatch(h, '00020')?.id).toBe('r1')
+  })
   it('nimmt bei wenigen Ziffern auch die Laufnummer, wählt aber nicht automatisch', () => {
     expect(matchAnimals(herd, '12').map((x) => x.id)).toContain('2')
     expect(uniqueMatch(herd, '01')).toBeNull()

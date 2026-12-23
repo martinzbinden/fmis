@@ -8,7 +8,7 @@
 
 import type { PGlite } from '@electric-sql/pglite'
 import { readDate, readText, unknownFields, type CheckedRow, type PasteField, type PasteImporter } from '@fmis/core/pasteImport'
-import { animalKey, shortEarTag } from '@fmis/core/earTag'
+import { animalKey, bigDigits, earTagEndsWith, shortEarTag } from '@fmis/core/earTag'
 import { inTransaction } from '../db/transaction'
 import { assignEarTag, checkEarTag, loadPendingOffspring, type PendingOffspring } from './earTagPending'
 import { fmtDate, isoDate } from './format'
@@ -65,11 +65,11 @@ export interface EarTagValue {
 
 const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '')
 const damLabel = (a: Animal) => a.lauf_nr ?? shortEarTag(a.ear_tag)
-const damShort = (a: Animal) => a.lauf_nr ?? `…${digits(animalKey(a.ear_tag) ?? a.ear_tag).slice(-4)}`
+const damShort = (a: Animal) => a.lauf_nr ?? `…${bigDigits(a.ear_tag)}`
 const sexWord = (s: Sex | null) => (s === 'w' ? 'w' : s === 'm' ? 'm' : 'ohne Geschlecht')
 
 /** Mutter wie in der App-Suche: ganze Ohrmarke bzw. Tierschlüssel, sonst nur Ziffern =
- * Laufnummer genau oder Ende der Ohrmarke (mind. 4 Ziffern). Böcke/Stiere zählen nicht. */
+ * Laufnummer genau oder Ende der Ohrmarke (mind. 4 Ziffern, bei Rindern ohne Prüfziffer). Böcke/Stiere zählen nicht. */
 export function findMother(input: string, animals: Animal[]): { animal: Animal } | { error: string } {
   const t = input.trim()
   const compact = t.replace(/[\s.]/g, '')
@@ -77,10 +77,7 @@ export function findMother(input: string, animals: Animal[]): { animal: Animal }
   let hits: Animal[]
   if (/^\d+$/.test(compact)) {
     const key = animalKey(compact)
-    hits = females.filter((a) => {
-      const ear = digits(animalKey(a.ear_tag) ?? a.ear_tag)
-      return (a.lauf_nr != null && digits(a.lauf_nr) === compact) || (compact.length >= 4 && ear.endsWith(compact)) || (key != null && animalKey(a.ear_tag) === key)
-    })
+    hits = females.filter((a) => (a.lauf_nr != null && digits(a.lauf_nr) === compact) || (compact.length >= 4 && earTagEndsWith(a.ear_tag, compact)) || (key != null && animalKey(a.ear_tag) === key))
   } else {
     const key = animalKey(t)
     hits = key ? females.filter((a) => animalKey(a.ear_tag) === key) : []

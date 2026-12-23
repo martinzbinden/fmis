@@ -2,6 +2,7 @@
 // (getestet): Kategorien, Bestand an einem Tag, Weide fürs Journal-Raster.
 
 import type { AnimalGroupPeriod, AnimalLocation, AnimalRef } from '@fmis/core/animals'
+import { earTagEndsWith } from '@fmis/core/earTag'
 import type { HerdCount, HerdGroup, HerdMember, HerdSpecies, HerdStay } from '../types'
 import type { AnimalCategory, UsageEntry } from '@fmis/wiesenjournal/types'
 import { addDaysIso } from './format'
@@ -249,16 +250,16 @@ export function locateAnimal(input: LocateInput, animalId: string, date: string)
   return { current: cur ? { ...cur, stall: placeAt('stall'), weide: placeAt('weide') } : null, history: periods }
 }
 
-/** Nummer → Tier: zuerst exakte Laufnummer, sonst Ende der Ohrmarke — aber
- * nur, wenn es genau ein Tier trifft (sonst wäre die Zuordnung Zufall). */
+/** Nummer → Tier: zuerst exakte Laufnummer, sonst Ende der Ohrmarke (Ziffern auf der
+ * Marke, bei Rindern ohne Prüfziffer) — aber nur, wenn es genau ein Tier trifft
+ * (sonst wäre die Zuordnung Zufall). */
 export function matchNumber(animals: AnimalRef[], token: string): AnimalRef | 'mehrdeutig' | null {
   const t = token.trim().toLowerCase()
   if (!t) return null
   const exact = animals.filter((a) => (a.lauf_nr ?? '').toLowerCase() === t)
   if (exact.length === 1) return exact[0]
   if (exact.length > 1) return 'mehrdeutig'
-  const digits = t.replace(/[.\s]/g, '')
-  const suffix = animals.filter((a) => a.ear_tag.toLowerCase().replace(/[.\s]/g, '').endsWith(digits))
+  const suffix = animals.filter((a) => earTagEndsWith(a.ear_tag, t))
   return suffix.length === 1 ? suffix[0] : suffix.length > 1 ? 'mehrdeutig' : null
 }
 
@@ -304,7 +305,7 @@ export function searchMoveSources(
   const score = (a: AnimalRef) => {
     const nr = (a.lauf_nr ?? '').toLowerCase()
     if (nr === q) return 0
-    if (/^\d+$/.test(digits) && a.ear_tag.replace(/[.\s]/g, '').endsWith(digits)) return 1
+    if (/^\d+$/.test(digits) && earTagEndsWith(a.ear_tag, digits)) return 1
     if (nr.startsWith(q)) return 2
     if ((a.name ?? '').toLowerCase().includes(q)) return 3
     return 9

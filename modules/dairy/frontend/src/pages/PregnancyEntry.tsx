@@ -5,7 +5,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { getCurrentUserEmail } from '@fmis/core/auth'
 import AnimalOption from '@fmis/core/AnimalOption'
 import { useDb } from '@fmis/core/DbContext'
-import { animalText, shortEarTag } from '@fmis/core/earTag'
+import { animalText, bigDigits, shortEarTag } from '@fmis/core/earTag'
 import AnimalTag from '@fmis/core/AnimalTag'
 import { tierInfoPath } from '../lib/animalLinks'
 import FooterBar from '@fmis/core/FooterBar'
@@ -19,7 +19,7 @@ import { useQuery } from '../hooks/useQuery'
 import { softDeleteRow, upsertRow } from '../db/write'
 import { inTransaction } from '../db/transaction'
 import { fmtDate, isoDate, localTodayIso, num } from '../lib/format'
-import { examiners, fmtDuration, fmtTimeRange, fromWeeks, groupRounds, isYoung, matchAnimals, METHOD_LABEL, RESULT_LABEL, summarize, tagDigits, toWeeks, uniqueMatch, type PregnancyRound } from '../lib/pregnancy'
+import { examiners, fmtDuration, fmtTimeRange, fromWeeks, groupRounds, isYoung, matchAnimals, METHOD_LABEL, RESULT_LABEL, summarize, toWeeks, uniqueMatch, type PregnancyRound } from '../lib/pregnancy'
 import { speciesOf, speciesTerms } from '../lib/species'
 import HoldButton from '../components/HoldButton'
 import FertalysPaste from '../components/FertalysPaste'
@@ -356,7 +356,7 @@ export default function PregnancyEntry({ moduleKey }: { moduleKey: string }) {
         return `${label(a)} dazu (${list.length + 1} in der Liste)`
       }
       setPicked(a.id)
-      setQuery(tagDigits(a).slice(-4))
+      setQuery(bigDigits(a.ear_tag))
       setFromReader(true)
       return `Gelesen: ${label(a)}`
     },

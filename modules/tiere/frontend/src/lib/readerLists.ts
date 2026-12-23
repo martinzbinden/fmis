@@ -11,7 +11,7 @@
 
 import type { ReaderFacts } from '@fmis/core/animals'
 import { earTagToReaderIso } from '@fmis/core/tagReader'
-import { shortEarTag } from '@fmis/core/earTag'
+import { bigDigits, shortEarTag } from '@fmis/core/earTag'
 
 export type ListVariant = 'gruppe' | 'traechtigkeit'
 
@@ -59,8 +59,8 @@ export function lactationText(e: ReaderEntry, today: string): string {
   return b ? `${days(b, today)}d` : ''
 }
 
-/** Ende der Ohrmarke (UID): die letzten vier Ziffern. */
-const uidOf = (earTag: string) => earTag.replace(/\D/g, '').slice(-4)
+/** UID: die vier grossen Ziffern der Marke (bei Rindern ohne Prüfziffer). */
+const uidOf = (earTag: string) => bigDigits(earTag)
 
 /** VID: «101 (2511) 245d 1L» — Laufnummer, UID, Tage in Laktation, Anzahl saugende Lämmer. Ohne Laufnummer die kurze Ohrmarke. */
 export function vidText(e: ReaderEntry, _variant: ListVariant, today: string): string {

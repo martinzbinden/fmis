@@ -2,16 +2,15 @@
 // Ohrmarken-Ende gleich der Eingabe ist der Treffer (Logik wie matchNumber in tiere/lib/herdModel.ts); Treffer nur
 // über die Nummer der Mutter folgen darunter.
 
-import { shortEarTag, tvdParts } from '@fmis/core/earTag'
+import { earTagEndsWith, shortEarTag } from '@fmis/core/earTag'
 import type { Lamb } from './lambs'
 
 const squash = (s: string) => s.toLowerCase().replace(/[.\s]/g, '')
 
-/** Schreibweisen der Ohrmarke, deren Ende eine Eingabe treffen kann: wie gespeichert (Schafe oft in der Langform mit
- * Prüfziffer, CH113…), wie auf der Marke (shortEarTag) und ohne Prüfziffer (Rinder: die 8 Ziffern ohne die letzte). */
+/** Schreibweisen der Ohrmarke, in denen eine Eingabe vorkommen kann: wie gespeichert (Schafe oft in der Langform mit
+ * Prüfziffer, CH113…) und wie auf der Marke (shortEarTag). */
 function tagForms(earTag: string): string[] {
-  const t = tvdParts(earTag)
-  return [squash(earTag), squash(shortEarTag(earTag)), ...(t ? [t.head + t.tail] : [])]
+  return [squash(earTag), squash(shortEarTag(earTag))]
 }
 
 /** Das Tier, das mit der Eingabe gemeint ist: exakte Laufnummer, sonst Ende der Ohrmarke, jeweils nur wenn eindeutig.
@@ -24,7 +23,7 @@ export function ownNumberMatch<T extends Pick<Lamb, 'lauf_nr' | 'earTag'>>(lambs
   if (exact.length > 1) return null
   const digits = squash(t)
   if (!digits) return null
-  const suffix = lambs.filter((l) => l.earTag && tagForms(l.earTag).some((f) => f.endsWith(digits)))
+  const suffix = lambs.filter((l) => earTagEndsWith(l.earTag, digits))
   return suffix.length === 1 ? suffix[0] : null
 }
 

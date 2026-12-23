@@ -16,7 +16,7 @@ describe('dbValues', () => {
     const v = dbValues(entry(), today)
     expect(v).toHaveLength(DB_FIELDS.length)
     expect(DB_FIELDS[0]).toMatchObject({ title: 'VID', type: 9 })
-    expect(v).toEqual(['101 (0103) 245d 1L', 'Ablammgruppe', '245 Tage', '1 saugend', '12.03.26 (245 T)', '20.09.26 (53 T)', 'ja 10.10.26 (33 T)', '101 Pt - 111%', '9000.0010'])
+    expect(v).toEqual(['101 (0010) 245d 1L', 'Ablammgruppe', '245 Tage', '1 saugend', '12.03.26 (245 T)', '20.09.26 (53 T)', 'ja 10.10.26 (33 T)', '101 Pt - 111%', '9000.0010'])
   })
 
   it('trockengestellt, ohne Lämmer, Belegung und Untersuchung', () => {
@@ -30,7 +30,7 @@ describe('dbValues', () => {
 
   it('ohne Geburt und ohne Daten bleibt fast alles leer, die VID nie', () => {
     const v = dbValues(entry({ facts: null, group: null }), today)
-    expect(v[0]).toBe('101 (0103)')
+    expect(v[0]).toBe('101 (0010)')
     expect(v.slice(1, 8).every((x) => x === '')).toBe(true)
   })
 

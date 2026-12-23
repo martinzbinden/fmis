@@ -16,7 +16,7 @@ vi.mock('../db/write', () => ({
   },
 }))
 
-const { applyEarTags, earTagPasteImporter } = await import('./pasteEarTags')
+const { applyEarTags, earTagPasteImporter, findMother } = await import('./pasteEarTags')
 const { loadPendingOffspring } = await import('./earTagPending')
 type EarTagValue = import('./pasteEarTags').EarTagValue
 
@@ -190,5 +190,27 @@ describe('Ohrmarken einfügen: Schreiben', () => {
     expect(again[0].problems).toEqual(['Ohrmarke ist bei dieser Geburt schon eingetragen'])
     // auch eine veraltete Prüfung schreibt nichts mehr
     expect(await applyEarTags(pg, checked)).toBe(0)
+  })
+})
+
+describe('Mutter finden: Ende der Ohrmarke', () => {
+  // erfundene Nummern: Rinder 9000.0020.3 und 9000.0021.5, Schaf 9000.0130
+  const m = (id: string, ear_tag: string, lauf_nr: string | null = null, sex = 'w') => ({ id, ear_tag, lauf_nr, sex }) as Parameters<typeof findMother>[1][number]
+  const herde = [m('r1', 'CH120900000203'), m('r2', 'CH120900000215'), m('s1', 'CH90000130')]
+  const idOf = (input: string) => {
+    const r = findMother(input, herde)
+    return 'animal' in r ? r.animal.id : null
+  }
+  it('Rind: die vier grossen Ziffern (vor der Prüfziffer) und die ganze Nummer samt Prüfziffer', () => {
+    expect(idOf('0020')).toBe('r1')
+    expect(idOf('0021')).toBe('r2')
+    expect(idOf('9000.0020.3')).toBe('r1')
+    expect(idOf('120900000215')).toBe('r2')
+    expect(idOf('0203')).toBeNull()
+  })
+  it('Schaf unverändert', () => {
+    expect(idOf('0130')).toBe('s1')
+    expect(idOf('9000.0130')).toBe('s1')
+    expect(idOf('130')).toBeNull()
   })
 })
