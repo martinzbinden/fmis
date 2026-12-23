@@ -1,6 +1,40 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { PGlite } from '@electric-sql/pglite'
+import { getDbOpenStep, STEP_TEXT } from './dbOpenStep'
 import { errorText } from './toast'
+
+/** Ab dann ist es kein normales Öffnen mehr (sonst 1–4 s auch auf dem Handy). */
+const SLOW_AFTER_S = 8
+
+/** Dauert das Öffnen ungewöhnlich lange: sagen woran es liegt und was hilft, statt endlos zu drehen. */
+function SlowOpenHint() {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const start = Date.now()
+    const t = setInterval(() => setSeconds(Math.round((Date.now() - start) / 1000)), 1000)
+    return () => clearInterval(t)
+  }, [])
+  if (seconds < SLOW_AFTER_S) return null
+  return (
+    <div role="status" className="mx-auto mt-5 max-w-sm rounded-xl border border-amber-300 bg-amber-50 p-4 text-left text-sm text-amber-900">
+      <p className="font-semibold">Das dauert länger als üblich.</p>
+      <p className="mt-1">
+        Meist ist fmis noch in einem anderen Fenster offen, zum Beispiel in Chrome neben der App vom Startbildschirm. Schliesse die
+        anderen fmis-Fenster, dann geht es hier weiter. Sonst neu laden. Gespeicherte Daten bleiben erhalten.
+      </p>
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        className="mt-3 min-h-11 w-full rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white active:bg-brand-700"
+      >
+        Neu laden
+      </button>
+      <p className="mt-2 text-xs text-amber-800">
+        Schritt: {STEP_TEXT[getDbOpenStep()]} · seit {seconds} s
+      </p>
+    </div>
+  )
+}
 
 /**
  * Generischer pglite-Context — nimmt eine beliebige getDb()-Funktion entgegen
@@ -53,10 +87,11 @@ export function DbProvider({
 
   if (!db) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex h-screen items-center justify-center p-4">
         <div className="text-center">
           <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
           <p className="text-sm text-gray-500">Datenbank wird initialisiert…</p>
+          <SlowOpenHint />
         </div>
       </div>
     )

@@ -19,11 +19,23 @@
  * - Der übernehmende Tab holt nach dem Entzug zuerst `fmis-db-flush` (wartet also ein laufendes
  *   Wegschreiben des alten Tabs ab) und öffnet erst dann pglite: Er liest nie einen halb geschriebenen
  *   Stand, und der alte schreibt danach nie mehr.
+ * - Antwortet der alte Tab nicht (Android friert Hintergrund-Tabs ein, auch mitten im Wegschreiben), wartet
+ *   niemand ewig: Nach FLUSH_TIMEOUT_MS entzieht der Halter von `fmis-db` auch die Flush-Sperre. Taut der alte
+ *   Tab später auf, bricht die Schranke in der IndexedDB (dbFence.ts) sein angefangenes Wegschreiben ab. Tabs
+ *   mit einem älteren Stand der App kennen diese Schranke nicht; ihnen wird nichts entzogen, dann hilft nur
+ *   der Hinweis, die anderen Fenster zu schliessen (DbContext.tsx).
  * - Ohne Web Locks (sehr alte Browser, unsichere Herkunft http://): wie früher, mit einem Hinweis.
  */
 
+import { setDbOpenStep } from './dbOpenStep'
+
 export const DB_LOCK = 'fmis-db'
 export const FLUSH_LOCK = 'fmis-db-flush'
+/** Name der Erkennungssperre von Tabs, deren Schreiben die Schranke in der IndexedDB prüft (dbFence.ts). */
+export const FENCED_TAB_PREFIX = 'fmis-tab2-'
+/** So lange darf ein anderer Tab die Flush-Sperre behalten; ein Wegschreiben dauert sonst weit unter 1 s. */
+export const FLUSH_TIMEOUT_MS = 6000
+const RETRY_MS = 1500
 
 export class DbHandedOffError extends Error {
   constructor() {
@@ -42,9 +54,13 @@ export interface LocksLike {
 export interface DbLock {
   /** false: Browser ohne Web Locks — es läuft wie früher, ohne Abstimmung zwischen Tabs. */
   readonly supported: boolean
+  /** Kennung dieses Tabs, zugleich sein Eintrag in der Schranke (dbFence.ts). */
+  readonly id: string
   /** Sperre anfordern (der neueste Tab übernimmt); erfüllt, sobald dieser Tab pglite öffnen darf. Mehrfach aufrufbar. */
   acquire(): Promise<void>
   isHandedOff(): boolean
+  /** Von aussen festgestellt (Schranke in der IndexedDB): Ein anderer Tab hat übernommen. */
+  markHandedOff(): void
   /** Wirft DbHandedOffError, wenn dieser Tab die Datenbank abgegeben hat. */
   assertActive(): void
   /** `write` nur ausführen, wenn dieser Tab die Datenbank noch hat, unter der Flush-Sperre.
@@ -53,12 +69,15 @@ export interface DbLock {
   onHandedOff(listener: () => void): () => void
 }
 
-export function createDbLock(locks: LocksLike | undefined): DbLock {
+export function createDbLock(
+  locks: LocksLike | undefined,
+  { flushTimeoutMs = FLUSH_TIMEOUT_MS, onWaiting }: { flushTimeoutMs?: number; onWaiting?: () => void } = {},
+): DbLock {
   let handedOff = false
   let acquiring: Promise<void> | null = null
   const listeners = new Set<() => void>()
   // eigene, nur von diesem Tab gehaltene Sperre: ihr clientId (navigator.locks.query) ist der dieses Tabs
-  const tabLock = `fmis-tab-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`
+  const tabLock = `${FENCED_TAB_PREFIX}${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`
 
   function handOff(): void {
     if (handedOff) return
@@ -95,6 +114,50 @@ export function createDbLock(locks: LocksLike | undefined): DbLock {
     return !handedOff
   }
 
+  /** Darf dieser Tab die Flush-Sperre entziehen? Nur als Halter von `fmis-db`, nie sich selbst, und nur
+   * einem Tab, dessen späteres Schreiben die Schranke abfängt. */
+  async function mayStealFlush(): Promise<boolean> {
+    const held = (await locks?.query?.().catch(() => undefined))?.held
+    const clientOf = (name: string) => held?.find((l) => l.name === name)?.clientId
+    const [me, db, flush] = [clientOf(tabLock), clientOf(DB_LOCK), clientOf(FLUSH_LOCK)]
+    if (!held || !me || !flush || flush === me || db !== me) return false
+    return held.some((l) => l.clientId === flush && l.name?.startsWith(FENCED_TAB_PREFIX))
+  }
+
+  /** `body` unter der Flush-Sperre; wartet nicht ewig auf einen eingefrorenen Tab.
+   * undefined = die Sperre wurde diesem Tab entzogen (abgegeben). */
+  function withFlushLock<T>(l: LocksLike, body: () => Promise<T>): Promise<T | undefined> {
+    return new Promise((resolve, reject) => {
+      let started = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const run = async () => {
+        if (started) return // die ursprüngliche Anfrage kommt nach dem Entziehen doch noch dran
+        started = true
+        clearTimeout(timer)
+        try {
+          resolve(await body())
+        } catch (err) {
+          reject(err)
+        }
+      }
+      const broken = (err: unknown) => {
+        if (!started) return reject(err)
+        handOff()
+        resolve(undefined)
+      }
+      const impatient = async () => {
+        if (started) return
+        const steal = await mayStealFlush()
+        if (started) return
+        if (steal) return void l.request(FLUSH_LOCK, { steal: true }, run).catch(broken)
+        onWaiting?.()
+        timer = setTimeout(() => void impatient(), Math.min(RETRY_MS, flushTimeoutMs))
+      }
+      timer = setTimeout(() => void impatient(), flushTimeoutMs)
+      l.request(FLUSH_LOCK, run).catch(broken)
+    })
+  }
+
   function acquire(): Promise<void> {
     if (!locks) return Promise.resolve()
     acquiring ??= new Promise<void>((resolve, reject) => {
@@ -106,7 +169,7 @@ export function createDbLock(locks: LocksLike | undefined): DbLock {
         .request(DB_LOCK, { steal: true }, async () => {
           granted = true
           // Ein laufendes Wegschreiben des bisherigen Tabs abwarten, danach schreibt er nie mehr
-          await locks.request(FLUSH_LOCK, async () => undefined)
+          await withFlushLock(locks, async () => undefined)
           resolve()
           return forever() // halten bis die Seite geht (der Browser gibt die Sperre dann frei)
         })
@@ -121,8 +184,10 @@ export function createDbLock(locks: LocksLike | undefined): DbLock {
 
   return {
     supported: !!locks,
+    id: tabLock,
     acquire,
     isHandedOff: () => handedOff,
+    markHandedOff: handOff,
     assertActive() {
       if (handedOff) throw new DbHandedOffError()
     },
@@ -132,9 +197,14 @@ export function createDbLock(locks: LocksLike | undefined): DbLock {
         return true
       }
       if (handedOff) return false
-      const done = await locks.request(FLUSH_LOCK, async () => {
+      const done = await withFlushLock(locks, async () => {
         if (!(await stillOwner())) return false
-        await write()
+        try {
+          await write()
+        } catch (err) {
+          if (handedOff) return false // von der Schranke abgebrochen: nichts geschrieben
+          throw err
+        }
         return true
       })
       return done === true
@@ -151,7 +221,9 @@ let shared: DbLock | null = null
 export function dbLock(): DbLock {
   if (!shared) {
     const locks = typeof navigator !== 'undefined' ? (navigator as { locks?: LocksLike }).locks : undefined
-    shared = createDbLock(locks && typeof locks.request === 'function' ? locks : undefined)
+    shared = createDbLock(locks && typeof locks.request === 'function' ? locks : undefined, {
+      onWaiting: () => setDbOpenStep('anderer-tab'),
+    })
   }
   return shared
 }

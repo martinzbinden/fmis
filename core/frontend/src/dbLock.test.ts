@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createDbLock, DbHandedOffError, DB_LOCK, type LocksLike } from './dbLock'
+import { createDbLock, DbHandedOffError, DB_LOCK, FLUSH_LOCK, type LocksLike } from './dbLock'
 
 /**
  * Nachbau von navigator.locks über mehrere «Tabs»: exklusive Sperren mit Warteschlange, steal
@@ -145,6 +145,71 @@ describe('dbLock: höchstens ein Tab mit der lokalen Datenbank', () => {
     expect(order).not.toContain('A danach')
   })
 
+  it('eingefrorener Tab mitten im Wegschreiben: der neue übernimmt nach der Frist und kann schreiben', async () => {
+    const world = new FakeLockWorld()
+    const a = createDbLock(world.client('A'), { flushTimeoutMs: 20 })
+    const b = createDbLock(world.client('B'), { flushTimeoutMs: 20 })
+    await a.acquire()
+    const frozen = deferred()
+    const aWrite = a.guardedWrite(() => frozen.promise)
+    await tick()
+    await b.acquire() // hing früher endlos
+    expect(await b.guardedWrite(async () => undefined)).toBe(true)
+    // A taut auf: sein Schreiben gilt nicht als gespeichert
+    frozen.resolve()
+    expect(await aWrite).toBe(false)
+    expect(a.isHandedOff()).toBe(true)
+    expect(b.isHandedOff()).toBe(false)
+  })
+
+  it('einem Tab mit älterem Stand (ohne Schranke) wird die Flush-Sperre nie entzogen', async () => {
+    const world = new FakeLockWorld()
+    const old = world.client('ALT')
+    void old.request('fmis-tab-alt', () => new Promise(() => {}))
+    const writing = deferred()
+    void old.request(FLUSH_LOCK, () => writing.promise)
+    const onWaiting = vi.fn()
+    const b = createDbLock(world.client('B'), { flushTimeoutMs: 10, onWaiting })
+    let ready = false
+    const acquired = b.acquire().then(() => (ready = true))
+    await new Promise((r) => setTimeout(r, 60))
+    expect(ready).toBe(false)
+    expect(onWaiting).toHaveBeenCalled()
+    expect(world.held.get(FLUSH_LOCK)?.client).toBe('ALT')
+    writing.resolve() // Fenster geschlossen oder fertig: geht von selbst weiter
+    await acquired
+    expect(ready).toBe(true)
+  })
+
+  it('ein eigenes langsames Wegschreiben wird nicht entzogen, das nächste wartet darauf', async () => {
+    const world = new FakeLockWorld()
+    const a = createDbLock(world.client('A'), { flushTimeoutMs: 10 })
+    await a.acquire()
+    const slow = deferred()
+    const order: string[] = []
+    const first = a.guardedWrite(async () => {
+      await slow.promise
+      order.push('1')
+    })
+    const second = a.guardedWrite(async () => void order.push('2'))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(order).toEqual([])
+    slow.resolve()
+    expect([await first, await second]).toEqual([true, true])
+    expect(order).toEqual(['1', '2'])
+    expect(a.isHandedOff()).toBe(false)
+  })
+
+  it('bricht die Schranke der IndexedDB das Schreiben ab, gilt es als nicht geschrieben', async () => {
+    const a = createDbLock(new FakeLockWorld().client('A'))
+    await a.acquire()
+    const done = a.guardedWrite(async () => {
+      a.markHandedOff()
+      throw new DOMException('abgebrochen', 'AbortError')
+    })
+    expect(await done).toBe(false)
+  })
+
   it('Abfragen im abgegebenen Tab scheitern mit klarer Meldung', async () => {
     const world = new FakeLockWorld()
     const a = createDbLock(world.client('A'))
@@ -170,6 +235,7 @@ describe('dbLock: höchstens ein Tab mit der lokalen Datenbank', () => {
 // ---- db.ts mit nachgebauten Tabs: pglite im Speicher statt IndexedDB, Wegschreiben wird gezählt ----
 
 const fsSyncs: string[] = []
+vi.mock('./dbFence', () => ({ installFence: async () => undefined })) // braucht echte IndexedDB
 vi.mock('@electric-sql/pglite', async (importOriginal) => {
   const m = await importOriginal<typeof import('@electric-sql/pglite')>()
   class IdbFs extends m.MemoryFS {
@@ -259,6 +325,20 @@ describe('db.ts im abgegebenen Tab', () => {
     fsSyncs.length = 0
     await expect(pgA.query("insert into t values ('x')")).rejects.toThrow(HANDED_OFF)
     expect(fsSyncs).toEqual([])
+  }, 60_000)
+
+  it('im Hintergrund wird nur weggeschrieben, was noch offen ist', async () => {
+    const a = await startTab(new FakeLockWorld(), 'A')
+    const pg = await a.db.getModuleDb({ schema: 'probe4', legacyIdbName: 'gibt-es-nicht', migrations: [], syncTables: {} })
+    await pg.query('create table t (v text)')
+    ;(a.doc as unknown as { visibilityState: string }).visibilityState = 'hidden'
+    fsSyncs.length = 0
+    a.doc.dispatchEvent(new Event('visibilitychange'))
+    await pg.query('select * from t')
+    await tick()
+    expect(fsSyncs).toEqual([])
+    await pg.query("insert into t values ('x')")
+    expect(fsSyncs).toContain('A') // Schreiben ist auch im Hintergrund erst gespeichert, wenn es steht
   }, 60_000)
 
   it('ohne navigator.locks: startet wie bisher und schreibt weg', async () => {

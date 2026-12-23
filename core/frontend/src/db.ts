@@ -1,5 +1,7 @@
 import { IdbFs, PGlite } from '@electric-sql/pglite'
+import { installFence } from './dbFence'
 import { dbLock, DbHandedOffError } from './dbLock'
+import { setDbOpenStep } from './dbOpenStep'
 import { notify } from './toast'
 import { createReadDeduper, queryKey } from './queryDedupe'
 
@@ -77,20 +79,33 @@ function getSharedDb(): Promise<PGlite> {
       const lock = dbLock()
       if (!lock.supported) warnSingleTab()
       lock.assertActive()
+      setDbOpenStep('laden')
       // Jedes Wegschreiben nach IndexedDB geht über diese eine Stelle — auch das, das pglite selbst nach
       // jeder Abfrage im Hintergrund anstösst (PGlite.syncToFs → fs.syncToFs). Hat dieser Tab die
       // Datenbank abgegeben, schreibt er nichts mehr (still: der Hintergrundaufruf wird nicht abgewartet;
       // flushNow oben meldet es den Schreibvorgängen als Fehler).
       const fs = new IdbFs('fmis')
+      if (lock.supported) {
+        // vor dem Laden die Kennung dieses Tabs eintragen (dbFence.ts)
+        const loadFromIdb = fs.initialSyncFs.bind(fs)
+        fs.initialSyncFs = async () => {
+          await installFence(fs, 'fmis', lock.id, () => lock.markHandedOff())
+          await loadFromIdb()
+        }
+      }
       const syncToIdb = fs.syncToFs.bind(fs)
-      fs.syncToFs = (relaxed?: boolean) =>
-        lock
+      fs.syncToFs = (relaxed?: boolean) => {
+        // Im Hintergrund nur wegschreiben, wenn wirklich etwas offen ist: Genau dann friert Android den Tab ein,
+        // und ein Wegschreiben mittendrin hält das nächste fmis-Fenster auf.
+        if (document.visibilityState === 'hidden' && savedSeq >= changeSeq) return Promise.resolve()
+        return lock
           .guardedWrite(async () => {
             const seq = changeSeq
             await syncToIdb(relaxed)
             savedSeq = Math.max(savedSeq, seq)
           })
           .then(() => undefined)
+      }
       // relaxedDurability: Ohne diese Einstellung wartet jede Abfrage (auch ein reines Lesen) darauf, dass
       // PGlite seinen Speicher in IndexedDB zurückschreibt: ~65–100 ms je Abfrage, auch bei «select 1» —
       // eine Seite mit 25 Abfragen brauchte so mehrere Sekunden. Mit ihr kehrt die Abfrage sofort zurück
@@ -452,6 +467,7 @@ export async function getModuleDb(opts: {
   // existiert beim allerersten Aufruf noch nicht — "set search_path" darauf
   // würde scheitern, solange es nicht angelegt ist.
   await pg.exec(`create schema if not exists "${opts.schema}"`)
+  setDbOpenStep('tabellen')
   const scoped = scopeToSchema(pg, opts.schema)
   await runMigrations(scoped, opts.migrations)
   await migrateLegacyOutbox(scoped, opts.legacyIdbName, opts.schema, opts.syncTables)
