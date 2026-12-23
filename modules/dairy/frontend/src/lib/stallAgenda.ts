@@ -115,7 +115,8 @@ const shortNr = (i: AgendaItem): string => {
 }
 
 /** «12, 34, 0130 +5» */
-export function previewText(items: AgendaItem[], max = 4): string {
-  const names = [...new Set(items.map(shortNr))]
+export function previewNumbers(numbers: string[], max = 4): string {
+  const names = [...new Set(numbers)]
   return `${names.slice(0, max).join(', ')}${names.length > max ? ` +${names.length - max}` : ''}`
 }
+export const previewText = (items: AgendaItem[], max = 4): string => previewNumbers(items.map(shortNr), max)

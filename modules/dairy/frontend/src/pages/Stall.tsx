@@ -32,9 +32,11 @@ import HandoverPanel from '../components/HandoverPanel'
 import StallPlaceChips from '../components/StallPlaceChips'
 import StallAgenda, { type AgendaTarget } from '../components/StallAgenda'
 import BreedingView from '../components/BreedingView'
+import StallDone from '../components/StallDone'
 import { mod, TOOL_CLASS, ToolLink } from '../components/StallToolLink'
 import { buildBreedingList, loadBreeding } from '../lib/breedingList'
 import { AGENDA_DAYS, buildAgenda, dueNowCount } from '../lib/stallAgenda'
+import { DONE_KINDS, type DoneAnimal, type DoneView } from '../lib/stallDone'
 import { activePlace, inPlace, stallPlaces } from '../lib/stallPlaces'
 import PageTitle from '@fmis/core/PageTitle'
 
@@ -43,6 +45,7 @@ import PageTitle from '@fmis/core/PageTitle'
 // Ansicht (?fokus=, ?ansicht=), Stall (?stall=) und Tier im Fokus (?tier=) stehen in der Adresse: nach einer Erfassung
 // führt «Zurück» an dieselbe Stelle. Jede Ansicht hat unten ihre Werkzeugleiste (höchstens 5 Knöpfe); die Tier-Info lässt
 // sich über jede Ansicht ein- und ausblenden und zeigt das Tier im Fokus, solange nichts im Suchfeld steht.
+// Schalter «Erledigte» (Titelzeile): unter dem Offenen steht, was kürzlich erledigt wurde (components/StallDone.tsx).
 
 type Focus = 'termine' | 'traechtigkeit' | 'jungtiere' | 'melken' | 'tierarzt' | 'uebergabe'
 const FOCI: { key: Focus; icon: string; label: string }[] = [
@@ -69,6 +72,16 @@ const readPlace = (moduleKey: string): string | null => {
     return localStorage.getItem(placeKey(moduleKey))
   } catch {
     return null
+  }
+}
+
+/** Schalter «Erledigte», je Gerät und Herde */
+const doneKey = (moduleKey: string) => `fmis_${moduleKey}_stall_done`
+const readDone = (moduleKey: string) => {
+  try {
+    return localStorage.getItem(doneKey(moduleKey)) === '1'
+  } catch {
+    return false
   }
 }
 
@@ -141,6 +154,15 @@ function StallPage({ moduleKey }: { moduleKey: string }) {
       // nur bis zum Neuladen
     }
   }
+  const [doneOn, setDoneOnState] = useState(() => readDone(moduleKey))
+  const setDoneOn = (on: boolean) => {
+    setDoneOnState(on)
+    try {
+      localStorage.setItem(doneKey(moduleKey), on ? '1' : '0')
+    } catch {
+      // nur bis zum Neuladen
+    }
+  }
   const bottom = useBottomOffset()
 
   const loaded = useQuery((pg) => loadStall(pg, species, today, rules), [species, today, rules]).data
@@ -166,6 +188,9 @@ function StallPage({ moduleKey }: { moduleKey: string }) {
     }
   }
   const inStall = useCallback((animalId: string | null | undefined, damId?: string | null) => !places || inPlace(places.keyOf, place, animalId, damId), [places, place])
+
+  // Erledigtes: Abgegangene stehen in keinem Stall mehr und erscheinen nur bei «Alle»
+  const inDone = useCallback((a: DoneAnimal) => !place || (!a.exited && inStall(a.animalId, a.damId)), [place, inStall])
 
   // ab hier nur noch die Tiere des gewählten Stalls
   const data = useMemo<StallData | undefined>(
@@ -224,6 +249,7 @@ function StallPage({ moduleKey }: { moduleKey: string }) {
 
   /** Tierarzt ausser «Besuch»: bestehende Erfassungsseite mit eigenem Titel */
   const embeddedPage = focus === 'tierarzt' && vetView !== 'besuch'
+  const doneView: DoneView | null = focus in DONE_KINDS && !embeddedPage ? (focus as DoneView) : null
 
   const focusAnimal = (id: string | null) => {
     if (!id) return
@@ -300,7 +326,22 @@ function StallPage({ moduleKey }: { moduleKey: string }) {
       {!embeddedPage && (
         <div className="flex items-center justify-between gap-2">
           <PageTitle icon="kalender">Kalender</PageTitle>
-          <span className="ml-auto text-sm text-gray-600">{fmtDate(today)}</span>
+          {/* am Handy ohne Jahr, damit der Schalter Platz hat */}
+          <span className="ml-auto text-sm tabular-nums text-gray-600">
+            {today.slice(8, 10)}.{today.slice(5, 7)}.<span className="hidden sm:inline">{today.slice(0, 4)}</span>
+          </span>
+          {doneView && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={doneOn}
+              onClick={() => setDoneOn(!doneOn)}
+              title="Kürzlich Erledigtes unten anzeigen"
+              className={`min-h-11 shrink-0 whitespace-nowrap rounded-lg border-2 px-2.5 text-sm font-semibold ${doneOn ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-300 bg-white text-gray-800'}`}
+            >
+              <span aria-hidden>✓ </span>Erledigte
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setRulesOpen(!rulesOpen)}
@@ -385,6 +426,9 @@ function StallPage({ moduleKey }: { moduleKey: string }) {
       {data && focus === 'tierarzt' && (
         <Tierarzt data={data} vet={vet} today={today} moduleKey={moduleKey} view={vetView} onView={(v) => setParam('ansicht', v === 'besuch' ? null : v)} onFocus={focusAnimal} tier={tier} />
       )}
+
+      {/* erst unter dem Offenen; geladen wird nur, wenn der Schalter an ist */}
+      {doneOn && doneView && data && agenda && breeding && <StallDone view={doneView} moduleKey={moduleKey} today={today} include={inDone} tier={tier} onFocus={focusAnimal} />}
 
       {infoOpen && (
         // offener Dialog (Messen, CH-TAX): Blatt über die Fussleiste heben, sonst verdeckt sie «Speichern».

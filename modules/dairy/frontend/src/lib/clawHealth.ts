@@ -111,13 +111,14 @@ export interface ClawExam {
 
 const ts = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v))
 
-/** Alle Untersuchungen mit Befunden, neueste zuerst (mit `animalId` nur die eines Tiers). */
-export async function loadClawExams(pg: PGlite, animalId?: string): Promise<ClawExam[]> {
+/** Alle Untersuchungen mit Befunden, neueste zuerst (mit `animalId` nur die eines Tiers, mit `since` nur ab diesem Tag). */
+export async function loadClawExams(pg: PGlite, animalId?: string, since?: string): Promise<ClawExam[]> {
+  const params = [animalId, since].filter((p): p is string => !!p)
   const one = animalId ? ' and animal_id = $1' : ''
-  const params = animalId ? [animalId] : []
+  const from = since ? ` and exam_date >= $${params.length}::date` : ''
   const [exams, findings] = await Promise.all([
-    pg.query<Record<string, unknown>>(`select * from claw_exams where deleted_at is null${one} order by exam_date desc, recorded_at desc`, params),
-    pg.query<Record<string, unknown>>(`select * from claw_findings where deleted_at is null${one}`, params),
+    pg.query<Record<string, unknown>>(`select * from claw_exams where deleted_at is null${one}${from} order by exam_date desc, recorded_at desc`, params),
+    pg.query<Record<string, unknown>>(`select * from claw_findings where deleted_at is null${one}${since ? ` and exam_id in (select id from claw_exams where deleted_at is null${from})` : ''}`, params),
   ])
   const byExam = new Map<string, ClawFinding[]>()
   for (const f of findings.rows) {
@@ -165,7 +166,7 @@ export function isLame(exam: Pick<ClawExam, 'locomotion'>, species: Species): bo
 export const lesions = (exam: Pick<ClawExam, 'findings'>) => exam.findings.filter((f) => !(f.code === 'MH' && Number(f.grade) === 0))
 
 /** Kurzer Text für Listen, z.B. «MH 3 (VL 3, HR 1) · lahm · geschnitten». */
-export function examSummary(exam: ClawExam, species: Species): string {
+export function examSummary(exam: Pick<ClawExam, 'findings' | 'locomotion' | 'trimmed' | 'treatment'>, species: Species): string {
   const parts: string[] = []
   const mh = worstMh(exam)
   if (mh != null) {
