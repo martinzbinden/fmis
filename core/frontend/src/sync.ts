@@ -14,17 +14,62 @@ export type SyncStatus = 'offline' | 'synced' | 'syncing' | 'error'
 const PUSH_TIMEOUT_MS = 60_000
 const PULL_TIMEOUT_MS = 120_000
 
+/** Fehler des Abgleichs mit technischer Zusatzangabe (Antwortcode, Frist): `message` bleibt der Text für den
+ * Benutzer, `technical` steht nur in der Status-Anzeige unter «Technisch». */
+class SyncFailure extends Error {
+  constructor(message: string, readonly technical: string) {
+    super(message)
+  }
+}
+
 async function fetchWithin(ms: number, input: string, init: RequestInit): Promise<Response> {
   const hasTimeout = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
   try {
-    return await fetch(input, hasTimeout ? { ...init, signal: AbortSignal.timeout(ms) } : init)
+    // cache 'no-store': der Abgleich darf nie aus dem Zwischenspeicher des Browsers beantwortet werden. Gesehen am
+    // 23.12.2026: Chrome hatte zu genau einer Pull-Adresse (gleicher `since`) eine Umleitung auf http gespeichert und
+    // blockierte sie als «mixed content» — der Abgleich scheiterte endlos, ohne dass je eine Anfrage beim Server ankam.
+    const noStore: RequestInit = { cache: 'no-store', ...init }
+    return await fetch(input, hasTimeout ? { ...noStore, signal: AbortSignal.timeout(ms) } : noStore)
   } catch (err) {
     if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-      throw new Error(`Keine Antwort vom Server innert ${Math.round(ms / 1000)} s — nochmals versuchen (Punkt antippen)`)
+      throw new SyncFailure(`Keine Antwort vom Server innert ${Math.round(ms / 1000)} s — nochmals versuchen (Punkt antippen)`, `${err.name}: ${err.message} (Frist ${Math.round(ms / 1000)} s)`)
     }
     throw err
   }
 }
+
+/** Wo der letzte Abgleich scheiterte, für die Status-Anzeige und den kopierten Statustext (statusReport.ts). */
+export interface SyncErrorDetail {
+  /** Schritt des Abgleichs: Senden oder Holen */
+  step: 'push' | 'pull'
+  /** innerhalb des Schritts: Arbeit an der lokalen Datenbank (öffnen, lesen, schreiben) oder Anfrage an den Server */
+  area: 'local' | 'server'
+  /** Anfrage, die lief oder zuletzt gelaufen ist (Methode und Pfad, ohne Parameter); null = keine */
+  request: string | null
+  /** ursprüngliche Meldung («Name: Text»), gekürzt; nie Werte aus Zeilen */
+  message: string
+  /** Zeitpunkt (ms seit 1970) */
+  at: number
+}
+
+const TECHNICAL_MAX = 300
+
+/** Ursprüngliche Meldung eines Fehlers als «Name: Text», gekürzt. Ohne `detail` der Datenbank: dort stehen Werte
+ * aus den Zeilen. */
+export function technicalMessage(err: unknown, max = TECHNICAL_MAX): string {
+  let text: string
+  if (err instanceof SyncFailure) text = err.technical
+  else if (typeof err === 'object' && err !== null) {
+    const e = err as { name?: unknown; message?: unknown }
+    const name = typeof e.name === 'string' && e.name ? e.name : 'Fehler'
+    text = typeof e.message === 'string' ? `${name}: ${e.message}` : `${name}: ${String(err)}`
+  } else text = String(err)
+  text = text.replace(/\s+/g, ' ').trim()
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+/** Laufzettel eines Abgleichs: push() und pull() tragen ein, woran sie gerade sind. */
+type SyncTrace = Pick<SyncErrorDetail, 'step' | 'area' | 'request'>
 
 export interface SyncClient {
   /** Gibt die vom Server abgelehnten Zeilen zurück (bleiben in der Outbox). */
@@ -36,6 +81,9 @@ export interface SyncClient {
   subscribeSyncStatus(listener: () => void): () => void
   getSyncStatus(): SyncStatus
   getSyncError(): string | null
+  /** Schritt und ursprüngliche Meldung des letzten Fehlers; null nach einem Abgleich ohne Fehler. Bleibt über
+   * «gleicht ab …» und «offline» hinweg stehen, damit die Angabe beim Kopieren des Status nicht fehlt. */
+  getSyncErrorDetail(): SyncErrorDetail | null
   /** Anzahl noch nicht an den Server gesendeter Einträge (ohne Verlauf). */
   getPendingCount(): number
   /** Zähler neu aus der Outbox lesen (meldet sich nur bei Änderung). */
@@ -95,6 +143,12 @@ const UNREACHABLE = 'Server nicht erreichbar — Änderungen bleiben auf dem Ger
  * das Backend antwortet nicht (z.B. fängt der Webserver die Anfrage ab). */
 function failureText(what: 'Push' | 'Pull', status: number): string {
   return [404, 405, 502, 503, 504].includes(status) ? UNREACHABLE : `${what} fehlgeschlagen (${status})`
+}
+
+/** Antwort des Servers für die technische Angabe: Code und, wenn vorhanden, Statustext und Inhaltstyp. */
+function answerText(res: Response): string {
+  const type = res.headers?.get?.('content-type')
+  return `Antwort ${res.status}${res.statusText ? ` ${res.statusText}` : ''}${type ? ` (${type.split(';')[0]})` : ''}`
 }
 
 function formatValue(value: unknown, dateOnly: boolean): unknown {
@@ -174,6 +228,7 @@ export function createSyncClient(
 
   let status: SyncStatus = navigator.onLine ? 'synced' : 'offline'
   let lastError: string | null = null
+  let lastDetail: SyncErrorDetail | null = null
   let pending = 0
   const stats: SyncStats = { moduleKey, lastOkAt: null, lastDurationMs: null, runs: 0, failures: 0, bytesDown: 0, bytesUp: 0, rowsDown: 0, rowsUp: 0 }
   const listeners = new Set<() => void>()
@@ -213,8 +268,9 @@ export function createSyncClient(
   /** Sendet alle noch nicht gesyncten lokalen Änderungen an POST /<module>/sync/push.
    * Der Server quittiert zeilenweise: akzeptierte Zeilen verlassen die Outbox,
    * abgelehnte bleiben (und werden zurückgemeldet), ohne den Rest zu blockieren. */
-  async function push(): Promise<RejectedRow[]> {
+  async function push(trace: SyncTrace = { step: 'push', area: 'local', request: null }): Promise<RejectedRow[]> {
     readonlyBlocked = null
+    trace.area = 'local'
     const pg = await getDb()
     await ensureOutbox(pg)
 
@@ -250,6 +306,8 @@ export function createSyncClient(
 
     const pushBody = JSON.stringify({ tables: payload })
     const sentToken = getToken()
+    trace.area = 'server'
+    trace.request = `POST ${base}/push`
     const res = await fetchWithin(PUSH_TIMEOUT_MS, `${base}/push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -262,13 +320,14 @@ export function createSyncClient(
     }
     if (!res.ok) {
       handleUnauthorized(res, sentToken)
-      throw new Error(failureText('Push', res.status))
+      throw new SyncFailure(failureText('Push', res.status), answerText(res))
     }
     // Nur eine echte Push-Antwort (JSON mit "accepted") gilt als Quittung. Eine
     // «erfolgreiche» Antwort anderer Herkunft (z.B. die HTML-Startseite, wenn
     // das Backend fehlt) darf die Outbox NIE leeren.
     const body = (await res.json().catch(() => null)) as { accepted?: unknown; rejected?: RejectedRow[] } | null
-    if (!body || typeof body.accepted !== 'object' || body.accepted === null) throw new Error(UNREACHABLE)
+    if (!body || typeof body.accepted !== 'object' || body.accepted === null) throw new SyncFailure(UNREACHABLE, `${answerText(res)}, aber keine Quittung des Abgleichs`)
+    trace.area = 'local'
     // Ältere Server kennen "rejected" nicht → alles gilt als angenommen.
     const rejected = body.rejected ?? []
 
@@ -288,7 +347,8 @@ export function createSyncClient(
   }
 
   /** Holt alle serverseitigen Änderungen seit dem letzten Sync (GET /<module>/sync/pull) und wendet sie per Last-Write-Wins lokal an. */
-  async function pull(): Promise<void> {
+  async function pull(trace: SyncTrace = { step: 'pull', area: 'local', request: null }): Promise<void> {
+    trace.area = 'local'
     const pg = await getDb()
     const since = await readSince(pg)
 
@@ -298,10 +358,12 @@ export function createSyncClient(
     if (since) url.searchParams.set('since', since)
 
     const sentToken = getToken()
+    trace.area = 'server'
+    trace.request = `GET ${base}/pull`
     const res = await fetchWithin(PULL_TIMEOUT_MS, url.toString(), { headers: authHeaders() })
     if (!res.ok) {
       handleUnauthorized(res, sentToken)
-      throw new Error(failureText('Pull', res.status))
+      throw new SyncFailure(failureText('Pull', res.status), answerText(res))
     }
     const pullText = await res.text().catch(() => '')
     let data: { server_time: string; tables: Record<string, Record<string, unknown>[]> } | null = null
@@ -310,7 +372,8 @@ export function createSyncClient(
     } catch {
       data = null
     }
-    if (!data || typeof data.server_time !== 'string' || !data.tables) throw new Error(UNREACHABLE)
+    if (!data || typeof data.server_time !== 'string' || !data.tables) throw new SyncFailure(UNREACHABLE, `${answerText(res)}, aber kein Inhalt des Abgleichs (${pullText.length} Zeichen)`)
+    trace.area = 'local'
     stats.bytesDown += pullText.length
     stats.rowsDown += Object.values(data.tables).reduce((n, rows) => n + (rows?.length ?? 0), 0)
 
@@ -400,18 +463,32 @@ export function createSyncClient(
     setStatus('syncing')
     const startedAt = Date.now()
     stats.runs++
+    const trace: SyncTrace = { step: 'push', area: 'local', request: null }
     try {
-      const rejected = await push()
-      await pull()
+      const rejected = await push(trace)
+      const pushRequest = trace.request
+      trace.step = 'pull'
+      trace.request = null
+      await pull(trace)
       stats.lastOkAt = Date.now()
       stats.lastDurationMs = stats.lastOkAt - startedAt
-      if (readonlyBlocked != null && readonlyBlocked > 0) setStatus('error', readonlyDeviceText(readonlyBlocked))
-      else if (rejected.length > 0) setStatus('error', describeRejected(rejected))
-      else setStatus('synced')
+      // Der Abgleich lief durch, der Server hat aber das Senden abgewiesen: technisch gehört das zum Senden
+      const refused = (message: string): SyncErrorDetail => ({ step: 'push', area: 'server', request: pushRequest, message, at: Date.now() })
+      if (readonlyBlocked != null && readonlyBlocked > 0) {
+        lastDetail = refused('Antwort 423: Gerät darf nur lesen')
+        setStatus('error', readonlyDeviceText(readonlyBlocked))
+      } else if (rejected.length > 0) {
+        lastDetail = refused(technicalMessage(`${rejected.length} abgelehnt: ${rejected.slice(0, 5).map((r) => `${r.table} (${r.reason})`).join(', ')}${rejected.length > 5 ? ' …' : ''}`))
+        setStatus('error', describeRejected(rejected))
+      } else {
+        lastDetail = null
+        setStatus('synced')
+      }
       return rejected
     } catch (err) {
       stats.failures++
       console.error(`Sync fehlgeschlagen (${moduleKey})`, err)
+      lastDetail = { ...trace, message: technicalMessage(err), at: Date.now() }
       setStatus('error', errorText(err))
       return []
     } finally {
@@ -442,13 +519,15 @@ export function createSyncClient(
   }
 
   const client: SyncClient = {
-    push,
-    pull,
+    // ohne Laufzettel von aussen: jeder Aufruf bekommt seinen eigenen
+    push: () => push(),
+    pull: () => pull(),
     syncNow,
     startSyncLoop,
     subscribeSyncStatus,
     getSyncStatus: () => status,
     getSyncError: () => lastError,
+    getSyncErrorDetail: () => lastDetail,
     getPendingCount: () => pending,
     refreshPending,
     getStats: () => ({ ...stats }),

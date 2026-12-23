@@ -1,24 +1,35 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import SidePanel from './SidePanel'
 import { useOpenPanel } from './headerPanel'
 import { cachedModules } from './modulesApi'
 import { API_URL, getToken } from './auth'
-import { allSyncClients, type SyncClient, type SyncStatus } from './sync'
+import { allSyncClients, type SyncClient } from './sync'
+import {
+  buildStatusReport,
+  dbText,
+  fmtStamp,
+  headlineText,
+  instanzText,
+  isAllGood,
+  isNewer,
+  lastSyncText,
+  liveVersionText,
+  serverText,
+  shortCommit as short,
+  STATUS_TEXT,
+  storageText,
+  syncErrorDetailText,
+  transferText,
+  type ModuleReport,
+  type ServerCheck,
+  type ServerStatus,
+  type StorageInfo,
+  type Version,
+} from './statusReport'
 
 // Status-Anzeige beim Sync-Punkt: Abgleich je Modul (Zustand, offene Änderungen, letzter Abgleich, Datenmenge),
 // Dienste (Server, Datenbank), Speicher auf diesem Gerät, Programmversion. Alles in Worten, nie nur als Farbe.
-
-interface ServerStatus {
-  server_time: string
-  started_at: string
-  instanz: string | null
-  db: { ok: boolean; ms?: number; size_bytes?: number | null; fehler?: string }
-}
-interface Version {
-  commit: string | null
-  commit_date: string | null
-  build_time: string | null
-}
+// Die Texte stehen in statusReport.ts: «Kopieren» legt denselben Stand als reinen Text in die Zwischenablage.
 
 /** Version der App, die gerade im Browser läuft (beim Bauen eingesetzt). */
 export const APP_VERSION: Version = {
@@ -27,38 +38,10 @@ export const APP_VERSION: Version = {
   build_time: import.meta.env.VITE_BUILD_TIME || null,
 }
 
-const STATUS_TEXT: Record<SyncStatus, { text: string; mark: string; cls: string }> = {
-  synced: { text: 'in Ordnung', mark: '✓', cls: 'text-green-800' },
-  syncing: { text: 'gleicht ab …', mark: '⟳', cls: 'text-amber-800' },
-  offline: { text: 'offline', mark: '○', cls: 'text-gray-700' },
-  error: { text: 'Fehler', mark: '✕', cls: 'text-red-700' },
+/** Stand eines Moduls für Fenster und Statustext. */
+function moduleReport(client: SyncClient, title: string): ModuleReport {
+  return { title, status: client.getSyncStatus(), pending: client.getPendingCount(), error: client.getSyncError(), detail: client.getSyncErrorDetail(), stats: client.getStats() }
 }
-
-export function fmtBytes(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(n)) return '–'
-  if (n < 1024) return `${Math.round(n)} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} kB`
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
-}
-
-export function fmtAgo(ms: number | null, now: number): string {
-  if (ms == null) return 'seit dem Öffnen noch nicht'
-  const s = Math.max(0, Math.round((now - ms) / 1000))
-  if (s < 10) return 'gerade eben'
-  if (s < 90) return `vor ${s} s`
-  if (s < 3600) return `vor ${Math.round(s / 60)} min`
-  return `vor ${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`
-}
-
-export function fmtStamp(iso: string | null | undefined): string {
-  if (!iso) return '–'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '–'
-  return d.toLocaleString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
-
-const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : null)
 
 function Row({ k, children }: { k: string; children: React.ReactNode }) {
   return (
@@ -70,11 +53,8 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
 }
 
 function ModuleRow({ client, title, now }: { client: SyncClient; title: string; now: number }) {
-  const s = client.getStats()
-  const status = client.getSyncStatus()
+  const { stats: s, status, pending, error, detail } = moduleReport(client, title)
   const st = STATUS_TEXT[status]
-  const pending = client.getPendingCount()
-  const error = client.getSyncError()
   return (
     <li className="py-2">
       <div className="flex items-baseline justify-between gap-2">
@@ -85,14 +65,16 @@ function ModuleRow({ client, title, now }: { client: SyncClient; title: string; 
       </div>
       <p className="text-sm text-gray-700">
         {pending > 0 ? <b className="text-amber-800">{pending} noch nicht gesendet · </b> : 'alles gesendet · '}
-        {s.lastOkAt == null ? 'seit dem Öffnen der App noch nicht abgeglichen' : `letzter Abgleich ${fmtAgo(s.lastOkAt, now)}`}
-        {s.lastDurationMs != null ? ` (${(s.lastDurationMs / 1000).toFixed(1)} s)` : ''}
+        {lastSyncText(s, now)}
       </p>
-      <p className="text-sm text-gray-600">
-        seit dem Öffnen: {s.rowsDown.toLocaleString('de-CH')} Zeilen geholt ({fmtBytes(s.bytesDown)}), {s.rowsUp.toLocaleString('de-CH')} gesendet ({fmtBytes(s.bytesUp)})
-        {s.failures > 0 ? ` · ${s.failures} von ${s.runs} Abgleichen fehlgeschlagen` : ''}
-      </p>
+      <p className="text-sm text-gray-600">{transferText(s)}</p>
       {error && <p className="mt-0.5 rounded bg-red-50 p-1.5 text-sm text-red-800">{error}</p>}
+      {/* Schritt und ursprüngliche Meldung des letzten Fehlers: für die Fehlersuche, nicht für den Alltag */}
+      {detail && (
+        <p className="mt-0.5 break-words text-xs text-gray-600">
+          {error ? 'Technisch' : 'Letzter Fehler, technisch'}: {syncErrorDetailText(detail)}
+        </p>
+      )}
     </li>
   )
 }
@@ -109,10 +91,16 @@ function StatusContent() {
   const clients = allSyncClients()
   const [, tick] = useReducer((x: number) => x + 1, 0)
   const [now, setNow] = useState(() => Date.now())
-  const [server, setServer] = useState<{ data: ServerStatus | null; ms: number | null; error: string | null; loading: boolean }>({ data: null, ms: null, error: null, loading: true })
+  const [server, setServer] = useState<ServerCheck>({ data: null, ms: null, error: null, loading: true })
   const [live, setLive] = useState<Version | null>(null)
-  const [storage, setStorage] = useState<{ usage: number | null; quota: number | null; persisted: boolean | null }>({ usage: null, quota: null, persisted: null })
+  const [storage, setStorage] = useState<StorageInfo>({ usage: null, quota: null, persisted: null })
   const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  // Kopieren ging nicht (kein sicherer Kontext, abgelehnt): Text zum Markieren von Hand
+  const [manual, setManual] = useState<string | null>(null)
+  const manualBox = useRef<HTMLTextAreaElement>(null)
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => () => clearTimeout(copiedTimer.current), [])
 
   // Zustand der Clients mitverfolgen, Uhr für «vor … s»
   useEffect(() => {
@@ -177,27 +165,81 @@ function StatusContent() {
     }
   }
 
-  const pendingTotal = clients.reduce((n, c) => n + c.getPendingCount(), 0)
-  const anyError = clients.some((c) => c.getSyncStatus() === 'error')
-  const allGood = !anyError && pendingTotal === 0 && !!server.data?.db.ok
-  const newer = live && APP_VERSION.build_time && live.build_time && live.build_time !== APP_VERSION.build_time
+  const modules = clients.map((c) => {
+    const key = c.getStats().moduleKey
+    return moduleReport(c, titles?.[key] ?? key)
+  })
+
+  /** Den ganzen Status als Text in die Zwischenablage, zum Weitergeben bei einem Fehler. */
+  async function copyStatus() {
+    const text = buildStatusReport({
+      now: Date.now(),
+      // ohne Parameter: dort können Tiere stehen
+      url: window.location.origin + window.location.pathname,
+      userAgent: navigator.userAgent,
+      online: navigator.onLine,
+      modules,
+      server,
+      storage,
+      app: APP_VERSION,
+      live,
+    })
+    try {
+      await navigator.clipboard.writeText(text)
+      setManual(null)
+      setCopied(true)
+      clearTimeout(copiedTimer.current)
+      copiedTimer.current = setTimeout(() => setCopied(false), 2500)
+    } catch {
+      setManual(text)
+    }
+  }
+  // Ausweichweg: Text sichtbar machen und markieren
+  useEffect(() => {
+    if (manual == null || !manualBox.current) return
+    manualBox.current.scrollIntoView({ block: 'nearest' })
+    manualBox.current.focus({ preventScroll: true })
+    manualBox.current.select()
+    // iOS markiert nur so
+    manualBox.current.setSelectionRange(0, manual.length)
+  }, [manual])
+
+  const headline = headlineText(modules, server)
+  const allGood = isAllGood(modules, server)
+  const newer = isNewer(APP_VERSION, live)
   const h = 'mb-1 mt-3 text-sm font-bold text-gray-800'
 
   return (
-    <SidePanel panel="status" title="Status und Version">
+    <SidePanel
+      panel="status"
+      title="Status und Version"
+      actions={
+        <button type="button" onClick={() => void copyStatus()} title="Status als Text kopieren, zum Weitergeben bei einem Fehler" className="min-h-11 min-w-[5.75rem] rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900 active:bg-gray-100">
+          <span aria-live="polite">{copied ? '✓ Kopiert' : 'Kopieren'}</span>
+        </button>
+      }
+    >
       <p role="status" className={`rounded-lg p-2.5 font-semibold ${server.loading ? 'bg-gray-100 text-gray-800' : allGood ? 'bg-green-50 text-green-900' : 'bg-amber-50 text-amber-900'}`}>
-        {server.loading
-          ? 'Prüfe …'
-          : allGood
-            ? '✓ Alles in Ordnung: Daten sind gesendet, Server und Datenbank antworten.'
-            : server.error
-              ? `⚠ ${server.error}. Deine Eingaben bleiben auf diesem Gerät und werden später gesendet.`
-              : anyError
-                ? '⚠ Ein Abgleich meldet einen Fehler (siehe unten).'
-                : pendingTotal > 0
-                  ? `⚠ ${pendingTotal} ${pendingTotal === 1 ? 'Änderung ist' : 'Änderungen sind'} noch nicht auf dem Server.`
-                  : '⚠ Die Datenbank des Servers antwortet nicht.'}
+        {headline}
       </p>
+
+      {manual != null && (
+        <div className="mt-2 rounded-lg border border-amber-400 bg-amber-50 p-2">
+          <p className="text-sm text-gray-900">Kopieren ging nicht von selbst. Der Text ist markiert: jetzt von Hand kopieren (lange drücken oder Ctrl+C).</p>
+          <textarea
+            ref={manualBox}
+            readOnly
+            value={manual}
+            rows={10}
+            aria-label="Status als Text"
+            onFocus={(e) => e.currentTarget.select()}
+            className="mt-1 w-full rounded border border-gray-300 bg-white p-2 font-mono text-xs text-gray-900"
+          />
+          <button type="button" onClick={() => setManual(null)} className="mt-1 min-h-11 rounded-lg border border-gray-400 bg-white px-3 text-sm font-semibold text-gray-800">
+            Schliessen
+          </button>
+        </div>
+      )}
 
       <h3 className={h}>Abgleich je Modul</h3>
       {clients.length === 0 ? (
@@ -213,20 +255,16 @@ function StatusContent() {
 
       <h3 className={h}>Dienste</h3>
       <dl className="text-sm">
-        <Row k="Server">{server.loading ? '…' : server.data ? `✓ antwortet in ${server.ms} ms` : '✕ nicht erreichbar'}</Row>
-        <Row k="Datenbank">
-          {server.loading ? '…' : !server.data ? '–' : server.data.db.ok ? `✓ in Ordnung (${server.data.db.ms} ms), ${fmtBytes(server.data.db.size_bytes)}` : `✕ Fehler (${server.data.db.fehler ?? '?'})`}
-        </Row>
+        <Row k="Server">{serverText(server)}</Row>
+        <Row k="Datenbank">{dbText(server)}</Row>
         {server.data && <Row k="Server läuft seit">{fmtStamp(server.data.started_at)}</Row>}
-        {server.data?.instanz && <Row k="Instanz">{server.data.instanz === 'dev' ? 'Testumgebung' : server.data.instanz}</Row>}
+        {server.data?.instanz && <Row k="Instanz">{instanzText(server.data.instanz)}</Row>}
         <Row k="Netz dieses Geräts">{navigator.onLine ? '✓ online' : '○ offline'}</Row>
       </dl>
 
       <h3 className={h}>Daten auf diesem Gerät</h3>
       <dl className="text-sm">
-        <Row k="Belegter Speicher">
-          {storage.usage != null ? `${fmtBytes(storage.usage)}${storage.quota ? ` von ${fmtBytes(storage.quota)} (${Math.max(0.1, (storage.usage / storage.quota) * 100).toFixed(1)} %)` : ''}` : 'keine Angabe'}
-        </Row>
+        <Row k="Belegter Speicher">{storageText(storage)}</Row>
         <Row k="Vor dem Aufräumen geschützt">
           {storage.persisted == null ? (
             'keine Angabe'
@@ -260,7 +298,7 @@ function StatusContent() {
         <Row k="Gebaut am">{fmtStamp(APP_VERSION.build_time)}</Row>
         {newer && (
           <div className="mt-1 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">
-            Auf dem Server liegt eine neuere Fassung{short(live?.commit) ? ` (${short(live?.commit)}, ${fmtStamp(live?.commit_date)})` : ` (gebaut ${fmtStamp(live?.build_time)})`}.
+            Auf dem Server liegt eine neuere Fassung ({liveVersionText(live)}).
             <button type="button" onClick={() => window.location.reload()} className="ml-2 min-h-10 rounded-lg border border-amber-600 bg-white px-3 font-semibold text-amber-900">
               Neu laden
             </button>
