@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useMemo } from 'react'
+import { useWidth } from '../hooks/useWidth'
 import { buildCurve, lastSegment, layoutCurve, type CurveLayout } from '../lib/lambCurve'
 import { gainLevel, LEVEL_COLOR, type GainLimits } from '../lib/lambGainLimits'
 import type { Lamb } from '../lib/lambs'
@@ -6,26 +7,6 @@ import type { Lamb } from '../lib/lambs'
 type CurveLamb = Pick<Lamb, 'birthDate' | 'birthWeight' | 'weights' | 'birthEstimate'>
 
 const fmt = (kg: number) => String(Math.round(kg * 10) / 10).replace('.', ',')
-
-/** Breite des Elements in px (der viewBox der grossen Grafik entspricht 1:1, damit die Schrift lesbar bleibt). */
-function useWidth(initial: number): [RefObject<HTMLDivElement>, number] {
-  const ref = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(initial)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const measure = () => {
-      const x = Math.round(el.getBoundingClientRect().width)
-      if (x > 0) setW(x)
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, w]
-}
 
 /** Gewichtsverlauf eines Jungtiers (SVG): Geburt und Wägungen, je Abschnitt in Ampelfarbe nach der Tageszunahme.
  * `compact`: kleine Fassung für die Zeile (nur Linie, optional letzte Zunahme). `preview`: noch nicht gespeicherte
@@ -37,6 +18,7 @@ export default function LambCurve({
   compact = false,
   showGain = true,
   height = 130,
+  color,
   className = '',
 }: {
   lamb: CurveLamb
@@ -47,10 +29,12 @@ export default function LambCurve({
   showGain?: boolean
   /** grosse Fassung: Höhe in px */
   height?: number
+  /** grosse Fassung: eine Farbe statt der Ampel (ausgewachsene Tiere, die Ampel gilt für Jungtiere) */
+  color?: string
   className?: string
 }) {
   const curve = useMemo(() => buildCurve(lamb, preview), [lamb, preview])
-  const [ref, measured] = useWidth(340)
+  const [ref, measured] = useWidth<HTMLSpanElement>(340)
   const W = compact ? 120 : measured
   const H = compact ? 40 : height
   const box = compact ? { width: W, height: H, padL: 4, padR: 4, padT: 5, padB: 5 } : { width: W, height: H, padL: 16, padR: 16, padT: 16, padB: 30, weekLabelGap: 34, ageLabelGap: 38 }
@@ -90,16 +74,26 @@ export default function LambCurve({
   }
 
   const bottom = H - box.padB
+  // lange Verläufe (Rinder): nur die beschrifteten Wochen, sonst wird das Raster zur Fläche
+  // Gewichte beschriften, ohne dass sich Zahlen überdecken: von rechts her, die neuste Wägung geht vor
+  const labelled = new Set<number>()
+  let nextX = Infinity
+  for (let i = L.pts.length - 1; i >= 0; i--) {
+    if (nextX - L.pts[i].x < 28) continue
+    labelled.add(i)
+    nextX = L.pts[i].x
+  }
+  const weeks = L.weeks.length > 40 ? L.weeks.filter((w) => w.label) : L.weeks
   return (
-    <div ref={ref} className={`w-full ${className}`}>
+    <span ref={ref} className={`block w-full ${className}`}>
       <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full" role="img" aria-label={summary} fontFamily="system-ui, sans-serif">
         <title>{summary}</title>
         {/* Kalenderwochen: schwaches Raster an jedem Montag */}
-        {L.weeks.map((w) => (
+        {weeks.map((w) => (
           <g key={w.date}>
             <line x1={w.x} y1={box.padT} x2={w.x} y2={bottom} stroke="#e5e7eb" strokeWidth={1} />
             {w.label && (
-              <text x={w.x} y={bottom + 12} textAnchor="middle" fontSize={10.5} fill="#9ca3af">
+              <text x={w.x} y={bottom + 12} textAnchor="middle" fontSize={11} fill="#6b7280">
                 KW{w.kw}
               </text>
             )}
@@ -116,7 +110,7 @@ export default function LambCurve({
           </text>
         ))}
         {L.segs.map((s, i) => {
-          const c = LEVEL_COLOR[gainLevel(s.gain, limits)]
+          const c = color ?? LEVEL_COLOR[gainLevel(s.gain, limits)]
           const wide = Math.abs(s.x2 - s.x1) >= 40
           return (
             <g key={i} opacity={s.estimated ? 0.65 : 1}>
@@ -143,12 +137,14 @@ export default function LambCurve({
               strokeWidth={1.5}
               strokeDasharray={p.kind === 'vorschau' ? '2 2' : undefined}
             />
-            <text x={p.x} y={p.y + 15 < bottom - 1 ? p.y + 15 : p.y - 8} textAnchor={p.x < box.padL + 10 ? 'start' : 'middle'} fontSize={11} fill="#111827" stroke="#fff" strokeWidth={3} paintOrder="stroke">
-              {fmt(p.kg)}
-            </text>
+            {labelled.has(i) && (
+              <text x={p.x} y={p.y + 15 < bottom - 1 ? p.y + 15 : p.y - 8} textAnchor={p.x < box.padL + 10 ? 'start' : 'middle'} fontSize={11} fill="#111827" stroke="#fff" strokeWidth={3} paintOrder="stroke">
+                {fmt(p.kg)}
+              </text>
+            )}
           </g>
         ))}
       </svg>
-    </div>
+    </span>
   )
 }

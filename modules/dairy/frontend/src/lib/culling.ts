@@ -137,6 +137,13 @@ export function fmtCells(thousands: number): string {
   return String(Math.round(thousands * 1000)).replace(/\B(?=(\d{3})+(?!\d))/g, "'")
 }
 
+/** Grenze einer Einzelprobe nach Laktationstag (1000/ml): in den ersten `sccIgnoreDays` keine (null), ab `sccLateDay`
+ * mal `sccLateFactor`. Dieselbe Regel für die Ausmerzliste und die rote Zellzahl der Tier-Info. */
+export function sccTestLimit(dim: number | null, t: CullingThresholds): number | null {
+  if (t.sccIgnoreDays > 0 && dim != null && dim < t.sccIgnoreDays) return null
+  return t.sccLateDay > 0 && dim != null && dim >= t.sccLateDay ? t.sccHighTest * t.sccLateFactor : t.sccHighTest
+}
+
 /** Hohe Einzelproben der laufenden Laktation, stadienabhängig gezählt: die ersten Tage nach der
  * Geburt zählen nicht (Kolostrum/Frischmelker), ab `sccLateDay` gilt die Grenze mal Faktor. */
 export function stageSccTests(input: Pick<CullingInput, 'currentLactationScc' | 'currentLactationTests'>, t: CullingThresholds) {
@@ -147,14 +154,13 @@ export function stageSccTests(input: Pick<CullingInput, 'currentLactationScc' | 
   let lateUsed = false
   for (const x of tests) {
     if (x.scc == null) continue
-    if (t.sccIgnoreDays > 0 && x.dim != null && x.dim < t.sccIgnoreDays) {
+    const limit = sccTestLimit(x.dim, t)
+    if (limit == null) {
       skipped++
       continue
     }
     counted++
-    const late = t.sccLateDay > 0 && x.dim != null && x.dim >= t.sccLateDay
-    const limit = late ? t.sccHighTest * t.sccLateFactor : t.sccHighTest
-    if (late) lateUsed = true
+    if (t.sccLateDay > 0 && x.dim != null && x.dim >= t.sccLateDay) lateUsed = true
     if (x.scc > limit) high++
   }
   const parts: string[] = []

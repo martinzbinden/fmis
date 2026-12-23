@@ -295,7 +295,7 @@ function StallPage({ moduleKey }: { moduleKey: string }) {
   }
 
   return (
-    <div className={`mx-auto space-y-3 p-3 ${focus === 'tierarzt' && vetView === 'journal' ? 'max-w-3xl' : 'max-w-lg'}`} style={{ paddingBottom: infoOpen ? '58vh' : '9rem' }}>
+    <div className={`mx-auto space-y-3 p-3 ${focus === 'tierarzt' && vetView === 'journal' ? 'max-w-3xl' : 'max-w-lg'}`} style={{ paddingBottom: infoOpen ? '81vh' : '9rem' }}>
       {/* beim Tierarzt steht ausser beim «Besuch» der Titel der eingebetteten Seite */}
       {!embeddedPage && (
         <div className="flex items-center justify-between gap-2">
@@ -387,16 +387,12 @@ function StallPage({ moduleKey }: { moduleKey: string }) {
       )}
 
       {infoOpen && (
-        // offener Dialog (Messen, CH-TAX): Blatt über die Fussleiste heben, sonst verdeckt sie «Speichern»
-        <div className="fixed inset-x-0 z-10 has-[[role=dialog]]:z-30 flex max-h-[55vh] flex-col rounded-t-2xl border-t-2 border-brand-700 bg-gray-100 shadow-[0_-4px_12px_rgba(0,0,0,0.15)] lg:left-52" style={{ bottom }}>
-          <div className="flex items-center justify-between px-3 pt-2">
-            <span className="text-sm font-semibold text-gray-700">Tier-Info</span>
-            <button type="button" onClick={() => setInfoOpen(false)} aria-label="Tier-Info ausblenden" className="grid h-10 w-10 place-items-center rounded-full text-lg active:bg-gray-200">
-              ✕
-            </button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <AnimalInfo moduleKey={moduleKey} embedded />
+        // offener Dialog (Messen, CH-TAX): Blatt über die Fussleiste heben, sonst verdeckt sie «Speichern».
+        // Höhe: auf kleinen Handys nur bis unter die Kopfzeile, sonst läge ✕ darunter
+        <div className="fixed inset-x-0 z-10 has-[[role=dialog]]:z-30 flex flex-col rounded-t-2xl border-t-2 border-brand-700 bg-gray-100 shadow-[0_-4px_12px_rgba(0,0,0,0.15)] lg:left-52" style={{ bottom, maxHeight: `min(78vh, calc(100dvh - ${bottom}px - 3.75rem))` }}>
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-t-2xl">
+            {/* Titel, Suche und ✕ stehen dort auf einer Zeile */}
+            <AnimalInfo moduleKey={moduleKey} embedded onClose={() => setInfoOpen(false)} />
           </div>
         </div>
       )}

@@ -11,17 +11,17 @@ const SCC_MAX = 2000
  * und, falls bekannt, die mittlere Zellzahl je Laktation als rote Linie (eigene, logarithmische Skala: höher =
  * mehr Zellen). Die laufende Laktation ist heller mit Rand, Niveaus unter 80 % sind orange.
  * `small`: schmal und niedrig für Tabellenzeilen (Milchwägung). Die Zahlen zeigt der umgebende ChartTip (lib/cardInfo.ts
- * sparkTip), darum hier kein <title>. */
-export default function LactationSpark({ levels, scc = [], small = false }: { levels: LactationLevel[]; scc?: SccLevel[]; small?: boolean }) {
+ * sparkTip), darum hier kein <title>. `large`: Tier-Info, Beschriftung 11 px. */
+export default function LactationSpark({ levels, scc = [], small = false, large = false }: { levels: LactationLevel[]; scc?: SccLevel[]; small?: boolean; large?: boolean }) {
   const numbers = [...new Set([...levels.map((l) => l.lactation_number), ...scc.map((s) => s.lactation_number)])].sort((a, b) => a - b).slice(-6)
   if (numbers.length === 0) return null
   const levelOf = new Map(levels.map((l) => [l.lactation_number, l]))
   const sccOf = new Map(scc.map((s) => [s.lactation_number, s]))
   const MAX = 1.5
-  const W = small ? 9 : 14
-  const GAP = small ? 2 : 4
-  const H = small ? 20 : 36
-  const LABEL = small ? 8 : 12
+  const W = small ? 9 : large ? 20 : 14
+  const GAP = small ? 2 : large ? 5 : 4
+  const H = small ? 20 : large ? 40 : 36
+  const LABEL = small ? 8 : large ? 13 : 12
   const width = numbers.length * (W + GAP) - GAP
   const y = (v: number) => H - Math.max(2, (Math.min(v, MAX) / MAX) * H)
   const ySccRaw = (t: number) => {
@@ -61,7 +61,7 @@ export default function LactationSpark({ levels, scc = [], small = false }: { le
                 strokeDasharray={l.running ? '3 2' : undefined}
               />
             )}
-            <text x={x + W / 2} y={H + (small ? 7.5 : 10)} textAnchor="middle" fontSize={small ? 8 : 9} className="fill-gray-600">
+            <text x={x + W / 2} y={H + (small ? 7.5 : large ? 12 : 10)} textAnchor="middle" fontSize={small ? 8 : large ? 11 : 9} className="fill-gray-600">
               {nr}
             </text>
           </g>

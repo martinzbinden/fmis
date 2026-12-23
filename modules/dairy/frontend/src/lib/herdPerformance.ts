@@ -20,7 +20,7 @@ import { daysBetween } from './format'
 
 const COMPLETE_CODES = new Set([1, 2, 3, 4, 5, 6, 7])
 const RUNNING_ACTUAL = 8
-const RUNNING_STANDARD = 9
+export const RUNNING_STANDARD = 9
 const MIN_GROUP = 5
 
 export interface LactationInput {

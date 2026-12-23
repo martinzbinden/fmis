@@ -7,7 +7,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { computeFertility, GESTATION_DAYS, type FertilityStatus, type MatingEvent, type Species } from './fertility'
 import { gestationBySireBreed, loadPedigreeBreeds, serviceShift, sireBreedOf, type GestationShift } from './gestationHint'
-import { computeHerdPerformance, geoMean, type PerformanceMetrics } from './herdPerformance'
+import { computeHerdPerformance, geoMean, RUNNING_STANDARD, type PerformanceMetrics } from './herdPerformance'
 import { isoDate, num } from './format'
 import { notSupersededSql } from './journal'
 import { lactationDayAt } from './lactationDay'
@@ -82,6 +82,29 @@ export interface AnimalContext {
   /** Rindvieh, mit erwarteter Geburt aus einer Belegung: die Vaterrasse trug auf dem Betrieb bisher kürzer oder länger
    * (lib/gestationHint.ts); null = kein Hinweis */
   gestationShift?: GestationShift | null
+  /** neueste Laktation aus dem Herdebuch (Tier-Info der galten Tiere); null ohne */
+  lastLactation?: LastLactation | null
+}
+
+export interface LastLactation {
+  number: number
+  milkKg: number
+  days: number | null
+}
+
+/** Laktation mit der höchsten Nummer; unter ihren Abschlussarten jene mit den meisten Melktagen (die ganze, nicht die
+ * Standardlaktation), die Prognose einer laufenden (RUNNING_STANDARD) nur ohne andere. */
+export function lastLactationOf(rows: { lactation_number?: unknown; closure_type?: unknown; milk_kg?: unknown; days_in_milk?: unknown }[]): LastLactation | null {
+  let best: (LastLactation & { forecast: boolean }) | null = null
+  for (const r of rows) {
+    const number = num(r.lactation_number)
+    const milkKg = num(r.milk_kg)
+    if (number == null || milkKg == null || milkKg <= 0) continue
+    const c = { number, milkKg, days: num(r.days_in_milk), forecast: num(r.closure_type) === RUNNING_STANDARD }
+    const better = !best || c.number > best.number || (c.number === best.number && (best.forecast !== c.forecast ? best.forecast : (c.days ?? 0) > (best.days ?? 0)))
+    if (better) best = c
+  }
+  return best && { number: best.number, milkKg: best.milkKg, days: best.days }
 }
 
 /** Milchprüfung der laufenden Laktation (Karte: Felder «Letzte Wägung», «Gehalte», «Milch dieser Laktation») */
@@ -336,6 +359,7 @@ export async function loadHerdContext(pg: PGlite, species: Species, today: strin
       ageMonths: animal.birth_date ? monthsBetween(animal.birth_date, today) : null,
       sccByLactation: sccByLactation(testsByAnimal.get(a.id) ?? []),
       gestationShift: fertility.expected_birth ? serviceShift(fertility.last_service, gestation, GESTATION_DAYS[species]) : null,
+      lastLactation: lastLactationOf(lactationsByAnimal.get(a.id) ?? []),
     })
   }
   return out

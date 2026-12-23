@@ -15,14 +15,14 @@ const plain = 'border-gray-300 bg-white text-gray-800 active:bg-gray-50'
  * verlassen. Die Vormerkung ist der Daumen runter der Ausmerzliste (lib/cullingMarks.ts). */
 export default function SlaughterBox({ moduleKey, animalId, label, cattle, markable }: { moduleKey: string; animalId: string; label: string; cattle: boolean; markable: boolean }) {
   return (
-    <section className="space-y-1.5 rounded-lg bg-white p-2 shadow-sm">
-      <h2 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{cattle ? 'Schlachtwert (Schätzung)' : 'Schlachten'}</h2>
+    <section className="flex flex-col gap-1.5 rounded-lg bg-white p-2 shadow-sm">
+      <h2 className="sr-only">{cattle ? 'Schlachtwert (Schätzung)' : 'Schlachten'}</h2>
       {cattle ? (
         <CattleValueRow moduleKey={moduleKey} animalId={animalId}>
           {markable && <MarkButton animalId={animalId} label={label} />}
         </CattleValueRow>
       ) : (
-        <div className="flex">{markable && <MarkButton animalId={animalId} label={label} />}</div>
+        <div className="flex">{markable && <MarkButton animalId={animalId} label={label} text="Zum Schlachten vormerken" />}</div>
       )}
     </section>
   )
@@ -40,7 +40,7 @@ function CattleValueRow({ moduleKey, animalId, children }: { moduleKey: string; 
         <p className="text-sm text-gray-600">Ohne Geburtsdatum keine Schätzung.</p>
       ) : (
         <div className="text-sm text-gray-700">
-          <span className="mr-2 text-lg font-bold tabular-nums text-gray-900">≈ {Math.round(v.net).toLocaleString('de-CH')} Fr.</span>
+          <span className="text-xs text-gray-600">Schlachtwert</span> <span className="mr-2 text-lg font-bold tabular-nums text-gray-900">≈ {Math.round(v.net).toLocaleString('de-CH')} Fr.</span>
           {v.category} {chtaxLabel(v.fleshiness, v.fat)} · {v.kg} kg SG{v.liveKg ? ` (≈ ${v.liveKg} kg lebend)` : ''}
           <span className="block text-xs text-gray-600">Gewicht: {v.weightBasis}</span>
           {c.limit && <span className="mt-1 block rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-950">⏳ Preisgrenze: {c.limit.text}</span>}
@@ -61,7 +61,7 @@ function CattleValueRow({ moduleKey, animalId, children }: { moduleKey: string; 
   )
 }
 
-function MarkButton({ animalId, label }: { animalId: string; label: string }) {
+function MarkButton({ animalId, label, text = 'Schlachten' }: { animalId: string; label: string; text?: string }) {
   const db = useDb()
   const marks = useQuery(loadCullingMarks).data
   const [busy, setBusy] = useState(false)
@@ -78,7 +78,7 @@ function MarkButton({ animalId, label }: { animalId: string; label: string }) {
   }
   return (
     <button type="button" aria-pressed={on} disabled={!marks || busy} onClick={() => void toggle()} className={`${button} ${on ? 'border-red-800 bg-red-800 text-white' : plain}`}>
-      <span aria-hidden>👎</span> {on ? 'Vorgemerkt' : 'Schlachten'}
+      <span aria-hidden>👎</span> {on ? 'Vorgemerkt' : text}
     </button>
   )
 }
