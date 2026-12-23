@@ -179,7 +179,7 @@ export function createDairyModule(key: string, title: string): ModuleDescriptor 
       ...menuItems(sheep, WEAN_FROM_DAYS),
       ...captureFunctions(sheep),
       { to: 'dashboard', label: 'Karten', icon: 'karten', keywords: 'dashboard gruppen tiere' },
-      { to: 'stall', label: 'Kalender', icon: 'kalender', keywords: 'stall hinweise tränkeplan' },
+      { to: 'stall', label: 'Kalender', icon: 'kalender', keywords: 'stall hinweise tränkeplan termine trächtigkeit besamen brunst fällig' },
       { to: 'pruefbericht', label: 'Prüfbericht', icon: 'beleg', keywords: 'milchprüfung' },
     ],
     search: (q) => searchWatchlists(key, title, q),

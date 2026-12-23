@@ -120,11 +120,11 @@ describe('Stall-Regeln', () => {
     expect(normalizeRules({ ...DEFAULT_STALL_RULES.sheep, absetzenDay: 44.4, eimerDay: Number.NaN }, DEFAULT_STALL_RULES.sheep)).toEqual({ ...DEFAULT_STALL_RULES.sheep, absetzenDay: 44 })
     expect(resolveCalc(DEFAULT_STALL_RULES.sheep, { absetzenDay: 45.5 }, { absetzenDay: 50 }, STALL_RULES_SPEC.accept).absetzenDay).toBe(50)
   })
-  it('«besamen ab»: Vorgaben Rindvieh 15 Monate und Tag 45, Schafe aus und ohne Feld im Editor', () => {
-    expect(DEFAULT_STALL_RULES.cattle).toMatchObject({ besamenAbMonate: 15, besamenAbTage: 45 })
-    expect(DEFAULT_STALL_RULES.sheep).toMatchObject({ besamenAbMonate: 0, besamenAbTage: 0 })
-    expect(RULE_FIELDS.cattle.filter((f) => f.key.startsWith('besamen')).map((f) => f.label)).toEqual(['Rinder besamen ab Alter (Monate)', 'Kühe besamen ab Tag nach der Abkalbung'])
-    expect(RULE_FIELDS.sheep.some((f) => f.key.startsWith('besamen'))).toBe(false)
+  it('Besamen: Vorgaben Rindvieh Erstkalben mit 24 Monaten und Tag 45, Schafe aus und ohne Feld im Editor', () => {
+    expect(DEFAULT_STALL_RULES.cattle).toMatchObject({ erstkalbenMonate: 24, besamenAbTage: 45 })
+    expect(DEFAULT_STALL_RULES.sheep).toMatchObject({ erstkalbenMonate: 0, besamenAbTage: 0 })
+    expect(RULE_FIELDS.cattle.filter((f) => /^(besamen|erstkalben)/.test(f.key)).map((f) => f.label)).toEqual(['Ziel Erstkalbealter der Rinder (Monate)', 'Kühe besamen ab Tag nach der Abkalbung'])
+    expect(RULE_FIELDS.sheep.some((f) => /^(besamen|erstkalben)/.test(f.key))).toBe(false)
   })
   it('ältere gespeicherte Sätze ohne «besamen ab»: es gilt die Vorgabe, der Rest bleibt', () => {
     const c = DEFAULT_STALL_RULES.cattle
@@ -132,16 +132,16 @@ describe('Stall-Regeln', () => {
     expect(resolveCalc(c, { trockenDays: 56 }, { abtraenkenDays: 120 }, STALL_RULES_SPEC.accept)).toEqual({ ...c, trockenDays: 56, abtraenkenDays: 120 })
     expect(resolveCalc(c, null, null, STALL_RULES_SPEC.accept)).toEqual(c)
     // Grundwert der Tierart, Abweichung der Gruppe, unbrauchbarer Wert
-    expect(resolveCalc(c, { besamenAbMonate: 16 }, { besamenAbTage: 60 }, STALL_RULES_SPEC.accept)).toMatchObject({ besamenAbMonate: 16, besamenAbTage: 60 })
-    expect(resolveCalc(c, { besamenAbMonate: 16 }, { besamenAbMonate: 18 }, STALL_RULES_SPEC.accept).besamenAbMonate).toBe(18)
-    expect(resolveCalc(c, { besamenAbMonate: -3, besamenAbTage: 'bald' }, null, STALL_RULES_SPEC.accept)).toEqual(c)
+    expect(resolveCalc(c, { erstkalbenMonate: 25 }, { besamenAbTage: 60 }, STALL_RULES_SPEC.accept)).toMatchObject({ erstkalbenMonate: 25, besamenAbTage: 60 })
+    expect(resolveCalc(c, { erstkalbenMonate: 25 }, { erstkalbenMonate: 27 }, STALL_RULES_SPEC.accept).erstkalbenMonate).toBe(27)
+    expect(resolveCalc(c, { erstkalbenMonate: -3, besamenAbTage: 'bald' }, null, STALL_RULES_SPEC.accept)).toEqual(c)
     // alter Gerätewert und Entwurf ohne die Felder
     expect(STALL_RULES_SPEC.parseDevice('{"trockenDays":50}', 'cattle')).toEqual({ ...c, trockenDays: 50 })
     const old = { ...c, trockenDays: 50 } as Partial<typeof c>
-    delete old.besamenAbMonate
+    delete old.erstkalbenMonate
     delete old.besamenAbTage
     expect(normalizeRules(old as typeof c, c)).toEqual({ ...c, trockenDays: 50 })
-    expect(normalizeRules({ ...c, besamenAbMonate: 14.6, besamenAbTage: Number.NaN }, c)).toEqual({ ...c, besamenAbMonate: 15 })
+    expect(normalizeRules({ ...c, erstkalbenMonate: 25.6, besamenAbTage: Number.NaN }, c)).toEqual({ ...c, erstkalbenMonate: 26 })
     // gespeichert wird nur, was abweicht
     expect(diffCalc({ ...c, besamenAbTage: 60 }, c)).toEqual({ besamenAbTage: 60 })
   })

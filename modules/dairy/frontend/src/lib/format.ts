@@ -60,6 +60,13 @@ export function addDays(iso: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+/** Kalendermonate dazu (31.8. + 6 Monate = 28./29.2.). */
+export function addMonths(iso: string, months: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const lastDay = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, lastDay))).toISOString().slice(0, 10)
+}
+
 /** Alter kurz: «12 T.», «7 Mt.», «3 J. 2 Mt.» (Tier-Info, Merklisten). */
 export function fmtAge(birth: unknown, today: string): string {
   const b = isoDate(birth)

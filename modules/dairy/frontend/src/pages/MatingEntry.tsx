@@ -28,7 +28,7 @@ import PageTitle from '@fmis/core/PageTitle'
 import { draftScope } from '@fmis/core/drafts'
 import { useDraft } from '@fmis/core/useDraft'
 import DraftBar from '@fmis/core/DraftBar'
-import { MATING_DRAFT_VERSION, draftSire, keepKnownIds, matingDraftAccepts, matingDraftEmpty, sameSire, type MatingDraft, type MatingDraftBase } from '../lib/matingDraft'
+import { MATING_DRAFT_VERSION, draftSire, keepKnownIds, matingDraftAccepts, matingDraftEmpty, presetIds, sameSire, type MatingDraft, type MatingDraftBase } from '../lib/matingDraft'
 
 const RECENT_LIST = 15
 
@@ -92,9 +92,9 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
   const species = speciesOf(moduleKey)
   const terms = speciesTerms(moduleKey)
   const { data, refresh } = useQuery(loadData)
-  // ?tier=<id> (Aktionen auf der Tierseite) wählt das Tier vor
-  const [preset] = useState(() => new URLSearchParams(window.location.search).get('tier'))
-  const [ids, setIds] = useState<string[]>(() => (preset ? [preset] : []))
+  // ?tier=<id> (Aktionen auf der Tierseite) oder ?tier=<id>,<id> (Kalender «Trächtigkeit») wählt die Tiere vor
+  const [preset] = useState(() => presetIds(new URLSearchParams(window.location.search).get('tier')))
+  const [ids, setIds] = useState<string[]>(preset)
   const [sire, setSire] = useState<SireValue>(EMPTY_SIRE)
   const defaultKind = species === 'sheep' ? 'natursprung' : 'kb'
   const [kind, setKind] = useState<'natursprung' | 'kb'>(defaultKind)
@@ -185,7 +185,7 @@ export default function MatingEntry({ moduleKey }: { moduleKey: string }) {
       checkRestored.current = false
       sirePreset.current = false
       markerFor.current = undefined
-      setIds(preset ? [preset] : [])
+      setIds(preset)
       setSire(EMPTY_SIRE)
       setKind(defaultKind)
       setFrom(localTodayIso())

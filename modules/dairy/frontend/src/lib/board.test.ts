@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyFilters, matchesFilter } from '@fmis/core/filters/filterModel'
-import { boardFields, boardPresets, boardSorts, breedingBadge, buildColumns, cardsInColumn, columnKey, serviceDue, sortCards, type BoardCard } from './board'
+import { boardFields, boardPresets, boardSorts, breedingBadge, buildColumns, cardsInColumn, columnKey, serviceDue, serviceTarget, sortCards, type BoardCard } from './board'
 import { clearTargets, draftSize, effectiveGroup, groupByTarget, pruneDraft, setTargets, summarizeDraft } from './boardDraft'
 
 const card = (p: Partial<BoardCard> = {}): BoardCard => ({
@@ -253,27 +253,34 @@ describe('Badge Belegung / Trächtigkeit', () => {
 
 describe('Zu besamen (Rindvieh)', () => {
   const today = '2026-11-19'
-  const rules = { besamenAbMonate: 15, besamenAbTage: 45 }
+  const rules = { erstkalbenMonate: 24, besamenAbTage: 45 }
   const svc = (date: string) => ({ date, to: null, kind: 'kb' as const, sire: 'Teststier', daysAgo: 0 })
   const preg = (result: 'ja' | 'nein' | 'unsicher', date: string) => ({ result, date, examiner: null, method: null, weeks: null })
   /** Rind ohne Geburt, 16 Monate */
-  const heifer = (p: Partial<BoardCard> = {}) => card({ ageMonths: 16, parity: 0, lactationNumber: null, lastBirth: null, daysSinceBirth: null, ...p })
+  const heifer = (p: Partial<BoardCard> = {}) => card({ birthDate: '2025-07-19', ageMonths: 16, parity: 0, lactationNumber: null, lastBirth: null, daysSinceBirth: null, ...p })
   /** Kuh, vor 60 Tagen abgekalbt */
   const cow = (p: Partial<BoardCard> = {}) => card({ lastBirth: '2026-09-20', daysSinceBirth: 60, ...p })
   const due = (c: BoardCard, r = rules) => serviceDue(c, r, today)
 
-  it('Rind ohne Geburt: ab dem Besamungsalter, ohne Geburtsdatum nie', () => {
+  it('Solldatum: Erstkalbealter minus Tragzeit bzw. Tage nach der Abkalbung', () => {
+    // 24 Monate = 30.08.2026, minus 283 Tage
+    expect(serviceTarget({ birthDate: '2024-08-30', lastBirth: null }, rules)).toBe('2025-11-20')
+    // Monatsende: 31.08. + 30 Monate = 28.02.
+    expect(serviceTarget({ birthDate: '2024-08-31', lastBirth: null }, { ...rules, erstkalbenMonate: 30 })).toBe('2026-05-21')
+    expect(serviceTarget({ birthDate: '2020-01-01', lastBirth: '2026-09-20' }, rules)).toBe('2026-11-04')
+    expect(serviceTarget({ birthDate: null, lastBirth: null }, rules)).toBeNull()
+  })
+  it('Rind ohne Geburt: ab dem Solldatum, ohne Geburtsdatum nie', () => {
     expect(due(heifer())).toBe(true)
-    expect(due(heifer({ ageMonths: 15 }))).toBe(true)
-    expect(due(heifer({ ageMonths: 14 }))).toBe(false)
-    expect(due(heifer({ ageMonths: null }))).toBe(false)
+    // 24 Monate = 29.08.2027, minus 283 Tage = 19.11.2026
+    expect(due(heifer({ birthDate: '2025-08-29' }))).toBe(true)
+    expect(due(heifer({ birthDate: '2025-08-30' }))).toBe(false)
+    expect(due(heifer({ birthDate: null }))).toBe(false)
   })
   it('Kuh: ab der Wartezeit nach der Abkalbung, das Alter zählt nicht', () => {
     expect(due(cow())).toBe(true)
-    expect(due(cow({ daysSinceBirth: 45 }))).toBe(true)
-    expect(due(cow({ daysSinceBirth: 44 }))).toBe(false)
-    expect(due(cow({ daysSinceBirth: null }))).toBe(false)
-    expect(due(cow({ daysSinceBirth: 30, ageMonths: 82 }))).toBe(false)
+    expect(due(cow({ lastBirth: '2026-10-05' }))).toBe(true)
+    expect(due(cow({ lastBirth: '2026-10-06' }))).toBe(false)
   })
   it('belegt, trächtig oder unsicher: nicht zu besamen', () => {
     // Rind ohne Geburt: jede Belegung zählt als «belegt»
@@ -298,11 +305,15 @@ describe('Zu besamen (Rindvieh)', () => {
     expect(due(heifer({ choice: 'zucht' }))).toBe(true)
     expect(due(heifer({ choice: 'eher_nein' }))).toBe(true)
   })
+  it('Ausmerzliste: «schlachten» nie, «leben» wie ohne', () => {
+    expect(due(cow({ cullMark: 'schlachten' }))).toBe(false)
+    expect(due(cow({ cullMark: 'leben' }))).toBe(true)
+  })
   it('Regel 0 schaltet aus (Vorgabe Schafe); eigene Grenzen gelten', () => {
-    expect(due(heifer(), { besamenAbMonate: 0, besamenAbTage: 45 })).toBe(false)
-    expect(due(cow(), { besamenAbMonate: 15, besamenAbTage: 0 })).toBe(false)
-    expect(due(heifer({ ageMonths: 13 }), { besamenAbMonate: 13, besamenAbTage: 45 })).toBe(true)
-    expect(due(cow(), { besamenAbMonate: 15, besamenAbTage: 70 })).toBe(false)
+    expect(due(heifer(), { erstkalbenMonate: 0, besamenAbTage: 45 })).toBe(false)
+    expect(due(cow(), { erstkalbenMonate: 24, besamenAbTage: 0 })).toBe(false)
+    expect(due(heifer({ birthDate: '2025-10-19' }), { erstkalbenMonate: 22, besamenAbTage: 45 })).toBe(true)
+    expect(due(cow(), { erstkalbenMonate: 24, besamenAbTage: 70 })).toBe(false)
   })
 })
 

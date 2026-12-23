@@ -148,7 +148,7 @@ describe('Zu besamen (nur Rindvieh)', () => {
   const cattle = (q: string, c: BoardCard, x: QueryContext = ctx) => engineMatches(c, engineParse(fields, q), x, () => [])
   const key = (q: string) => engineParse(fields, q).conditions.map((c) => c.field.key)
   /** Rind ohne Geburt, 16 Monate, nie belegt */
-  const heifer = (p: Partial<BoardCard> = {}) => card({ earTag: 'CH120900000203', ageMonths: 16, parity: 0, lastBirth: null, daysSinceBirth: null, lastService: null, servicesSinceBirth: 0, ...p })
+  const heifer = (p: Partial<BoardCard> = {}) => card({ earTag: 'CH120900000203', birthDate: '2025-07-10', ageMonths: 16, parity: 0, lastBirth: null, daysSinceBirth: null, lastService: null, servicesSinceBirth: 0, ...p })
   const service = { date: '2026-10-25', to: null, kind: 'kb' as const, sire: 'Teststier', daysAgo: 20 }
 
   it('Namen: zu besamen, besamen, zu belegen, belegen', () => {
@@ -165,9 +165,9 @@ describe('Zu besamen (nur Rindvieh)', () => {
     // ein Merkmal nimmt keinen Wert: Fehler statt stiller Wirkung
     expect(engineParse(fields, 'besamen > 2').errors).toHaveLength(1)
   })
-  it('Vorgaben Rindvieh ohne Regeln im Kontext: Rind ab 15 Monaten, Kuh ab Tag 45', () => {
+  it('Vorgaben Rindvieh ohne Regeln im Kontext: Rind nach Erstkalbealter 24 Monate, Kuh ab Tag 45', () => {
     expect(cattle('zu besamen', heifer())).toBe(true)
-    expect(cattle('zu besamen', heifer({ ageMonths: 12 }))).toBe(false)
+    expect(cattle('zu besamen', heifer({ birthDate: '2025-11-10', ageMonths: 12 }))).toBe(false)
     expect(cattle('zu besamen', heifer({ lastService: service, servicesSinceBirth: 1 }))).toBe(false)
     expect(cattle('besamt', heifer({ lastService: service, servicesSinceBirth: 1 }))).toBe(true)
     expect(cattle('zu besamen', card({ lastBirth: '2026-09-01', daysSinceBirth: 74, servicesSinceBirth: 0 }))).toBe(true)
@@ -175,10 +175,10 @@ describe('Zu besamen (nur Rindvieh)', () => {
     expect(cattle('zu besamen', heifer({ sex: 'm' }))).toBe(false)
   })
   it('Regeln der Gruppe des Tiers aus dem Kontext', () => {
-    const x: QueryContext = { ...ctx, serviceRules: (c) => (c.groupId === 'g1' ? { besamenAbMonate: 18, besamenAbTage: 60 } : { besamenAbMonate: 15, besamenAbTage: 45 }) }
+    const x: QueryContext = { ...ctx, serviceRules: (c) => (c.groupId === 'g1' ? { erstkalbenMonate: 27, besamenAbTage: 60 } : { erstkalbenMonate: 24, besamenAbTage: 45 }) }
     expect(cattle('zu besamen', heifer(), x)).toBe(true)
     expect(cattle('zu besamen', heifer({ groupId: 'g1' }), x)).toBe(false)
-    expect(cattle('zu besamen', heifer({ groupId: 'g1', ageMonths: 18 }), x)).toBe(true)
+    expect(cattle('zu besamen', heifer({ groupId: 'g1', birthDate: '2025-05-10', ageMonths: 18 }), x)).toBe(true)
   })
   it('kombinierbar mit Gewicht und Gruppe', () => {
     const heavy = heifer({ groupId: 'g1', weight: { latest: { kg: 400 }, gain: null } as never })

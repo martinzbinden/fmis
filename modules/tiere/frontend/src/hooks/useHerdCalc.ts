@@ -1,5 +1,5 @@
 // Quellen der Rechenwerte (lib/calcSettings.ts) für eine Seite: Gruppen mit ihren Abweichungen, Grundwerte je Tierart
-// und auf Wunsch die heutige Gruppe je Tier. Liest neu nach jeder Schreibung und jedem Abgleich der Ablage Tiere
+// und auf Wunsch die heutige Gruppe je Tier samt den heutigen Aufenthalten der Gruppen. Liest neu nach jeder Schreibung und jedem Abgleich der Ablage Tiere
 // (subscribeDataChanged) und nach «Rückgängig»; ohne Leserecht oder bei Fehlern: status 'none' (dann gelten die Vorgaben).
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -11,7 +11,7 @@ import { subscribeDataChanged } from '../db/write'
 import { activeAt } from '../lib/herdModel'
 import { loadHerdData, loadSpeciesSettings } from '../lib/herds'
 import type { CalcSource } from '../lib/calcSettings'
-import type { HerdGroup } from '../types'
+import type { HerdGroup, HerdLocation, HerdStay } from '../types'
 
 export interface HerdCalc {
   status: 'loading' | 'ok' | 'none'
@@ -21,7 +21,14 @@ export interface HerdCalc {
   groups: HerdGroup[]
   /** heutige Gruppe je Tier (nur mit `members`) */
   groupToday: ReadonlyMap<string, string> | null
+  /** heutige Aufenthalte der Gruppen und alle Orte (nur mit `members`) */
+  places?: HerdPlaces | null
   reload: () => void
+}
+
+export interface HerdPlaces {
+  stays: HerdStay[]
+  locations: HerdLocation[]
 }
 
 interface Loaded {
@@ -29,6 +36,7 @@ interface Loaded {
   source: CalcSource
   groups: HerdGroup[]
   groupToday: ReadonlyMap<string, string> | null
+  places: HerdPlaces | null
 }
 
 async function load(members: boolean, date: string): Promise<Loaded> {
@@ -43,14 +51,16 @@ async function load(members: boolean, date: string): Promise<Loaded> {
     groupToday = new Map()
     for (const m of herd.members) if (activeAt(m, date)) groupToday.set(m.animal_id, m.group_id)
   }
+  const places: HerdPlaces | null = 'stays' in herd ? { stays: herd.stays.filter((s) => activeAt(s, date)), locations: herd.locations } : null
   const groups = herd.groups
   // Stempel: nur bei echter Änderung neuen Zustand setzen (sonst rechnet die Seite bei jeder Schreibung neu)
   const stamp = JSON.stringify([
     [...base].sort(),
     groups.map((g) => [g.id, g.name, g.species, g.active, g.sort_order, g.calc_settings ?? null]),
     groupToday ? [...groupToday].sort() : null,
+    places ? [places.stays.map((s) => [s.id, s.group_id, s.slot, s.location_id, s.parcel_id, s.day_only]), places.locations.map((l) => [l.id, l.name, l.kind, l.sort_order])] : null,
   ])
-  return { stamp, source: { groups, base }, groups, groupToday }
+  return { stamp, source: { groups, base }, groups, groupToday, places }
 }
 
 export function useHerdCalc(opts: { members?: boolean; date?: string } = {}): HerdCalc {
@@ -81,6 +91,6 @@ export function useHerdCalc(opts: { members?: boolean; date?: string } = {}): He
   return useMemo<HerdCalc>(() => {
     if (state === undefined) return { status: 'loading', source: null, groups: [], groupToday: null, reload }
     if (state === null) return { status: 'none', source: null, groups: [], groupToday: null, reload }
-    return { status: 'ok', source: state.source, groups: state.groups, groupToday: state.groupToday, reload }
+    return { status: 'ok', source: state.source, groups: state.groups, groupToday: state.groupToday, places: state.places, reload }
   }, [state, reload])
 }

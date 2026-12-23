@@ -6,14 +6,15 @@ import { animalKey, shortEarTag } from '@fmis/core/earTag'
 import type { FieldDef, FilterDef } from '@fmis/core/filters/filterModel'
 import { presetFilter } from '@fmis/core/filters/useSavedFilters'
 import { cullingReasons, reasonScore, type CullingReason, type CullingThresholds } from './culling'
-import type { Species } from './fertility'
+import type { Mark } from './cullingPlan'
+import { GESTATION_DAYS, type Species } from './fertility'
 import type { GestationShift } from './gestationHint'
 import { cullingInput, type AnimalContext, type LactationTest, type SccLevel } from './herdContext'
 import type { LactationLevel, TrendDirection } from './lactationTrend'
 import type { DamMilk } from './lambMilk'
 import type { BreedingEstimate } from './breedingEstimate'
 import { speciesTerms } from './species'
-import { daysBetween } from './format'
+import { addDays, addMonths, daysBetween } from './format'
 import type { PregnancyStatus } from './pregnancy'
 import type { Watchlist, WatchlistEntry } from './watchlists'
 import type { Preselection } from './lambRecommendation'
@@ -36,6 +37,8 @@ export interface BoardCard {
   listIds: string[]
   /** Zuchtauswahl als Jungtier (lib/breedingChoice.ts); null ohne Wahl */
   choice?: Preselection | null
+  /** Markierung der Ausmerzliste (lib/cullingMarks.ts); null ohne */
+  cullMark?: Mark | null
   dry: boolean
   /** Anzahl saugende Lämmer/Kälber (bei der Mutter, nicht am Eimer) */
   nursing: number
@@ -118,6 +121,8 @@ export interface BoardInput {
   breedingTrait: string
   /** Zuchtauswahl je Tierschlüssel (Ohrmarke) */
   choices?: ReadonlyMap<string, Preselection>
+  /** Tier-ID → Markierung der Ausmerzliste */
+  marks?: ReadonlyMap<string, Mark>
   /** Tier-ID → Gewichte (nur Rindvieh) */
   weights?: ReadonlyMap<string, CardWeight>
 }
@@ -155,6 +160,7 @@ export function buildCards(input: BoardInput): BoardCard[] {
       birthDate: ref.birth_date,
       ageMonths: ctx.ageMonths,
       choice: input.choices?.get(animalKey(ref.ear_tag) ?? '') ?? null,
+      cullMark: input.marks?.get(ref.id) ?? null,
       groupId: input.groupOf.get(ref.id) ?? null,
       listIds: lists.get(ref.id) ?? [],
       dry: !!ref.dry,
@@ -439,19 +445,34 @@ export function breedingBadge(c: Pick<BoardCard, 'lastService' | 'lastBirth' | '
 }
 
 /** Die zwei Stall-Regeln (lib/stallRules.ts) für «zu besamen»; je Tier die Werte seiner Gruppe. */
-export type ServiceRules = Pick<StallRules, 'besamenAbMonate' | 'besamenAbTage'>
+export type ServiceRules = Pick<StallRules, 'erstkalbenMonate' | 'besamenAbTage'>
 
-/** «Zu besamen» (Rindvieh): weiblich, nicht zur Mast gewählt, seit der letzten Geburt weder trächtig noch unsicher noch
- * ungeprüft belegt (breedingBadge: leer oder nichts) und alt genug — ohne eigene Geburt (Rind) ab `besamenAbMonate`
- * Monaten, mit Geburt (Kuh) ab `besamenAbTage` Tagen nach der Abkalbung. Regel 0 = aus; ohne Geburtsdatum bzw. Alter nie. */
+/** Ab diesem Tag soll das Tier besamt werden: Kuh = letzte Abkalbung + `besamenAbTage`; Rind ohne eigene Geburt =
+ * Geburtsdatum + `erstkalbenMonate` Kalendermonate − Tragzeit. null: Regel aus (0) oder Geburtsdatum unbekannt. */
+export function serviceTarget(c: Pick<BoardCard, 'birthDate' | 'lastBirth'>, rules: ServiceRules): string | null {
+  if (c.lastBirth) return rules.besamenAbTage > 0 ? addDays(c.lastBirth, rules.besamenAbTage) : null
+  return rules.erstkalbenMonate > 0 && c.birthDate ? addDays(addMonths(c.birthDate, rules.erstkalbenMonate), -GESTATION_DAYS.cattle) : null
+}
+
+/** Soll nicht belegt werden: zur Mast gewählt oder in der Ausmerzliste auf «schlachten» (Daumen runter). */
+export function serviceExcluded(c: Pick<BoardCard, 'choice' | 'cullMark'>): 'mast' | 'schlachten' | null {
+  return c.choice === 'mast' ? 'mast' : c.cullMark === 'schlachten' ? 'schlachten' : null
+}
+
+/** Offen: seit der letzten Geburt nicht belegt, trächtig oder unsicher, oder nach der Belegung «leer» untersucht. */
+export function serviceOpen(c: Pick<BoardCard, 'lastBirth' | 'lastService' | 'pregnancy'>, today: string): boolean {
+  const badge = breedingBadge(c, today)
+  return !badge || badge.kind === 'leer'
+}
+
+/** «Zu besamen» (Rindvieh): weiblich, nicht ausgeschlossen (serviceExcluded), offen (serviceOpen) und das Solldatum
+ * (serviceTarget) erreicht. Der Kalender (lib/breedingList.ts) nutzt dieselben Funktionen: beide zeigen dieselben Tiere. */
 export function serviceDue(
-  c: Pick<BoardCard, 'sex' | 'choice' | 'ageMonths' | 'lastBirth' | 'daysSinceBirth' | 'lastService' | 'pregnancy'>,
+  c: Pick<BoardCard, 'sex' | 'choice' | 'cullMark' | 'birthDate' | 'lastBirth' | 'lastService' | 'pregnancy'>,
   rules: ServiceRules,
   today: string,
 ): boolean {
-  if (c.sex === 'm' || c.sex === 'k' || c.choice === 'mast') return false
-  const badge = breedingBadge(c, today)
-  if (badge && badge.kind !== 'leer') return false
-  const [value, from] = c.lastBirth == null ? [c.ageMonths, rules.besamenAbMonate] : [c.daysSinceBirth, rules.besamenAbTage]
-  return from > 0 && value != null && value >= from
+  if (c.sex === 'm' || c.sex === 'k' || serviceExcluded(c) || !serviceOpen(c, today)) return false
+  const target = serviceTarget(c, rules)
+  return target != null && target <= today
 }

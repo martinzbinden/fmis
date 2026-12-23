@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { animalProvider } from '@fmis/core/animals'
 import { animalText } from '@fmis/core/earTag'
 import AnimalTag from '@fmis/core/AnimalTag'
@@ -23,28 +23,54 @@ import CalcPanel, { CalcLabel, CalcNumberRow } from '../components/CalcPanel'
 import type { Lamb } from '../lib/lambs'
 import AnimalInfo from './AnimalInfo'
 import JournalEntry from './JournalEntry'
-import Milchwaegung from './Milchwaegung'
 import SelectAllBox from '@fmis/core/SelectAllBox'
 import PregnancyEntry from './PregnancyEntry'
 import TreatmentJournal from './TreatmentJournal'
 import { loadVet, type VetData } from '../lib/vetVisit'
 import { loadMilk, sortMilkRows, summarize, type MilkRow, type MilkSort } from '../lib/milkAmounts'
 import HandoverPanel from '../components/HandoverPanel'
+import StallPlaceChips from '../components/StallPlaceChips'
+import StallAgenda, { type AgendaTarget } from '../components/StallAgenda'
+import BreedingView from '../components/BreedingView'
+import { mod, TOOL_CLASS, ToolLink } from '../components/StallToolLink'
+import { buildBreedingList, loadBreeding } from '../lib/breedingList'
+import { AGENDA_DAYS, buildAgenda, dueNowCount } from '../lib/stallAgenda'
+import { activePlace, inPlace, stallPlaces } from '../lib/stallPlaces'
 import PageTitle from '@fmis/core/PageTitle'
 
-// Stallkalender mit Arbeitsfokus: Jungtiere (Hinweise + Tränkeplan), Melken, Tierarzt, Milchwägung.
-// Jeder Fokus hat unten seine Werkzeugleiste; die Tier-Info lässt sich über jeden Fokus ein- und
-// ausblenden und zeigt das Tier im Fokus, solange nichts im Suchfeld steht.
+// Kalender: oben Ansicht und Stall wählen, darunter die Tiere dieses Stalls. Termine (alles Fällige), Trächtigkeit (wer ist
+// zu besamen, zu beobachten, zu untersuchen), Jungtiere (Hinweise + Tränkeplan), Melken, Tierarzt, Übergabe.
+// Ansicht (?fokus=, ?ansicht=), Stall (?stall=) und Tier im Fokus (?tier=) stehen in der Adresse: nach einer Erfassung
+// führt «Zurück» an dieselbe Stelle. Jede Ansicht hat unten ihre Werkzeugleiste (höchstens 5 Knöpfe); die Tier-Info lässt
+// sich über jede Ansicht ein- und ausblenden und zeigt das Tier im Fokus, solange nichts im Suchfeld steht.
 
-type Focus = 'jungtiere' | 'uebergabe' | 'melken' | 'tierarzt' | 'milchwaegung'
+type Focus = 'termine' | 'traechtigkeit' | 'jungtiere' | 'melken' | 'tierarzt' | 'uebergabe'
 const FOCI: { key: Focus; icon: string; label: string }[] = [
+  { key: 'termine', icon: '📅', label: 'Termine' },
+  { key: 'traechtigkeit', icon: '🤰', label: 'Trächtigkeit' },
   { key: 'jungtiere', icon: '🍼', label: 'Jungtiere' },
-  // Übergabe der Schicht (components/HandoverPanel.tsx → ShiftHandover im Modul Betrieb)
-  { key: 'uebergabe', icon: '📋', label: 'Übergabe' },
   { key: 'melken', icon: '🥛', label: 'Melken' },
   { key: 'tierarzt', icon: '🩺', label: 'Tierarzt' },
-  { key: 'milchwaegung', icon: '⚖️', label: 'Milchwägung' },
+  // Übergabe der Schicht (components/HandoverPanel.tsx → ShiftHandover im Modul Betrieb)
+  { key: 'uebergabe', icon: '📋', label: 'Übergabe' },
 ]
+
+/** Ansicht aus der Adresse; ältere Links ohne `fokus`, aber mit `ansicht`, meinen die Jungtiere (frühere Vorgabe). */
+function focusOf(params: URLSearchParams): Focus {
+  const f = params.get('fokus')
+  if (FOCI.some((x) => x.key === f)) return f as Focus
+  return params.get('ansicht') ? 'jungtiere' : 'termine'
+}
+
+/** zuletzt gewählter Stall, je Gerät und Herde */
+const placeKey = (moduleKey: string) => `fmis_${moduleKey}_stall_place`
+const readPlace = (moduleKey: string): string | null => {
+  try {
+    return localStorage.getItem(placeKey(moduleKey))
+  } catch {
+    return null
+  }
+}
 
 const INFO_KEY = 'fmis_stall_info_open'
 const readInfoOpen = () => {
@@ -70,9 +96,14 @@ function useBottomOffset(): number {
   return h
 }
 
-const mod = (path: string) => ({ to: `../${path}`, relative: 'path' as const })
-
 export default function Stall({ moduleKey }: { moduleKey: string }) {
+  const [params] = useSearchParams()
+  // die Milchwägung war bis 12.2026 hier eingebettet; sie hat ihre eigene Seite
+  if (params.get('fokus') === 'milchwaegung') return <Navigate to={`/${moduleKey}/milchwaegung`} replace />
+  return <StallPage moduleKey={moduleKey} />
+}
+
+function StallPage({ moduleKey }: { moduleKey: string }) {
   const species = speciesOf(moduleKey)
   const sheep = species === 'sheep'
   const today = localTodayIso()
@@ -86,7 +117,7 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
     [stallSet, calc.groupToday],
   )
   const [params, setParams] = useSearchParams()
-  const focus: Focus = FOCI.some((f) => f.key === params.get('fokus')) ? (params.get('fokus') as Focus) : 'jungtiere'
+  const focus = focusOf(params)
   const ansicht = params.get('ansicht')
   const view = ansicht === 'plan' ? 'plan' : 'hinweise'
   const vetView: VetView = VET_VIEWS.some((v) => v.key === ansicht) ? (ansicht as VetView) : 'besuch'
@@ -112,16 +143,87 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
   }
   const bottom = useBottomOffset()
 
-  const { data } = useQuery((pg) => loadStall(pg, species, today, rules), [species, today, rules])
-  const vet = useQuery((pg) => loadVet(pg, today, rules), [today, rules]).data
-  const bans = useMemo(() => new Map((data?.today.withdrawals ?? []).map((w) => [w.id, w.until])), [data])
+  const loaded = useQuery((pg) => loadStall(pg, species, today, rules), [species, today, rules]).data
+  const vetLoaded = useQuery((pg) => loadVet(pg, today, rules), [today, rules]).data
   const milkLoaded = useQuery((pg) => loadMilk(pg, today), [today]).data
-  const milk = useMemo(() => milkLoaded?.map((r) => ({ ...r, banUntil: bans.get(r.animal.id) ?? null })), [milkLoaded, bans])
-  const hints = useMemo(
-    () => (data ? buildStallHints({ lambs: data.lambs, decisions: data.decisions, expected: data.expected, dryIds: data.dryIds, species, rules, lambRules, today }) : []),
-    [data, species, rules, lambRules, today],
+  const breedingLoaded = useQuery((pg) => loadBreeding(pg, species), [species]).data
+
+  // Stall-Auswahl: Standorte der Gruppen, in denen heute Tiere dieser Herde stehen; ohne Leserecht auf die Tiergruppen keine
+  const [remembered, setRemembered] = useState(() => readPlace(moduleKey))
+  const places = useMemo(
+    () => (loaded && calc.status === 'ok' && calc.groupToday && calc.places ? stallPlaces({ animals: loaded.animals, groups: calc.groups, groupToday: calc.groupToday, ...calc.places }) : null),
+    [loaded, calc.status, calc.groups, calc.groupToday, calc.places],
   )
+  const place = places ? activePlace(places.places, params.get('stall'), remembered) : null
+  const setPlace = (key: string | null) => {
+    setRemembered(key)
+    setParam('stall', key)
+    try {
+      if (key) localStorage.setItem(placeKey(moduleKey), key)
+      else localStorage.removeItem(placeKey(moduleKey))
+    } catch {
+      // nur bis zum Neuladen
+    }
+  }
+  const inStall = useCallback((animalId: string | null | undefined, damId?: string | null) => !places || inPlace(places.keyOf, place, animalId, damId), [places, place])
+
+  // ab hier nur noch die Tiere des gewählten Stalls
+  const data = useMemo<StallData | undefined>(
+    () =>
+      loaded && {
+        ...loaded,
+        lambs: loaded.lambs.filter((l) => inStall(l.animalId, l.damId)),
+        expected: loaded.expected.filter((e) => inStall(e.animal.id)),
+        today: { ...loaded.today, withdrawals: loaded.today.withdrawals.filter((w) => inStall(w.id)), reminders: loaded.today.reminders.filter((r) => inStall(r.animal_id)) },
+      },
+    [loaded, inStall],
+  )
+  const vet = useMemo<VetData | undefined>(() => vetLoaded && { pending: vetLoaded.pending.filter((c) => inStall(c.animal.id)), given: vetLoaded.given.filter((g) => inStall(g.animal_id)) }, [vetLoaded, inStall])
+  const bans = useMemo(() => new Map((data?.today.withdrawals ?? []).map((w) => [w.id, w.until])), [data])
+  const milk = useMemo(() => milkLoaded?.filter((r) => inStall(r.animal.id)).map((r) => ({ ...r, banUntil: bans.get(r.animal.id) ?? null })), [milkLoaded, bans, inStall])
+  const hintsFor = useCallback(
+    (d: StallData, r: StallRules) => buildStallHints({ lambs: d.lambs, decisions: d.decisions, expected: d.expected, dryIds: d.dryIds, species, rules: r, lambRules, today }),
+    [species, lambRules, today],
+  )
+  const hints = useMemo(() => (data ? hintsFor(data, rules) : []), [data, hintsFor, rules])
   const plan = useMemo(() => (data ? buildFeedingPlan(data.lambs, data.decisions, species, rules, today, lambRules) : []), [data, species, rules, today, lambRules])
+  // «besamen ab» nach der Gruppe des Tiers, wie im Dashboard
+  const breeding = useMemo(
+    () => (breedingLoaded ? buildBreedingList(breedingLoaded, { species, today, rules, rulesOf: stallSet.forAnimal, include: (id) => inStall(id) }) : undefined),
+    [breedingLoaded, species, today, rules, stallSet, inStall],
+  )
+  const agenda = useMemo(
+    () => (data && breeding ? buildAgenda({ breeding, hints: hintsFor(data, { ...rules, lookaheadDays: AGENDA_DAYS }), reminders: data.today.reminders, withdrawals: data.today.withdrawals }, today) : undefined),
+    [data, breeding, hintsFor, rules, today],
+  )
+  /** überfällige und heute fällige Tiere je Ansicht (Melken: heute mit Melkverbot) */
+  const dueNow: Partial<Record<Focus, number>> = agenda
+    ? {
+        termine: dueNowCount(agenda),
+        traechtigkeit: dueNowCount(agenda, ['besamen', 'brunst', 'geburt', 'untersuchen']),
+        jungtiere: dueNowCount(agenda, ['eimer', 'milchzusatz', 'absetzen', 'abtraenken', 'trockenstellen']),
+        melken: data?.today.withdrawals.length,
+        tierarzt: dueNowCount(agenda, ['pendenz', 'untersuchen']),
+      }
+    : {}
+  const [rulesOpen, setRulesOpen] = useState(false)
+
+  /** `keep`: neuer Schritt im Verlauf (Sprung aus den Terminen), «Zurück» führt dorthin */
+  const goTo = (target: { focus: Focus; ansicht?: string }, keep = false) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p)
+        if (target.focus === 'termine') n.delete('fokus')
+        else n.set('fokus', target.focus)
+        if (target.ansicht) n.set('ansicht', target.ansicht)
+        else n.delete('ansicht')
+        return n
+      },
+      { replace: !keep },
+    )
+
+  /** Tierarzt ausser «Besuch»: bestehende Erfassungsseite mit eigenem Titel */
+  const embeddedPage = focus === 'tierarzt' && vetView !== 'besuch'
 
   const focusAnimal = (id: string | null) => {
     if (!id) return
@@ -129,7 +231,26 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
     setInfoOpen(true)
   }
 
+  // das Tier in der offenen Tier-Info ist in der Erfassung vorgewählt
+  const forTier = infoOpen && tier ? `?tier=${tier}` : ''
+  const birthTool = <ToolLink {...mod(`geburt${forTier}`)} icon={sheep ? '🐑' : '🐄'} label={sheep ? 'Ablammung' : 'Abkalbung'} />
   const tools: Record<Focus, ReactNode> = {
+    termine: (
+      <>
+        <ToolLink {...mod(`belegung${forTier}`)} icon="🎯" label="Belegung" />
+        {birthTool}
+        <ToolLink {...mod(`journal${forTier}`)} icon="💉" label="Behandlung" />
+        <ToolLink {...mod(`traechtigkeit${forTier}`)} icon="🤰" label="Untersuchung" />
+      </>
+    ),
+    traechtigkeit: (
+      <>
+        <ToolLink {...mod(`belegung${forTier}`)} icon="🎯" label="Belegung" />
+        <ToolLink {...mod(`traechtigkeit${forTier}`)} icon="🤰" label="Untersuchung" />
+        {birthTool}
+        <ToolLink {...mod('anpaarung')} icon="🧬" label="Anpaarung" />
+      </>
+    ),
     jungtiere: (
       <>
         <ToolLink {...mod(`laemmer?aktion=waegen${tier ? `&tier=${tier}` : ''}`)} icon="⚖️" label="Wägen" />
@@ -160,60 +281,80 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
             type="button"
             onClick={() => setParam('ansicht', vetView === v.key ? null : v.key)}
             aria-pressed={vetView === v.key}
-            className={`flex min-h-11 items-center gap-1 rounded-lg border-2 px-3 font-semibold ${vetView === v.key ? 'border-brand-700 bg-brand-50 text-brand-800' : 'border-gray-300 bg-white text-gray-800'}`}
+            className={`${TOOL_CLASS} ${vetView === v.key ? 'border-brand-700 bg-brand-50 text-brand-800' : 'border-gray-300 bg-white text-gray-800'}`}
           >
-            <span aria-hidden>{v.icon}</span> {v.short}
+            <span className="text-lg leading-tight" aria-hidden>
+              {v.icon}
+            </span>
+            {v.short}
           </button>
         ))}
         <ToolLink {...mod('klauen')} icon="🐾" label="Klauen" />
-      </>
-    ),
-    milchwaegung: (
-      <>
-        <ToolLink {...mod('leistung')} icon="🥛" label="Leistung" />
-        <ToolLink {...mod('journal')} icon="🚫" label="Absetzfrist" />
       </>
     ),
   }
 
   return (
     <div className={`mx-auto space-y-3 p-3 ${focus === 'tierarzt' && vetView === 'journal' ? 'max-w-3xl' : 'max-w-lg'}`} style={{ paddingBottom: infoOpen ? '58vh' : '9rem' }}>
-      {/* in den eingebetteten Seiten (Milchwägung, Tierarzt ausser «Besuch») steht deren eigener Titel */}
-      {!(focus === 'milchwaegung' || (focus === 'tierarzt' && vetView !== 'besuch')) && (
-        <div className="flex items-baseline justify-between gap-2">
-          <PageTitle icon="home">Stall</PageTitle>
-          <span className="text-sm text-gray-600">{fmtDate(today)}</span>
+      {/* beim Tierarzt steht ausser beim «Besuch» der Titel der eingebetteten Seite */}
+      {!embeddedPage && (
+        <div className="flex items-center justify-between gap-2">
+          <PageTitle icon="kalender">Kalender</PageTitle>
+          <span className="ml-auto text-sm text-gray-600">{fmtDate(today)}</span>
+          <button
+            type="button"
+            onClick={() => setRulesOpen(!rulesOpen)}
+            aria-expanded={rulesOpen}
+            aria-label="Regeln für die Hinweise"
+            title="Regeln für die Hinweise"
+            className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border-2 text-lg ${rulesOpen ? 'border-brand-700 bg-brand-50' : 'border-gray-300 bg-white'}`}
+          >
+            <span aria-hidden>⚙️</span>
+          </button>
         </div>
       )}
+      {!embeddedPage && rulesOpen && (
+        <section className="rounded-xl bg-white p-3 shadow-sm">
+          <h2 className="font-semibold text-gray-800">Regeln für die Hinweise</h2>
+          <RulesForm species={species} calc={calc} />
+        </section>
+      )}
 
-      <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1" role="tablist" aria-label="Arbeitsfokus">
-        {FOCI.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            role="tab"
-            aria-selected={focus === f.key}
-            onClick={() =>
-              setParams(
-                (p) => {
-                  const n = new URLSearchParams(p)
-                  if (f.key === 'jungtiere') n.delete('fokus')
-                  else n.set('fokus', f.key)
-                  n.delete('ansicht')
-                  return n
-                },
-                { replace: true },
-              )
-            }
-            className={`flex min-h-12 shrink-0 items-center gap-1.5 rounded-full border-2 px-4 font-semibold ${focus === f.key ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-300 bg-white text-gray-800'}`}
-          >
-            <span aria-hidden>{f.icon}</span>
-            {f.label}
-          </button>
-        ))}
+      <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Ansicht">
+        {FOCI.map((f) => {
+          const on = focus === f.key
+          const n = dueNow[f.key] ?? 0
+          return (
+            <button
+              key={f.key}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => goTo({ focus: f.key })}
+              className={`relative flex min-h-14 min-w-0 flex-col items-center justify-center rounded-xl border-2 px-1 py-1 text-sm font-semibold leading-tight ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-300 bg-white text-gray-800'}`}
+            >
+              <span className="text-lg leading-tight" aria-hidden>
+                {f.icon}
+              </span>
+              {f.label}
+              {n > 0 && (
+                <span className="absolute right-1 top-1 min-w-5 rounded-full bg-red-700 px-1.5 py-0.5 text-center text-xs font-bold leading-none text-white ring-1 ring-white">
+                  {n}
+                  <span className="sr-only">{f.key === 'melken' ? ' mit Melkverbot' : ' heute fällig oder überfällig'}</span>
+                </span>
+              )}
+            </button>
+          )
+        })}
       </div>
 
-      {!data && <p className="py-6 text-center text-gray-500">Lädt…</p>}
+      {/* Übergabe und eingebettete Erfassungsseiten hängen nicht vom Stall ab */}
+      {places && focus !== 'uebergabe' && !embeddedPage && <StallPlaceChips places={places.places} selected={place} onSelect={setPlace} />}
+
+      {(!data || !agenda || !breeding) && focus !== 'uebergabe' && <p className="py-6 text-center text-gray-500">Lädt…</p>}
+
+      {data && agenda && focus === 'termine' && <StallAgenda sections={agenda} damLabel={data.damLabel} today={today} sheep={sheep} tier={tier} onFocus={focusAnimal} onGo={(t: AgendaTarget) => goTo(t, true)} />}
+      {breeding && focus === 'traechtigkeit' && <BreedingView list={breeding} species={species} today={today} tier={tier} onFocus={focusAnimal} />}
 
       {data && focus === 'jungtiere' && (
         <>
@@ -224,7 +365,7 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
                 type="button"
                 role="tab"
                 aria-selected={view === v}
-                onClick={() => setParam('ansicht', v === 'plan' ? 'plan' : null)}
+                onClick={() => goTo({ focus: 'jungtiere', ansicht: v === 'plan' ? 'plan' : undefined })}
                 className={`min-h-11 rounded-lg font-semibold ${view === v ? 'bg-white text-brand-800 shadow-sm' : 'text-gray-700'}`}
               >
                 {v === 'hinweise' ? `Hinweise${hints.length ? ` (${hints.length})` : ''}` : 'Tränkeplan'}
@@ -244,16 +385,6 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
       {data && focus === 'tierarzt' && (
         <Tierarzt data={data} vet={vet} today={today} moduleKey={moduleKey} view={vetView} onView={(v) => setParam('ansicht', v === 'besuch' ? null : v)} onFocus={focusAnimal} tier={tier} />
       )}
-      {focus === 'milchwaegung' && (
-        <div className="-mx-3">
-          <Milchwaegung moduleKey={moduleKey} />
-        </div>
-      )}
-
-      <details className="rounded-xl bg-white p-3 shadow-sm">
-        <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-gray-800">⚙️ Regeln für die Hinweise</summary>
-        <RulesForm species={species} calc={calc} />
-      </details>
 
       {infoOpen && (
         <div className="fixed inset-x-0 z-10 flex max-h-[55vh] flex-col rounded-t-2xl border-t-2 border-brand-700 bg-gray-100 shadow-[0_-4px_12px_rgba(0,0,0,0.15)] lg:left-52" style={{ bottom }}>
@@ -270,25 +401,22 @@ export default function Stall({ moduleKey }: { moduleKey: string }) {
       )}
 
       <FooterBar>
-        <button
-          type="button"
-          onClick={() => setInfoOpen(!infoOpen)}
-          aria-pressed={infoOpen}
-          className={`flex min-h-11 items-center gap-1 rounded-lg border-2 px-3 font-semibold ${infoOpen ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-400 bg-white text-gray-800'}`}
-        >
-          <span aria-hidden>ⓘ</span> Tier-Info
-        </button>
-        {tools[focus]}
+        <div className="flex w-full gap-1">
+          <button
+            type="button"
+            onClick={() => setInfoOpen(!infoOpen)}
+            aria-pressed={infoOpen}
+            className={`${TOOL_CLASS} ${infoOpen ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-400 bg-white text-gray-800'}`}
+          >
+            <span className="text-lg leading-tight" aria-hidden>
+              ⓘ
+            </span>
+            Tier-Info
+          </button>
+          {tools[focus]}
+        </div>
       </FooterBar>
     </div>
-  )
-}
-
-function ToolLink({ to, relative, icon, label }: { to: string; relative: 'path'; icon: string; label: string }) {
-  return (
-    <Link to={to} relative={relative} className="flex min-h-11 items-center gap-1 rounded-lg border-2 border-gray-300 bg-white px-3 font-semibold text-gray-800 active:bg-gray-50">
-      <span aria-hidden>{icon}</span> {label}
-    </Link>
   )
 }
 
@@ -748,7 +876,8 @@ function Tierarzt({ data, vet, today, moduleKey, view, onView, onFocus, tier }: 
 
 /** Regeln für die Hinweise: Grundwert der Tierart und Abweichung je Tiergruppe, auf allen Geräten gleich
  * (lib/stallRules.ts STALL_RULES_SPEC). Alter je Jungtier nach seiner Gruppe; Vorlauf, Trockenstellen, Trächtigkeit und
- * «Vater gilt als belegt» nach dem Grundwert. «Besamen ab» (Rindvieh) braucht nur das Dashboard (lib/board.ts serviceDue). */
+ * «Vater gilt als belegt» nach dem Grundwert. Erstkalbealter und «besamen ab» (Rindvieh) nach der Gruppe des Tiers, im Kalender
+ * wie im Dashboard (lib/board.ts serviceTarget). */
 function RulesForm({ species, calc }: { species: 'cattle' | 'sheep'; calc: HerdCalc }) {
   return (
     <CalcPanel
@@ -758,7 +887,7 @@ function RulesForm({ species, calc }: { species: 'cattle' | 'sheep'; calc: HerdC
       label="Regeln"
       className="mt-2"
       title={`0 schaltet den Hinweis aus. Je Gruppe wirken nur die Alter der Jungtiere (Gruppe des Jungtiers, sonst der Mutter)${
-        species === 'cattle' ? ' und «besamen ab» (Gruppe des Tiers; für «zu besamen» in den Karten)' : ''
+        species === 'cattle' ? ', das Erstkalbealter und «besamen ab» (Gruppe des Tiers; Kalender und «zu besamen» in den Karten)' : ''
       }; Vorlauf, Trockenstellen, Trächtigkeit und Vater gelten nach dem Grundwert.`}
     >
       {({ value, set, editing, marked }) => (

@@ -59,6 +59,7 @@ import { fmtDate, localTodayIso } from '../lib/format'
 import { loadHerdContext } from '../lib/herdContext'
 import { loadLambSelection } from '../lib/lambSelectionData'
 import { loadChoicesByKey } from '../lib/breedingChoice'
+import { loadCullingMarks } from '../lib/cullingMarks'
 import ChoiceDialog from '../components/ChoiceDialog'
 import { ChTaxDialog, WeightDialog } from '../components/CarcassSection'
 import { LAMB_VALUE_SPEC, lambValue as computeLambValue, lambValueTip } from '../lib/lambValue'
@@ -82,8 +83,8 @@ import { addToWatchlist, createWatchlist, deleteWatchlist, loadWatchlists, remov
 
 async function loadBoard(pg: PGlite, species: 'cattle' | 'sheep', today: string) {
   const trait = SIRE_TRAIT[species].trait
-  const [context, lists, lambs, links, choices, weights] = await Promise.all([loadHerdContext(pg, species, today), loadWatchlists(pg), loadLambs(pg, today), loadParentLinks(pg, trait), loadChoicesByKey(pg), species === 'cattle' ? loadWeights(pg, today) : Promise.resolve(undefined)])
-  return { weights, context, nursing: nursingByDam(lambs), bucket: bucketByDam(lambs), lambsByDam: sucklingLambsByDam(lambs), lambs, breedingEstimates: estimateAll(context, links, trait), choices, ...lists }
+  const [context, lists, lambs, links, choices, weights, marks] = await Promise.all([loadHerdContext(pg, species, today), loadWatchlists(pg), loadLambs(pg, today), loadParentLinks(pg, trait), loadChoicesByKey(pg), species === 'cattle' ? loadWeights(pg, today) : Promise.resolve(undefined), loadCullingMarks(pg)])
+  return { weights, marks, context, nursing: nursingByDam(lambs), bucket: bucketByDam(lambs), lambsByDam: sucklingLambsByDam(lambs), lambs, breedingEstimates: estimateAll(context, links, trait), choices, ...lists }
 }
 
 const hiddenKey = (moduleKey: string) => `${moduleKey}_board_hidden_columns`
@@ -197,6 +198,7 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
             breedingEstimates: data.breedingEstimates,
             breedingTrait: SIRE_TRAIT[species].trait,
             choices: data.choices,
+            marks: data.marks,
             weights: data.weights,
           })
         : [],
@@ -989,8 +991,8 @@ function BoardPage({ moduleKey, reload }: { moduleKey: string; reload: () => voi
                   <li>Die Eingabe wirkt zusammen mit den Filtern darüber (Knöpfe «nur zeigen»). «Zuchtwert» nimmt den eigenen Wert, sonst die Schätzung. «Fleischwert» ist eine Schätzung nach den Einstellungen des Fleischwerts.</li>
                   {species === 'cattle' && (
                     <li>
-                      «zu besamen»: weibliche Tiere, nicht zur Mast gewählt, seit der letzten Geburt weder belegt noch trächtig oder unsicher («leer» nach einer Belegung zählt wieder). Rinder ab {stallSet.base.besamenAbMonate} Monaten, Kühe ab Tag{' '}
-                      {stallSet.base.besamenAbTage} nach der Abkalbung; je Tiergruppe einstellbar unter Kalender → «Regeln für die Hinweise» (0 = aus).
+                      «zu besamen»: weibliche Tiere, nicht zur Mast gewählt und in der Ausmerzliste nicht auf «schlachten», seit der letzten Geburt weder belegt noch trächtig oder unsicher («leer» nach einer Belegung zählt wieder). Rinder so, dass sie mit {stallSet.base.erstkalbenMonate} Monaten erstmals kalben (Alter minus Tragzeit), Kühe ab Tag{' '}
+                      {stallSet.base.besamenAbTage} nach der Abkalbung; je Tiergruppe einstellbar unter Kalender → ⚙️ «Regeln für die Hinweise» (0 = aus). Dieselben Tiere stehen im Kalender unter «Trächtigkeit».
                     </li>
                   )}
                 </ul>

@@ -11,9 +11,13 @@ import { loadDryAnimalIds } from './dryOff'
 import { loadLambs, unmarkedLabel, type Lamb } from './lambs'
 import { loadExpectedBirths, loadToday, type TodayData } from './today'
 import type { DecisionStep, DecisionValue, StallDecision } from './stallCalendar'
+import { AGENDA_DAYS } from './stallAgenda'
+import type { PlaceAnimal } from './stallPlaces'
 import type { StallRules } from './stallRules'
 
 export interface StallData {
+  /** aktive Tiere der Herde, Jungtiere mit ihrer Mutter (Stall-Auswahl, lib/stallPlaces.ts) */
+  animals: PlaceAnimal[]
   lambs: Lamb[]
   decisions: StallDecision[]
   expected: Awaited<ReturnType<typeof loadExpectedBirths>>
@@ -28,12 +32,14 @@ export async function loadStall(pg: PGlite, species: Species, today: string, rul
   const [lambs, decisions, expected, dryIds, animals, todayData] = await Promise.all([
     loadLambs(pg, today),
     pg.query<Record<string, unknown>>('select step, offspring_id, animal_id, decision, decided_on, until from stall_decisions where deleted_at is null order by decided_on, updated_at'),
-    loadExpectedBirths(pg, species, today, rules.trockenDays + rules.lookaheadDays),
+    loadExpectedBirths(pg, species, today, rules.trockenDays + Math.max(rules.lookaheadDays, AGENDA_DAYS)),
     loadDryAnimalIds(pg),
-    pg.query<{ id: string; ear_tag: string; lauf_nr: string | null }>('select id, ear_tag, lauf_nr from animals where deleted_at is null'),
+    pg.query<{ id: string; ear_tag: string; lauf_nr: string | null; status: string }>('select id, ear_tag, lauf_nr, status from animals where deleted_at is null'),
     loadToday(pg, species, today),
   ])
+  const damOf = new Map(lambs.flatMap((l) => (l.animalId && l.damId ? [[l.animalId, l.damId] as const] : [])))
   return {
+    animals: animals.rows.filter((a) => a.status === 'aktiv').map((a) => ({ id: a.id, damId: damOf.get(a.id) ?? null })),
     lambs,
     decisions: decisions.rows.map((d) => ({
       step: d.step as DecisionStep,

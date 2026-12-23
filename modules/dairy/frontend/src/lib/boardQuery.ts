@@ -18,7 +18,7 @@ export interface QueryContext {
   meat?: (card: BoardCard) => number | null
   /** Milch gegen Futter bis zur nächsten Geburt (lib/milkFeed.ts): Bilanz in Fr. und Tagesmilch heute in kg */
   milkFeed?: (card: BoardCard) => { balance: number | null; dailyKg: number | null; correctedKg: number | null } | null
-  /** Stall-Regeln «besamen ab» der Gruppe des Tiers (lib/stallRules.ts); ohne: Vorgaben Rindvieh */
+  /** Stall-Regeln «Ziel Erstkalbealter» und «besamen ab» der Gruppe des Tiers (lib/stallRules.ts); ohne: Vorgaben Rindvieh */
   serviceRules?: (card: BoardCard) => ServiceRules
 }
 
@@ -142,7 +142,7 @@ const CATTLE_BOARD_EXAMPLES = [
   ...BOARD_EXAMPLES,
   { q: 'Gewicht > 350', text: 'letzte Messung über 350 kg (schwerste zuerst)' },
   { q: 'Zunahme < 600', text: 'Tageszunahme unter 600 g (tiefste zuerst)' },
-  { q: 'zu besamen', text: 'Rinder ab dem Besamungsalter und Kühe ab der Wartezeit nach der Abkalbung, weder belegt noch trächtig (Grenzen: Kalender → «Regeln für die Hinweise»)' },
+  { q: 'zu besamen', text: 'Rinder nach dem Ziel Erstkalbealter und Kühe ab der Wartezeit nach der Abkalbung, weder belegt noch trächtig (Grenzen: Kalender → «Regeln für die Hinweise»)' },
 ]
 /** Beispiele der Hilfe zum Suchfeld */
 export const boardExamples = (sheep: boolean) => (sheep ? BOARD_EXAMPLES : CATTLE_BOARD_EXAMPLES)

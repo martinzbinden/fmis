@@ -18,7 +18,7 @@ export interface MatingDraft {
 /** Was ohne Eingabe in der Maske steht: Vorbelegung aus der Adresse, zuletzt eingesetzter bzw. nach dem Speichern
  * behaltener Vater, «bis» und die Farbe, die ohne Eingabe zum Vater des Entwurfs gilt. */
 export interface MatingDraftBase {
-  preset: string | null
+  preset: readonly string[]
   sire: SireValue | null
   to: string
   color: MarkerColor | null
@@ -40,7 +40,7 @@ export const sameSire = (a: SireValue, b: SireValue): boolean =>
 export function matingDraftEmpty(d: MatingDraft, base: MatingDraftBase): boolean {
   const sireUntouched = base.sire ? sameSire(d.sire, base.sire) : sireBlank(d.sire)
   return (
-    !d.ids.some((id) => id !== base.preset) &&
+    d.ids.every((id) => base.preset.includes(id)) &&
     !d.notes.trim() &&
     d.to === base.to &&
     sireUntouched &&
@@ -48,8 +48,12 @@ export function matingDraftEmpty(d: MatingDraft, base: MatingDraftBase): boolean
   )
 }
 
-/** Mit Vorbelegung `?tier=X` nur einen Entwurf laden, der X enthält; sonst bleibt er liegen und wird angeboten. */
-export const matingDraftAccepts = (d: MatingDraft, preset: string | null): boolean => !preset || d.ids.includes(preset)
+/** Mit Vorbelegung `?tier=X` (oder `?tier=X,Y`) nur einen Entwurf laden, der alle davon enthält; sonst bleibt er liegen und
+ * wird angeboten. */
+export const matingDraftAccepts = (d: MatingDraft, preset: readonly string[]): boolean => preset.every((id) => d.ids.includes(id))
+
+/** `?tier=a,b` aus der Adresse: Tiere der Vorbelegung, ohne doppelte */
+export const presetIds = (tier: string | null): string[] => [...new Set((tier ?? '').split(',').map((x) => x.trim()).filter(Boolean))]
 
 /** Ids weglassen, die es (als aktives weibliches Tier) nicht mehr gibt; Reihenfolge bleibt */
 export const keepKnownIds = (ids: string[], known: { has: (id: string) => boolean }): string[] => ids.filter((id) => known.has(id))
