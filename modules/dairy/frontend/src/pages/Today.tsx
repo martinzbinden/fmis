@@ -12,6 +12,7 @@ import { completeReminder, dueText, type Reminder } from '../lib/reminders'
 import { pendingPhotoCount, uploadPendingPhotos } from '../lib/photos'
 import { loadToday, type TodayAnimal } from '../lib/today'
 import { fmtDate, localTodayIso } from '../lib/format'
+import { shiftText } from '../lib/gestationHint'
 import { speciesOf } from '../lib/species'
 import { useHandoverOpen } from '../components/HandoverPanel'
 import PageTitle from '@fmis/core/PageTitle'
@@ -152,7 +153,7 @@ export default function Today({ moduleKey }: { moduleKey: string }) {
                 icon={e.to < today ? '⏰' : '📅'}
                 title={<AnimalTag animal={e.animal} to={tierInfoPath(moduleKey, e.animal.id)} />}
                 label={who(e.animal)}
-                detail={`${e.from === e.to ? fmtDate(e.from) : `${fmtDate(e.from)} – ${fmtDate(e.to)}`}${e.to < today ? ' · überfällig' : ''} (aus der Belegung)`}
+                detail={`${e.from === e.to ? fmtDate(e.from) : `${fmtDate(e.from)} – ${fmtDate(e.to)}`}${e.to < today ? ' · überfällig' : ''} (aus der Belegung${e.shift ? `; ${shiftText(e.shift, e.from, fmtDate)}` : ''})`}
               />
             ))}
           </ul>

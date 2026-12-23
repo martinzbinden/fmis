@@ -42,6 +42,7 @@ import CertificateDetailsView from '../components/CertificateDetails'
 import { hasCertificateDetails, loadCertificateDetails } from '../lib/certificateData'
 import { loadSireOptions, sireLabel } from '../lib/sires'
 import { daysBetween, fmtAge, fmtDate, isoDate, localTodayIso, num, todayIso } from '../lib/format'
+import { shiftText } from '../lib/gestationHint'
 import { speciesOf, speciesTerms } from '../lib/species'
 import { loadLambs } from '../lib/lambs'
 import { AUTO_LIST_MAX_DAYS, birthOfAnimal } from '../lib/breedingChoice'
@@ -360,7 +361,18 @@ export default function AnimalDetail({ moduleKey }: { moduleKey: string }) {
           <Field label="Laktation" value={ctx.lactationNumber ?? '–'} />
           <Field label={`Letzte ${birthWord}`} value={f.last_birth ? `${fmtDate(f.last_birth)} (${f.days_since_birth} T.)` : '–'} />
           <Field label="Belegungen seither" value={f.last_birth ? f.services_since_birth : '–'} />
-          <Field label={`Erwartete ${birthWord}`} value={fmtDate(f.expected_birth)} />
+          <Field
+            label={`Erwartete ${birthWord}`}
+            value={
+              f.expected_birth && ctx.gestationShift ? (
+                <>
+                  {fmtDate(f.expected_birth)} <span className="font-normal text-gray-600">({shiftText(ctx.gestationShift, f.expected_birth, fmtDate)})</span>
+                </>
+              ) : (
+                fmtDate(f.expected_birth)
+              )
+            }
+          />
           <Field label={`Ø ${intervalWord}`} value={f.mean_interval != null ? `${Math.round(f.mean_interval)} T.` : '–'} />
           <Field label="Ø Rastzeit" value={f.mean_first_service != null ? `${Math.round(f.mean_first_service)} T.` : '–'} />
           <Field label="Belegungen je Trächtigkeit" value={round(f.services_per_conception, 1)} />

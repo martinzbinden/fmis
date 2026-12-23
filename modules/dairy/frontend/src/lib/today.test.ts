@@ -28,4 +28,35 @@ describe('expectedBirths', () => {
     expect(expectedBirths(input, 'sheep', '2026-11-01')).toHaveLength(1) // 22.10.
     expect(expectedBirths(input, 'sheep', '2026-11-10')).toHaveLength(0)
   })
+
+  // Tragzeit nach Vaterrasse (lib/gestationHint.ts): drei frühere Abkalbungen je 290 Tage nach der Belegung
+  const history = {
+    matings: ['k1', 'k2', 'k3'].map((id) => ({ animal_id: id, service_date: '2025-02-01', service_to: null, sire_breed: '60' })),
+    births: ['k1', 'k2', 'k3'].map((id) => ({ dam_id: id, birth_date: '2025-11-18' })),
+  }
+  it('Rindvieh: Hinweis zur Vaterrasse, Termin bleibt bei 283 Tagen', () => {
+    const input = {
+      animals: [a('1'), a('2'), a('3')],
+      matings: [
+        ...history.matings,
+        { animal_id: '1', service_date: '2026-03-30', service_to: null, sire_breed: '60' },
+        { animal_id: '2', service_date: '2026-03-31', service_to: null, sire_breed: 'BS' }, // Rasse ohne Abkalbungen
+        { animal_id: '3', service_date: '2026-03-25', service_to: '2026-04-05', sire_breed: '60' }, // Zeitraum
+      ],
+      births: history.births,
+      checks: [],
+    }
+    const out = expectedBirths(input, 'cattle', '2026-12-28')
+    expect(out.map((e) => [e.animal.id, e.from, e.shift ?? null])).toEqual([
+      ['3', '2027-01-02', null],
+      ['1', '2027-01-07', { breed: '60', days: 7, mean: 290, n: 3 }],
+      ['2', '2027-01-08', null],
+    ])
+  })
+  it('Schafe: nie ein Hinweis', () => {
+    const input = { animals: [a('1')], matings: [...history.matings, { animal_id: '1', service_date: '2026-06-10', service_to: null, sire_breed: '60' }], births: history.births, checks: [] }
+    const out = expectedBirths(input, 'sheep', '2026-11-01')
+    expect(out).toHaveLength(1)
+    expect(out[0].shift ?? null).toBeNull()
+  })
 })

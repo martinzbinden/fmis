@@ -5,6 +5,7 @@ import type { ChartTipData } from '@fmis/core/chartTip'
 import { breedingBadge, type BoardCard } from './board'
 import { GESTATION_DAYS, type Species } from './fertility'
 import { addDays, daysBetween } from './format'
+import { likelyBirth, shiftShort, shiftText, type GestationShift } from './gestationHint'
 import { METHOD_LABEL } from './carcassValue'
 import { buildCurve, lastSegment } from './lambCurve'
 import { gainLevel, type GainLevel, type GainLimits } from './lambGainLimits'
@@ -91,11 +92,18 @@ export interface DueInfo extends FieldText {
   /** Tage bis zur Geburt (negativ = überfällig) */
   days: number | null
   overdue: boolean
+  /** Rindvieh, Termin aus der Belegung: die Vaterrasse trug bisher kürzer oder länger (lib/gestationHint.ts) */
+  shift?: GestationShift | null
+  /** Termin nach der Tragzeit der Vaterrasse (nur mit `shift`) */
+  likely?: string | null
+  /** Erklärzeile zu `shift` (aufgeklappte Karte; steht auch in `tip`) */
+  shiftNote?: string | null
 }
 
 /** Erwartete Geburt für weibliche Tiere: aus der Belegung (+ Tragzeit), sonst aus einer Untersuchung mit Wochen.
- * Männliche: null. Ohne Grundlage «–». */
-export function dueInfo(c: Pick<BoardCard, 'sex' | 'expectedBirth' | 'pregnancy' | 'lastService' | 'lastBirth'>, species: Species, today: string): DueInfo | null {
+ * Männliche: null. Ohne Grundlage «–». Datum, Tage und «überfällig» rechnen immer mit der festen Tragzeit; trug die
+ * Vaterrasse auf dem Betrieb bisher anders (Rindvieh), steht das in Klammern nach dem Datum: «07.01. (+7 T.) · …». */
+export function dueInfo(c: Pick<BoardCard, 'sex' | 'expectedBirth' | 'pregnancy' | 'lastService' | 'lastBirth' | 'gestationShift'>, species: Species, today: string): DueInfo | null {
   if (c.sex === 'm' || c.sex === 'k') return null
   const badge = breedingBadge(c, today)
   const p = c.pregnancy
@@ -110,12 +118,17 @@ export function dueInfo(c: Pick<BoardCard, 'sex' | 'expectedBirth' | 'pregnancy'
   const days = daysBetween(today, date)
   const overdue = days < 0
   const when = overdue ? `überfällig ${-days} T.` : days === 0 ? 'heute' : `in ${days} T.`
+  // nur, wenn der Termin aus der Belegung stammt (nicht aus den Wochen der Untersuchung)
+  const shift = species === 'cattle' && c.expectedBirth && c.lastService ? (c.gestationShift ?? null) : null
+  const shiftNote = shift ? shiftText(shift, date, dmy) : null
   const tip = [
     `Erwartet am ${dmy(date)} (${overdue ? `seit ${-days} Tagen überfällig` : days === 0 ? 'heute' : `in ${days} Tagen`})`,
     c.expectedBirth && c.lastService ? `Aus der Belegung vom ${dmy(c.lastService.date)} + ${GESTATION_DAYS[species]} Tage Tragzeit` : `Aus der Untersuchung vom ${dmy(p!.date)} (${p!.weeks} Wochen trächtig)`,
+    shiftNote,
     p?.result === 'ja' ? `Trächtig untersucht am ${dmy(p.date)}` : 'Nur belegt, nicht untersucht',
-  ]
-  return { text: `${dmShort(date, today)} · ${when} · ${basis}`, tip, date, days, overdue }
+  ].filter((x): x is string => !!x)
+  // kurz «(+7 T.)» statt «(eher 14.01.)»: mit Jahreszahl im Datum passt nur das bei 375 px auf eine Zeile
+  return { text: `${dmShort(date, today)}${shift ? ` (${shiftShort(shift)})` : ''} · ${when} · ${basis}`, tip, date, days, overdue, shift, likely: shift ? likelyBirth(date, shift) : null, shiftNote }
 }
 
 // ---------- Gewicht und Tageszunahme ----------

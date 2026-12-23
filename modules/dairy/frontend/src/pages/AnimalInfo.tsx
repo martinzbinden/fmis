@@ -32,6 +32,7 @@ import { fmtInbreeding, inbreedingClass } from '../lib/inbreeding'
 import { rankLambs } from '../lib/lambSelection'
 import { loadLambSelection } from '../lib/lambSelectionData'
 import { fmtAge, fmtDate, isoDate, localTodayIso, num } from '../lib/format'
+import { likelyBirth, shiftText } from '../lib/gestationHint'
 import { AnimalListPanel } from '../components/AnimalPicker'
 import { matchAnimals, METHOD_LABEL, RESULT_LABEL, uniqueMatch } from '../lib/pregnancy'
 import { nameAndBirthMatch, parseAnimalQuery } from '@fmis/core/animalQuery'
@@ -448,6 +449,12 @@ export default function AnimalInfo({ moduleKey, embedded = false }: { moduleKey:
                     </Line>
                     <Line>{lastService.sire_name ?? lastService.sire_key ?? `${word.sire} ?`}</Line>
                     {ctx.fertility.expected_birth && <Line>erw. {word.birth} {fmtDate(ctx.fertility.expected_birth)}</Line>}
+                    {/* Vaterrasse trug auf dem Betrieb bisher kürzer oder länger (lib/gestationHint.ts) */}
+                    {ctx.fertility.expected_birth && ctx.gestationShift && (
+                      <div className="text-xs leading-snug text-gray-600" title={shiftText(ctx.gestationShift, ctx.fertility.expected_birth, fmtDate)}>
+                        eher {fmtDate(likelyBirth(ctx.fertility.expected_birth, ctx.gestationShift))}: Vaterrasse {ctx.gestationShift.breed} Ø {ctx.gestationShift.mean} T. ({ctx.gestationShift.n} Abkalbungen)
+                      </div>
+                    )}
                   </>
                 ) : (
                   <Line>{lastBirth ? `seit der ${word.birth} keine` : 'keine'}</Line>

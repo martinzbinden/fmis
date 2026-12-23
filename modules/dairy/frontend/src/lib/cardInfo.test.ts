@@ -60,6 +60,46 @@ describe('dueInfo', () => {
     expect(dueInfo({ ...base, expectedBirth: '2027-02-28', lastService: service, pregnancy: { result: 'nein', date: '2026-11-20', examiner: null, method: null, weeks: null } }, 'sheep', TODAY)?.text).toBe('– (leer)')
     expect(dueInfo({ ...base, sex: 'm' }, 'sheep', TODAY)).toBeNull()
   })
+
+  // Tragzeit nach Vaterrasse (lib/gestationHint.ts): nur Rindvieh, nur wenn der Termin aus der Belegung stammt
+  const kb = { date: '2026-03-30', to: null, kind: 'kb' as const, sire: 'Teststier', sireBreed: '60', daysAgo: 261 }
+  const longer = { breed: '60', days: 7, mean: 290, n: 4 }
+  it('Rindvieh ohne Hinweis: wie bisher', () => {
+    const d = dueInfo({ ...base, expectedBirth: '2027-01-07', lastService: kb, gestationShift: null }, 'cattle', TODAY)!
+    expect(d.text).toBe('07.01.2027 · in 22 T. · belegt')
+    expect(d.tip).toEqual(['Erwartet am 07.01.2027 (in 22 Tagen)', 'Aus der Belegung vom 30.03.2026 + 283 Tage Tragzeit', 'Nur belegt, nicht untersucht'])
+    expect(d.shift ?? null).toBeNull()
+    expect(dueInfo({ ...base, expectedBirth: '2027-01-07', lastService: kb }, 'cattle', TODAY)!.text).toBe(d.text)
+  })
+  it('Vaterrasse trägt länger: Klammer nach dem Datum, Termin und Tage bleiben bei 283', () => {
+    const d = dueInfo({ ...base, expectedBirth: '2027-01-07', lastService: kb, gestationShift: longer }, 'cattle', TODAY)!
+    expect(d.text).toBe('07.01.2027 (+7 T.) · in 22 T. · belegt')
+    expect(d).toMatchObject({ date: '2027-01-07', days: 22, overdue: false, likely: '2027-01-14' })
+    expect(d.tip).toEqual([
+      'Erwartet am 07.01.2027 (in 22 Tagen)',
+      'Aus der Belegung vom 30.03.2026 + 283 Tage Tragzeit',
+      'Vaterrasse 60: bisher Ø 290 Tage Tragzeit (4 Abkalbungen) – eher um den 14.01.2027',
+      'Nur belegt, nicht untersucht',
+    ])
+    expect(d.shiftNote).toBe(d.tip[2])
+  })
+  it('Vaterrasse trägt kürzer, überfällig nach 283 Tagen', () => {
+    const d = dueInfo({ ...base, expectedBirth: '2026-12-14', lastService: { ...kb, date: '2026-03-06', sireBreed: 'JE' }, gestationShift: { breed: 'JE', days: -5, mean: 278, n: 3 } }, 'cattle', TODAY)!
+    expect(d.text).toBe('14.12. (−5 T.) · überfällig 2 T. · belegt')
+    expect(d.likely).toBe('2026-12-09')
+    expect(d.tip).toContain('Vaterrasse JE: bisher Ø 278 Tage Tragzeit (3 Abkalbungen) – eher um den 09.12.2026')
+  })
+  it('Termin aus der Untersuchung mit Wochen: kein Hinweis', () => {
+    const d = dueInfo({ ...base, lastService: null, gestationShift: longer, pregnancy: { result: 'ja', date: '2026-12-01', examiner: null, method: 'ultraschall', weeks: 30 } }, 'cattle', TODAY)!
+    expect(d.text).not.toContain('(')
+    expect(d.shift ?? null).toBeNull()
+  })
+  it('Schafe unverändert, auch wenn ein Hinweis mitkäme', () => {
+    const d = dueInfo({ ...base, expectedBirth: '2027-02-28', lastService: service, gestationShift: longer }, 'sheep', TODAY)!
+    expect(d.text).toBe('28.02.2027 · in 74 T. · belegt')
+    expect(d.tip).toHaveLength(3)
+    expect(d.shift ?? null).toBeNull()
+  })
 })
 
 const lamb = (p: Partial<Lamb> = {}): Lamb => ({

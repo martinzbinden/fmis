@@ -7,6 +7,7 @@ import type { FieldDef, FilterDef } from '@fmis/core/filters/filterModel'
 import { presetFilter } from '@fmis/core/filters/useSavedFilters'
 import { cullingReasons, reasonScore, type CullingReason, type CullingThresholds } from './culling'
 import type { Species } from './fertility'
+import type { GestationShift } from './gestationHint'
 import { cullingInput, type AnimalContext, type LactationTest, type SccLevel } from './herdContext'
 import type { LactationLevel, TrendDirection } from './lactationTrend'
 import type { DamMilk } from './lambMilk'
@@ -44,7 +45,10 @@ export interface BoardCard {
   pregnancy: PregnancyStatus | null
   expectedBirth: string | null
   /** letzte Belegung (KB oder Natursprung, bei Bockzeit mit Ende `to`), auch vor der letzten Geburt; null ohne */
-  lastService?: { date: string; to: string | null; kind: 'kb' | 'natursprung' | null; sire: string | null; daysAgo: number } | null
+  lastService?: { date: string; to: string | null; kind: 'kb' | 'natursprung' | null; sire: string | null; /** Vaterrasse (Code wie gespeichert) */ sireBreed?: string | null; daysAgo: number } | null
+  /** Rindvieh: Vaterrasse der Belegung trug auf dem Betrieb bisher kürzer oder länger (lib/gestationHint.ts); der Termin
+   * `expectedBirth` bleibt bei der festen Tragzeit */
+  gestationShift?: GestationShift | null
   /** Belegungen seit der letzten Geburt (ohne Geburt: alle) */
   servicesSinceBirth?: number
   lastBirth: string | null
@@ -160,8 +164,9 @@ export function buildCards(input: BoardInput): BoardCard[] {
       expectedBirth: ctx.fertility.expected_birth,
       lastService: (() => {
         const m = ctx.matings.at(-1)
-        return m ? { date: m.service_date, to: m.service_to, kind: m.kind, sire: m.sire_name || m.sire_ear_tag || null, daysAgo: daysBetween(m.service_to && m.service_to < input.today ? m.service_to : m.service_date, input.today) } : null
+        return m ? { date: m.service_date, to: m.service_to, kind: m.kind, sire: m.sire_name || m.sire_ear_tag || null, sireBreed: m.sire_breed ?? null, daysAgo: daysBetween(m.service_to && m.service_to < input.today ? m.service_to : m.service_date, input.today) } : null
       })(),
+      gestationShift: ctx.gestationShift ?? null,
       servicesSinceBirth: ctx.fertility.services_since_birth,
       lastBirth: ctx.fertility.last_birth,
       daysSinceBirth: ctx.fertility.days_since_birth,

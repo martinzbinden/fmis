@@ -9,6 +9,7 @@
 
 import type { Species } from './fertility'
 import { addDays, daysBetween } from './format'
+import type { GestationShift } from './gestationHint'
 import type { Lamb } from './lambs'
 import type { ExpectedBirth, TodayAnimal } from './today'
 import type { StallRules } from './stallRules'
@@ -59,6 +60,8 @@ export interface HintItem {
   due: string
   /** erwartete Geburt (Trockenstellen) */
   expected?: string
+  /** Rindvieh: Vaterrasse trug bisher kürzer oder länger; `due` und `expected` bleiben bei der festen Tragzeit */
+  shift?: GestationShift | null
 }
 
 export interface StallHint {
@@ -114,7 +117,7 @@ export function buildStallHints(input: StallInput): StallHint[] {
     for (const e of expected) {
       if (dryIds.has(e.animal.id)) continue
       const due = addDays(e.from, -rules.trockenDays)
-      if (due <= soon) add('trockenstellen', { key: e.animal.id, lamb: null, animal: e.animal, due, expected: e.from })
+      if (due <= soon) add('trockenstellen', { key: e.animal.id, lamb: null, animal: e.animal, due, expected: e.from, shift: e.shift ?? null })
     }
   }
 

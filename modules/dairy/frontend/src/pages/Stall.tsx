@@ -12,6 +12,7 @@ import { undoAction } from '@fmis/core/undo'
 import { useQuery } from '../hooks/useQuery'
 import { completeReminder, dueText } from '../lib/reminders'
 import { addDays, fmtDate, localTodayIso } from '../lib/format'
+import { likelyBirth } from '../lib/gestationHint'
 import { speciesOf } from '../lib/species'
 import { lambTitle, loadStall, saveDecisions, type StallData } from '../lib/stallData'
 import { buildFeedingPlan, buildStallHints, dueState, type DecisionStep, type DecisionValue, type HintItem, type HintKind, type PhaseKey, type StallHint } from '../lib/stallCalendar'
@@ -437,7 +438,7 @@ function ItemRow({ item, data, today, checked, onToggle, focused, onFocus }: { i
         <span className="block min-w-0 font-medium text-gray-900">{l ? <LambTag lamb={l} title={title} moduleKey="" link={false} className="block truncate" /> : <AnimalTag animal={item.animal!} />}</span>
         <span className={`block text-sm ${state === 'ueberfaellig' ? 'font-semibold text-red-700' : 'text-gray-600'}`}>
           {l ? `${l.ageDays} T.${l.litter > 1 ? ` · Wurf ${l.litter}` : ''} · ` : ''}
-          {item.expected ? `erw. ${fmtDate(item.expected)} · ` : ''}
+          {item.expected ? `erw. ${fmtDate(item.expected)}${item.shift ? ` (eher ${fmtDate(likelyBirth(item.expected, item.shift))}, Vaterrasse ${item.shift.breed})` : ''} · ` : ''}
           {dueText(item.due, today)}
         </span>
       </button>

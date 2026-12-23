@@ -7,6 +7,7 @@ import { animalText } from '@fmis/core/earTag'
 import { tierInfoPath } from '../lib/animalLinks'
 import { areaLabel, breedingBadge, choiceValue, SEX_LABEL, litterOfCard, type BoardCard } from '../lib/board'
 import { fmtAge, fmtDate } from '../lib/format'
+import { likelyBirth, shiftText } from '../lib/gestationHint'
 import { RESULT_LABEL, METHOD_LABEL } from '../lib/pregnancy'
 import { speciesTerms } from '../lib/species'
 import { meatBarColor, meatBarMax, meatBarPercent, meatDerivation, meatShort, type MeatLimit, type MeatValue } from '../lib/meatValue'
@@ -404,7 +405,8 @@ export default function BoardCardView({
             ) : (
               <Row k="Ergebnis" v={card.sex === 'w' ? `seit der letzten ${terms.calving} nicht untersucht` : '–'} />
             )}
-            {card.expectedBirth && <Row k="Erwartete Geburt" v={fmtDate(card.expectedBirth)} />}
+            {card.expectedBirth && <Row k="Erwartete Geburt" v={`${fmtDate(card.expectedBirth)}${card.gestationShift ? ` (eher ${fmtDate(likelyBirth(card.expectedBirth, card.gestationShift))})` : ''}`} />}
+            {card.expectedBirth && card.gestationShift && <p className="text-[0.73rem] text-gray-600">{shiftText(card.gestationShift, card.expectedBirth, fmtDate)}</p>}
           </Section>
 
           <Section title={terms.calving}>
@@ -557,6 +559,8 @@ function CardProps({
           <span className={`text-right font-medium ${d.overdue ? 'rounded bg-red-100 px-1 font-semibold text-red-900' : d.missing ? 'font-normal text-gray-600' : 'text-gray-900'}`}>{d.text}</span>
         </div>,
       )
+    // aufgeklappt ausgeschrieben, was die Klammer «(+7 T.)» meint (am Handy gibt es keinen Tooltip)
+    if (d?.shiftNote && expanded) rows.push(<div key="dueTip" className="text-[0.73rem] font-normal text-gray-600">{d.shiftNote}</div>)
   }
   // Wägung, Gehalte und Verlauf zuoberst: danach wird beim Melken und Galtstellen entschieden
   if (has('weighings')) {

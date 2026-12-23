@@ -113,6 +113,12 @@ describe('Trockenstellen', () => {
     expect(hintOf('trockenstellen', run([], [], 'cattle', { expected: exp, dryIds: new Set(['k1']) }))).toEqual([])
     expect(hintOf('trockenstellen', run([], [], 'cattle', { expected: [{ animal, from: '2026-09-01', to: '2026-09-01' }] }))).toEqual([])
   })
+  it('Hinweis zur Vaterrasse reist mit, der Tag zum Trockenstellen bleibt', () => {
+    const shift = { breed: '60', days: 7, mean: 290, n: 4 }
+    const item = (s?: typeof shift) => run([], [], 'cattle', { expected: [{ animal, from: '2026-06-17', to: '2026-06-17', shift: s }] }).find((h) => h.kind === 'trockenstellen')!.items[0]
+    expect(item(shift)).toMatchObject({ due: item().due, expected: '2026-06-17', shift })
+    expect(item().shift).toBeNull()
+  })
 })
 
 describe('dueState', () => {

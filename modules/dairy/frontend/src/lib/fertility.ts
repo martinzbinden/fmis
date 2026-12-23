@@ -24,6 +24,8 @@ export interface MatingEvent {
   kind: 'kb' | 'natursprung' | null
   sire_key: string | null
   sire_name: string | null
+  /** Vaterrasse (Code wie gespeichert); für den Tragzeit-Hinweis (lib/gestationHint.ts) */
+  sire_breed?: string | null
 }
 
 export interface FertilityCycle {

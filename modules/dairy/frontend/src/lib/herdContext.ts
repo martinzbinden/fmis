@@ -5,7 +5,8 @@
 // den aktuellen Bestand kannte.
 
 import type { PGlite } from '@electric-sql/pglite'
-import { computeFertility, type FertilityStatus, type MatingEvent, type Species } from './fertility'
+import { computeFertility, GESTATION_DAYS, type FertilityStatus, type MatingEvent, type Species } from './fertility'
+import { gestationBySireBreed, loadPedigreeBreeds, serviceShift, sireBreedOf, type GestationShift } from './gestationHint'
 import { computeHerdPerformance, geoMean, type PerformanceMetrics } from './herdPerformance'
 import { isoDate, num } from './format'
 import { notSupersededSql } from './journal'
@@ -78,6 +79,9 @@ export interface AnimalContext {
   ageMonths: number | null
   /** Zellzahl je Laktation: geometrisches Mittel der Proben (Tsd./ml), aufsteigend nach Laktation */
   sccByLactation: SccLevel[]
+  /** Rindvieh, mit erwarteter Geburt aus einer Belegung: die Vaterrasse trug auf dem Betrieb bisher kürzer oder länger
+   * (lib/gestationHint.ts); null = kein Hinweis */
+  gestationShift?: GestationShift | null
 }
 
 /** Milchprüfung der laufenden Laktation (Karte: Felder «Letzte Wägung», «Gehalte», «Milch dieser Laktation») */
@@ -168,7 +172,7 @@ export function lactationTrends(tests: (Record<string, unknown> & { animal_id: s
 
 export async function loadHerdContext(pg: PGlite, species: Species, today: string): Promise<Map<string, AnimalContext>> {
   const yearAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 365 * 86_400_000).toISOString().slice(0, 10)
-  const [animals, lactations, tests, births, offspring, matings, bvs, health, pregnancy] = await Promise.all([
+  const [animals, lactations, tests, births, offspring, matings, bvs, health, pregnancy, pedigreeBreeds] = await Promise.all([
     pg.query<Animal>('select * from animals where deleted_at is null'),
     pg.query<Record<string, unknown>>(
       'select animal_id, lactation_number, closure_type, milk_kg, fat_kg, protein_kg, days_in_milk, calving_date from lactations where deleted_at is null',
@@ -188,6 +192,8 @@ export async function loadHerdContext(pg: PGlite, species: Species, today: strin
       [yearAgo],
     ),
     pg.query<PregnancyCheck>('select * from pregnancy_checks where deleted_at is null'),
+    // Vaterrasse von Hand erfasster Belegungen (Tragzeit-Hinweis, nur Rindvieh)
+    species === 'cattle' ? loadPedigreeBreeds(pg) : new Map<string, string>(),
   ])
 
   const byAnimal = <T>(rows: T[], key: (r: T) => string) => {
@@ -221,21 +227,28 @@ export async function loadHerdContext(pg: PGlite, species: Species, today: strin
     (b) => b.dam_id,
   )
   const conceptionByBirth = new Map(births.rows.map((b) => [String(b.id), isoDate(b.conception_date)]))
-  const matingsByAnimal = byAnimal(
-    matings.rows.map((m): MatingRow & { animal_id: string } => ({
-      id: String(m.id),
-      animal_id: String(m.animal_id),
-      service_date: isoDate(m.service_date)!,
-      service_to: isoDate(m.service_to),
-      kind: (m.kind as MatingEvent['kind']) ?? null,
-      seq: num(m.seq),
-      sire_key: (m.sire_key as string) ?? null,
-      sire_ear_tag: (m.sire_ear_tag as string) ?? null,
-      sire_name: (m.sire_name as string) ?? null,
-      source: String(m.source),
-    })),
-    (m) => m.animal_id,
-  )
+  const matingRows = matings.rows.map((m): MatingRow & { animal_id: string } => ({
+    id: String(m.id),
+    animal_id: String(m.animal_id),
+    service_date: isoDate(m.service_date)!,
+    service_to: isoDate(m.service_to),
+    kind: (m.kind as MatingEvent['kind']) ?? null,
+    seq: num(m.seq),
+    sire_key: (m.sire_key as string) ?? null,
+    sire_ear_tag: (m.sire_ear_tag as string) ?? null,
+    sire_name: (m.sire_name as string) ?? null,
+    sire_breed: sireBreedOf(m, pedigreeBreeds),
+    source: String(m.source),
+  }))
+  const matingsByAnimal = byAnimal(matingRows, (m) => m.animal_id)
+  // Tragzeit je Vaterrasse aus den eigenen Abkalbungen: einmal je Laden, nur Rindvieh
+  const gestation =
+    species === 'cattle'
+      ? gestationBySireBreed(
+          births.rows.map((b) => ({ dam_id: String(b.dam_id), birth_date: isoDate(b.birth_date)!, conception_date: isoDate(b.conception_date) })),
+          matingRows,
+        )
+      : null
   const lactationsByAnimal = byAnimal(lactations.rows, (l) => String(l.animal_id))
   const healthByAnimal = byAnimal(health.rows, (h) => h.animal_id)
   const testsByAnimal = byAnimal(tests.rows, (t) => t.animal_id)
@@ -322,6 +335,7 @@ export async function loadHerdContext(pg: PGlite, species: Species, today: strin
       pregnancy: latestPregnancy(checksByAnimal.get(a.id) ?? [], lastBirth),
       ageMonths: animal.birth_date ? monthsBetween(animal.birth_date, today) : null,
       sccByLactation: sccByLactation(testsByAnimal.get(a.id) ?? []),
+      gestationShift: fertility.expected_birth ? serviceShift(fertility.last_service, gestation, GESTATION_DAYS[species]) : null,
     })
   }
   return out
