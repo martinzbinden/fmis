@@ -25,11 +25,11 @@ const YOUNG_LOOK: Record<YoungState, string> = { saugt: '', eimer: 'opacity-30',
 
 /** Der letzte Wurf in einer Tabellenzeile (Milchwägung): je Junges ein Lamm, kräftig = saugt noch, blass = abgesetzt
  * (oder am Eimer), blass und rot durchgestrichen = tot. */
-export function LitterLambs({ litter, sheep, width = 17 }: { litter: LitterInfo; sheep: boolean; width?: number }) {
+export function LitterLambs({ litter, sheep, width = 17, maxWidth }: { litter: LitterInfo; sheep: boolean; width?: number; maxWidth?: number }) {
   const W = width
   const n = litter.young.length
   // höchstens so breit wie sechs Säulen darüber: grosse Würfe rücken zusammen
-  const shift = n > 1 ? Math.min(0, (Math.round(W * 3.9) - W * n) / (n - 1)) : 0
+  const shift = n > 1 ? Math.min(0, ((maxWidth ?? Math.round(W * 3.9)) - W * n) / (n - 1)) : 0
   return (
     <span role="img" aria-label={litterText(litter, sheep)} className="flex items-center">
       {litter.young.map((y, i) => (

@@ -98,13 +98,16 @@ export async function loadMilkHistory(pg: PGlite, animalIds: string[], beforeDat
   return out
 }
 
-/** Sternfarben je gewählter Merkliste (Reihenfolge der Listen); Text- und Rahmenfarbe für die Legende über der Tabelle. */
+/** Farbe des Sterns «Lämmer weg» (lib/milkRowInfo.ts lambsGone), er kommt von selbst und braucht keine Merkliste */
+export const GONE_COLOR = { text: 'text-amber-600', border: 'border-amber-500', bg: 'bg-amber-50' } as const
+
+/** Sternfarben je gewählter Merkliste (Reihenfolge der Listen, ohne die Farbe von «Lämmer weg»); Text- und Rahmenfarbe für die Legende über der Tabelle. */
 export const HIGHLIGHT_COLORS = [
-  { text: 'text-amber-500', border: 'border-amber-500', bg: 'bg-amber-50' },
   { text: 'text-sky-600', border: 'border-sky-600', bg: 'bg-sky-50' },
   { text: 'text-rose-600', border: 'border-rose-600', bg: 'bg-rose-50' },
   { text: 'text-violet-600', border: 'border-violet-600', bg: 'bg-violet-50' },
   { text: 'text-emerald-600', border: 'border-emerald-600', bg: 'bg-emerald-50' },
+  { text: 'text-slate-600', border: 'border-slate-600', bg: 'bg-slate-50' },
 ] as const
 
 export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number]

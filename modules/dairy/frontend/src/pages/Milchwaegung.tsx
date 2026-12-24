@@ -24,7 +24,7 @@ import { inTransaction } from '../db/transaction'
 import { notSupersededSql } from '../lib/journal'
 import { MILK_UNTIL_SQL } from '../lib/treatments'
 import NumberInput from '@fmis/core/NumberInput'
-import { activeLists, alertSummary, earTagParts, highlightColors, highlightLegend, highlightMap, lastMilk, loadMilkHistory, newAlerts, type HighlightColor, type MilkDay } from '../lib/milkHighlight'
+import { activeLists, alertSummary, earTagParts, GONE_COLOR, highlightColors, highlightLegend, highlightMap, lastMilk, loadMilkHistory, newAlerts, type HighlightColor, type MilkDay } from '../lib/milkHighlight'
 import { loadWatchlists, removeEntry, type Watchlist, type WatchlistEntry } from '../lib/watchlists'
 import { isBusy, isUnreachable, quality, readerStatus, type SessionState } from '../lib/milkReader'
 import DeviceGroupsDialog, { ListDownIcon } from '../components/DeviceGroupsDialog'
@@ -34,7 +34,7 @@ import LactationSpark from '../components/LactationSpark'
 import ChartTip, { type ChartTipData } from '@fmis/core/ChartTip'
 import { sparkTip } from '../lib/cardInfo'
 import { LitterLambs } from '../components/NursingLambs'
-import { lactationDataStamp, litterText, loadLactationBars, loadLitters, type LactationBars, type LitterInfo } from '../lib/milkRowInfo'
+import { lactationDataStamp, lambsGone, lambsGoneText, LAMBS_GONE_DAYS, litterText, loadLactationBars, loadLitters, type LactationBars, type LambsGone, type LitterInfo } from '../lib/milkRowInfo'
 import HoldButton from '../components/HoldButton'
 import { lightText, milkLight, skipsWeighing, type Light, type LightRules, type MilkLight } from '../lib/milkLight'
 import { DEFAULT_MILK_RULES, groupMilkRules, sameMilkRules, type MilkRules } from '@fmis/tiere/lib/milkRules'
@@ -311,6 +311,24 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const daySlots = banks.flatMap((b) => b.slots.map((sl) => ({ bank: b.bank.bank_number, slot: sl })))
   const dayAnimalIds = useMemo(() => [...new Set(daySlots.flatMap((x) => (x.slot.animal_id ? [x.slot.animal_id] : [])))].sort(), [daySlots])
   const { data: litters } = useQuery((db) => loadLitters(db, dayAnimalIds, date), [dayAnimalIds.join(','), date])
+  // Stern «Lämmer weg» (Schafe): kommt von selbst aus den Absetzdaten, auf allen Geräten gleich
+  const goneOf = useMemo(() => {
+    const out = new Map<string, LambsGone>()
+    if (species !== 'sheep') return out
+    for (const sl of shownBank?.slots ?? []) {
+      const g = sl.animal_id ? lambsGone(litters?.get(sl.animal_id), date) : null
+      if (g) out.set(sl.id, g)
+    }
+    return out
+  }, [shownBank, litters, date, species])
+  const gonePlaces = (all: boolean) =>
+    (shownBank?.slots ?? [])
+      .filter((sl) => goneOf.get(sl.id)?.all === all)
+      .map((sl) => sl.position)
+      .sort((a, b) => a - b)
+      .join(', ')
+  const goneAll = gonePlaces(true)
+  const gonePart = gonePlaces(false)
   // Wägeregeln je Tier: die seiner Tiergruppe am Tag der Wägung, ohne Gruppe (oder Gruppen nicht lesbar) die Vorgaben
   const rulesOf = useCallback(
     (animalId: string | null): MilkRules => {
@@ -1050,8 +1068,23 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       )}
 
       {/* Legende der sichtbaren Hervorhebungen: bleiben stehen, je Liste eine kleine Zeile direkt über der Tabelle (hinaufscrollen) */}
-      {hlLegend.length > 0 && (
+      {(hlLegend.length > 0 || goneOf.size > 0) && (
         <div className="space-y-0.5" aria-live="polite">
+          {goneOf.size > 0 && (
+            <p className={`rounded border-l-4 px-2 py-0.5 text-sm font-semibold text-gray-900 ${GONE_COLOR.border} ${GONE_COLOR.bg}`}>
+              {goneAll && (
+                <span>
+                  <span className={`mr-1 ${GONE_COLOR.text}`}>★</span>Lämmer weg: Platz {goneAll}
+                </span>
+              )}
+              {goneAll && gonePart && ' · '}
+              {gonePart && (
+                <span>
+                  <span className={`mr-1 ${GONE_COLOR.text}`}>☆</span>zum Teil weg: Platz {gonePart}
+                </span>
+              )}
+            </p>
+          )}
           {hlLegend.map((l) => {
             const c = hlColors.get(l.name)
             return (
@@ -1095,7 +1128,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         </button>
       )}
             {shownBank ? (
-        <BankTable key={shownBank.bank.id} moduleKey={moduleKey} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} history={milkHistory ?? undefined} bars={bars} litters={litters ?? undefined} lights={lights} onMark={canMark ? setMarkFor : undefined} />
+        <BankTable key={shownBank.bank.id} moduleKey={moduleKey} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} gone={goneOf} history={milkHistory ?? undefined} bars={bars} litters={litters ?? undefined} lights={lights} onMark={canMark ? setMarkFor : undefined} />
       ) : (
         <p className="text-center text-sm text-gray-500">
           {session?.active ? 'Warte auf die erste Lesung…' : 'Leser verbinden, Ohrmarken holen oder unten manuell aufnehmen.'}
@@ -1348,7 +1381,7 @@ function MilkingSettingsPanel({
       {species === 'sheep' && <GroupRulesSection herd={herd} onSaved={onRulesSaved} />}
       <fieldset className="pt-2">
         <legend className="text-sm font-semibold text-gray-800">Hervorheben</legend>
-        <p className="text-xs text-gray-600">Tiere dieser Merklisten werden in der Tabelle der Plätze farbig markiert (z.B. Mütter nach dem Absetzen).</p>
+        <p className="text-xs text-gray-600">Tiere dieser Merklisten werden in der Tabelle der Plätze farbig markiert{species === 'sheep' ? '. Den gelben Stern «Lämmer weg» gibt es von selbst, dafür braucht es keine Liste.' : '.'}</p>
         {lists.length === 0 && <p className="py-2 text-sm text-gray-500">Keine Merklisten vorhanden.</p>}
         {lists.map((l) => (
           <label key={l.id} className="flex min-h-11 items-center gap-3 text-sm text-gray-800">
@@ -1413,6 +1446,9 @@ function MilkingGuide({ plural, rules, onClose }: { plural: string; rules: Light
         ? `Grün = wägen (Laktationstag ${rules.fromDayNursing} bis ${rules.lightTo}${rules.fromDay > rules.fromDayNursing ? `, ohne saugendes Lamm erst ab Tag ${rules.fromDay}` : ''}). Gelb = evtl. wägen (ausserhalb). Rot = nicht wägen: galt, oder es saugen noch Lämmer vor Tag ${rules.fromDayNursing}. Die Grenzen sind Wägeregeln der Tiergruppe. Antippen zeigt den Grund, eine Menge eintragen geht immer.`
         : 'Rot = nicht wägen: galt oder von Hand so gesetzt. Antippen zeigt den Grund.'],
     ['👆', 'Aktionen zum Tier', 'Zeile antippen. Unter den Knöpfen für die Milch: «Nicht wägen» (Ampel rot), «Markieren» (Merkliste, z.B. Galtstellen), «Notiz» (kommt ins Journal des Tiers) und «Entfernen» (falsch gelesen, die folgenden rücken nach).'],
+    ...(rules
+      ? ([['★', 'Lämmer weg', `Gelber Stern neben der Platznummer: der Mutter wurden in den letzten ${LAMBS_GONE_DAYS} Tagen alle Lämmer weggenommen. Leerer Stern ☆: nur ein Teil, es ist noch eines bei ihr. Kommt von selbst aus dem Absetzen, ohne Merkliste. Antippen zeigt seit wann.`]] as [string, string, string][])
+      : []),
     ['📊', 'Laktationen und Wurf', `Säulen: Milch je Laktation gegen die Herde, rote Linie: Zellzahl (wie auf den Karten). Darunter die Jungen des letzten Wurfs: kräftig = saugt noch, blass = abgesetzt, rot durchgestrichen = tot. Antippen zeigt die Zahlen.`],
     ['✍️', 'Fehlt ein Tier?', 'Unter dem Seitenwähler Laufnummer und Platz (1–12) eintragen, «Aufnehmen». Die folgenden rutschen nach. Ist die Bank voll, steht das Feld weiter unten, nach «Stand der Wägung» (Überbelegung).'],
     ['➕', 'Nächste Bank', 'Im Seitenwähler unter der Tabelle «+»: schliesst die Bank und öffnet eine neue, leere. Mit den Zahlen davor springst du zu früheren Bänken des Tages.'],
@@ -1500,6 +1536,7 @@ function BankTable({
   milking,
   highlight,
   colors,
+  gone,
   history,
   bars,
   litters,
@@ -1509,6 +1546,8 @@ function BankTable({
   moduleKey: string
   highlight: Map<string, string[]>
   colors: Map<string, HighlightColor>
+  /** Platz → Lämmer weggenommen (Stern ★ alle, ☆ zum Teil) */
+  gone: Map<string, LambsGone>
   history?: Map<string, MilkDay[]>
   bars?: Map<string, LactationBars>
   litters?: Map<string, LitterInfo>
@@ -1826,6 +1865,7 @@ function BankTable({
                 const dim = s.lastBirth ? Math.round((Date.parse(`${sessionDate}T00:00:00Z`) - Date.parse(`${s.lastBirth}T00:00:00Z`)) / 86_400_000) : null
                 const done = s.milk_kg != null && Number(s.milk_kg) > 0
                 const hl = highlight.get(s.id)
+                const lambs = gone.get(s.id)
                 const last = s.animal_id ? lastMilk(history?.get(s.animal_id) ?? [], sessionDate) : null
                 const b = s.animal_id ? bars?.get(s.animal_id) : undefined
                 const barsOf = b && (b.levels.length > 0 || b.scc.length > 0) ? b : undefined
@@ -1856,10 +1896,15 @@ function BankTable({
                           ) : (
                             <span className="text-[11px] leading-tight text-gray-500">{s.position}.</span>
                           )}
+                          {lambs && (
+                            <MilkTip text={lambsGoneText(lambs)} className={`-m-1 block p-1 text-lg leading-[18px] ${GONE_COLOR.text}`}>
+                              {lambs.all ? '★' : '☆'}
+                            </MilkTip>
+                          )}
                           {hl && (
                             <MilkTip text={`Merkliste: ${hl.join(' / ')}`} className="-m-1 flex p-1 text-lg leading-[18px]">
                               {hl.map((name) => (
-                                <span key={name} className={colors.get(name)?.text ?? 'text-amber-500'}>
+                                <span key={name} className={colors.get(name)?.text ?? 'text-sky-600'}>
                                   ★
                                 </span>
                               ))}
@@ -1902,11 +1947,11 @@ function BankTable({
                           <span className="block text-xs leading-tight text-gray-500">{dim != null && dim >= 0 ? dim : '–'}</span>
                         </MilkTip>
                       </td>
-                      <td className="px-0.5 py-0.5 align-middle">
+                      <td className="px-0.5 py-0 align-middle">
                         {(barsOf || litter) && (
                           <ChartTip data={rowChartTip(barsOf, litter ? litterText(litter, sheep) : null)} className="mx-auto flex flex-col items-center">
                             {barsOf && <LactationSpark levels={barsOf.levels} scc={barsOf.scc} small />}
-                            {litter && <LitterLambs litter={litter} sheep={sheep} />}
+                            {litter && <LitterLambs litter={litter} sheep={sheep} width={20} maxWidth={66} />}
                           </ChartTip>
                         )}
                       </td>

@@ -5,7 +5,8 @@ import type { PGlite } from '@electric-sql/pglite'
 import { lactationTrends, sccByLactation, type SccLevel } from './herdContext'
 import type { LactationLevel } from './lactationTrend'
 import { buildLambs, type LambInput } from './lambs'
-import { isoDate } from './format'
+import { animalKey } from '@fmis/core/earTag'
+import { daysBetween, fmtDate, isoDate } from './format'
 
 /** saugt = läuft mit und saugt; eimer = bei der Mutter, saugt aber nicht; weg = abgesetzt (auch verkauft oder
  * geschlachtet); tot = tot geboren oder verendet */
@@ -15,6 +16,32 @@ export interface LitterInfo {
   birthDate: string
   /** je Junges ein Eintrag, Reihenfolge saugt, eimer, weg, tot */
   young: YoungState[]
+  /** letzter Tag, an dem ein Junges von der Mutter wegkam (abgesetzt oder Abgang); fehlt, wenn unbekannt */
+  goneOn?: string
+}
+
+/** So lange nach dem Wegnehmen trägt die Mutter in der Milchwägung den Stern «Lämmer weg» */
+export const LAMBS_GONE_DAYS = 42
+
+export interface LambsGone {
+  /** false = es sind noch Junge bei der Mutter */
+  all: boolean
+  since: string
+  days: number
+}
+
+/** Kamen der Mutter in den letzten `LAMBS_GONE_DAYS` Tagen Junge weg? Direkt aus den Absetzdaten, ohne Merkliste. */
+export function lambsGone(litter: LitterInfo | undefined, date: string): LambsGone | null {
+  if (!litter?.goneOn) return null
+  const days = daysBetween(litter.goneOn, date)
+  if (days < 0 || days > LAMBS_GONE_DAYS) return null
+  return { all: !litter.young.some((y) => y === 'saugt' || y === 'eimer'), since: litter.goneOn, days }
+}
+
+/** «Lämmer weg seit 17.12.2026 (8 Tage)» */
+export function lambsGoneText(g: LambsGone): string {
+  const ago = g.days === 0 ? 'heute' : `${g.days} ${g.days === 1 ? 'Tag' : 'Tage'}`
+  return `${g.all ? 'Lämmer weg' : 'Zum Teil weg, es ist noch mindestens ein Lamm bei der Mutter. Zuletzt weggenommen'}${g.all ? ' seit' : ':'} ${fmtDate(g.since)} (${ago})`
 }
 
 export interface LitterInput extends Pick<LambInput, 'births' | 'offspring' | 'weanings' | 'bucket'> {
@@ -49,17 +76,26 @@ export function litterInfo(input: LitterInput, date: string): Map<string, Litter
     date,
   )
   const lambOf = new Map(lambs.flatMap((l) => (l.offspringId ? [[l.offspringId, l] as const] : [])))
+  // Abgang (verkauft, geschlachtet) ohne erfasstes Absetzen: der Abgangstag zählt als Tag des Wegnehmens
+  const exitOf = new Map(input.animals.flatMap((a) => (a.status !== 'aktiv' && a.exit_date && a.exit_date <= date ? [[`${animalKey(a.ear_tag)}|${a.birth_date ?? ''}`, a.exit_date] as const] : [])))
+  const weanedOn = new Map<string, string>()
+  for (const w of input.weanings) if (w.offspring_id && w.wean_date <= date && w.wean_date < (weanedOn.get(w.offspring_id) ?? '9')) weanedOn.set(w.offspring_id, w.wean_date)
   const out = new Map<string, LitterInfo>()
   for (const b of births) {
+    let goneOn: string | undefined
     const young = offspring
       .filter((o) => o.birth_id === b.id)
       .map((o): YoungState => {
         if (o.stillborn || o.died_24h || o.died_on) return 'tot'
         const l = lambOf.get(o.id)
-        return l?.suckling ? 'saugt' : l?.nursing ? 'eimer' : 'weg'
+        if (l?.suckling) return 'saugt'
+        if (l?.nursing) return 'eimer'
+        const day = l?.weanDate ?? weanedOn.get(o.id) ?? (o.animal_key ? (exitOf.get(`${o.animal_key}|${b.birth_date}`) ?? exitOf.get(`${o.animal_key}|`)) : undefined)
+        if (day && (!goneOn || day > goneOn)) goneOn = day
+        return 'weg'
       })
       .sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y))
-    if (young.length) out.set(b.dam_id, { birthDate: b.birth_date, young })
+    if (young.length) out.set(b.dam_id, { birthDate: b.birth_date, young, ...(goneOn ? { goneOn } : {}) })
   }
   return out
 }
