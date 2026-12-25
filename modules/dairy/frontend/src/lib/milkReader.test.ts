@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { faultReason, readerStatus, type SessionState } from './milkReader'
+import { directStatus, faultReason, readerStatus, type DirectLive, type SessionState } from './milkReader'
 
 const NOW = Date.parse('2026-12-05T06:00:00Z')
 const base: SessionState = {
@@ -59,5 +59,32 @@ describe('faultReason', () => {
     expect(faultReason('[Errno 111] Connection refused')).toBe('nicht erreichbar')
     expect(faultReason('keine Antwort innert 45 s')).toBe('nicht erreichbar')
     expect(faultReason('TCP verbunden, aber der Leser antwortet nicht auf Befehle')).toBe('Verbindung fehlgeschlagen')
+  })
+})
+
+describe('directStatus', () => {
+  const live: DirectLive = { wayLabel: 'Bluetooth', listening: true, reads: 7, skipped: null, error: null, serverActive: false }
+  const ready = { phase: 'ready', message: 'Bereit: Ohrmarke lesen', retrying: false } as const
+  const off = { phase: 'off', message: null, retrying: false } as const
+
+  it('verbunden mit Anzahl, Übersprungenes darunter', () => {
+    expect(directStatus(ready, live)).toMatchObject({ kind: 'connected', label: 'Bluetooth verbunden · 7 gelesen', error: null })
+    expect(directStatus(ready, { ...live, skipped: '9999.0001 (schon auf Platz 4)' }).detail).toBe('übersprungen: 9999.0001 (schon auf Platz 4)')
+  })
+  it('unterbrochen: neuer Versuch, Grund darunter', () => {
+    const r = directStatus({ phase: 'error', message: 'Lesegerät nicht erreichbar – neuer Versuch in 2 s', retrying: true }, live)
+    expect(r).toMatchObject({ label: 'Verbindung unterbrochen, versuche es wieder …', detail: 'Lesegerät nicht erreichbar – neuer Versuch in 2 s' })
+  })
+  it('Fehler nach dem Ausschalten bleibt sichtbar', () => {
+    expect(directStatus(off, { ...live, listening: false, error: 'Kein Lesegerät gewählt' })).toMatchObject({ kind: 'fault', label: 'Leser: Störung', detail: 'Kein Lesegerät gewählt' })
+  })
+  it('Verbindung steht, die Seite nimmt aber nichts auf', () => {
+    expect(directStatus(ready, { ...live, listening: false })).toMatchObject({ kind: 'off', label: 'Bluetooth bereit, Aufnahme aus' })
+  })
+  it('getrennt', () => {
+    expect(directStatus(off, { ...live, listening: false, reads: 0 })).toMatchObject({ kind: 'off', label: 'Leser getrennt', detail: 'Weg: Bluetooth' })
+  })
+  it('Hofnetz-Sitzung läuft noch: geht vor', () => {
+    expect(directStatus(ready, { ...live, serverActive: true }).label).toBe('Das Hofnetz liest noch')
   })
 })

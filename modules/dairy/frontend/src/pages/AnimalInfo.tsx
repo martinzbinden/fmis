@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { shortEarTag } from '@fmis/core/earTag'
 import AnimalOption from '@fmis/core/AnimalOption'
 import { matchRead, useTagReader } from '@fmis/core/tagReader'
-import TagReaderButton, { TagReaderFetchButtons, TagReaderPanel, TagReaderToggle } from '@fmis/core/TagReaderButton'
+import TagReaderButton, { TagReaderFetchButtons, TagReaderPanel, TagReaderToggle, TagReaderWayButton } from '@fmis/core/TagReaderButton'
 import SearchOverlay from '@fmis/core/SearchOverlay'
 import { useFillHeight, useSearchOverlay } from '@fmis/core/searchFocus'
 import { nameAndBirthMatch, parseAnimalQuery } from '@fmis/core/animalQuery'
@@ -137,7 +137,7 @@ export default function AnimalInfo({ moduleKey, embedded = false, onClose }: { m
   const iconButton = 'grid h-11 w-11 shrink-0 place-items-center rounded-lg border-2 text-lg'
   const iconTone = (on: boolean) => (on ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-400 bg-white text-gray-800')
   // im Kalender hat neben den Knöpfen des Lesers kein sichtbarer Titel Platz
-  const title = embedded && <h2 className={chosen && reader.available ? 'sr-only' : 'min-w-0 truncate text-sm font-semibold text-gray-700'}>Tier-Info</h2>
+  const title = embedded && <h2 className={chosen && (reader.available || reader.canChooseWay) ? 'sr-only' : 'min-w-0 truncate text-sm font-semibold text-gray-700'}>Tier-Info</h2>
   const closeButton = onClose && (
     <button type="button" onClick={onClose} aria-label="Tier-Info ausblenden" className="ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg active:bg-gray-200">
       ✕
@@ -160,6 +160,8 @@ export default function AnimalInfo({ moduleKey, embedded = false, onClose }: { m
               <button type="button" onClick={() => setListOpen((o) => !o)} aria-expanded={listOpen} aria-label="Tiere als Liste" className={`${iconButton} ${iconTone(listOpen)}`}>
                 ☰
               </button>
+              {/* bei laufendem Leser ist die Zeile am Handy voll, dann gibt es an der Verbindung auch nichts zu wählen */}
+              {!reader.on && <TagReaderWayButton reader={reader} compact />}
             </>
           )}
           {closeButton}

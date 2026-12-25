@@ -55,6 +55,12 @@ Speichern, Archiv der abgeschlossenen Bänke, manuelle Aufnahme per
 Laufnummer/Ohrmarke als Offline-Fallback. Der Server schreibt Slots nur beim
 Lesen; alle Änderungen danach macht der Client per Sync (keine Konflikte).
 
+**Direkter Weg (Bluetooth, WLAN direkt), auch ohne Server:** Ist am Handy über «Verbindung» ein direkter Weg gewählt
+(`core/frontend/src/directReader/`), nimmt die Seite die Lesungen selbst in pglite auf, nach denselben Regeln wie
+`reader.py`/`reader_groups.py` (`frontend/src/lib/directMilking.ts`; Änderungen an den Regeln immer an beiden Orten).
+Der Sync bringt sie später zum Server, die Leser-Endpunkte werden nicht benutzt. Anders als am Server endet die Aufnahme
+beim Verlassen der Seite. Läuft noch eine Server-Sitzung, muss sie zuerst getrennt werden («Hofnetz trennen»).
+
 ## Milch-Cockpit (Seite „Milch", `/<instanz>/milch`)
 
 Tägliche Milchmeldungen in kg, je Instanz (`dairy`, `dairy_schafe`) getrennt. Tabelle `milk_tank_events`

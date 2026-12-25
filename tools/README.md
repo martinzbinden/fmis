@@ -26,6 +26,29 @@ Eigenständige Hilfsskripte, kein Teil der laufenden App.
   Module eintragen. Bildet nur nach, was in `core/backend/fmis_core/agrident.py` belegt ist (Docstring im Skript).
   Test: `python3 -m unittest tools/test_apr600_fake.py` (fragt das Fake mit den echten Client-Funktionen ab).
 
+- **`apr600_bruecke.py`** — **Versuch, am echten Gerät ungeprüft:** Brücke zwischen dem Browser und dem APR600 auf demselben
+  Handy (Termux) oder Laptop, ohne Umweg über den Server. Ein Browser kann kein TCP öffnen, wohl aber
+  `ws://127.0.0.1:2011/`; die Brücke reicht die Bytes von dort zum Lesegerät (TCP, Port 2010) und zurück. Eine Datei, nur
+  Standardbibliothek (Python ab 3.10), in Termux genügt `pkg install python`. Aufruf:
+
+  ```bash
+  python3 apr600_bruecke.py --leser 192.0.2.10 --erlaubt https://fmis.example.org
+  ```
+
+  `--leser` ist die Adresse des Lesegeräts, `--erlaubt` die Adresse, unter der FMIS im Browser läuft (mehrfach möglich).
+  Beenden mit Strg+C. Zwei Betriebsarten:
+  - **Lesegerät im Hotspot des Handys:** Das Handy spannt den Hotspot auf, das Lesegerät meldet sich darin an. Seine Adresse
+    vergibt das Handy (in den Hotspot-Einstellungen oder am Lesegerät nachsehen); sie kann nach einem Neustart ändern.
+  - **Lesegerät als eigener Access Point:** Das Handy meldet sich im WLAN des Lesegeräts an, `--leser` ist dann dessen feste
+    Adresse. Ob das Handy daneben mit dem Internet verbunden bleibt, hängt vom Handy ab.
+
+  Das Lesegerät lässt nur eine Verbindung zu: Solange die Brücke verbunden ist, kommt der Server nicht heran, und umgekehrt.
+  Verbunden wird erst, wenn der Browser verbindet. Die Brücke lauscht nur auf 127.0.0.1, prüft Herkunft und Host der Anfrage
+  und lässt nur die lesenden Befehle `XGMEMINFO`, `XGGROUPS` und `XGGROUP|<n>` durch. Schliesscodes: 4001 Lesegerät nicht
+  erreichbar, 4002 Verbindung verloren, 4003 schon eine andere Verbindung offen. Ausprobieren ohne Gerät:
+  `python3 tools/apr600_fake.py --live 5`, dann die Brücke mit `--leser 127.0.0.1`.
+  Test: `python3 -m unittest tools/test_apr600_bruecke.py`.
+
 - **`apr600_tasks.py`** — erzeugt Aufgaben für den Task-Modus des APR600 (Menü «Tasks» am Gerät) als
   Projektdatei für AgriLink, z.B. `python3 tools/apr600_tasks.py alle -o Aufgaben.apr` (Aufgaben «Ablammung» und «Traechtigkeit»). In AgriLink
   «Load Tasks from File…» öffnen (AgriLink prüft die Datei), dann «Upload Task Definitions». Das Format ist

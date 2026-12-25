@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { API_URL, getToken } from './auth'
 import { animalKey } from './earTag'
+import { bluetoothSupported, useReaderWay, type ReaderWay } from './directReader/choice'
+import { directReader, READY_TEXT } from './directReader/connection'
 import { feedReads, feedSummary, groupName, loadGroupReads, loadReaderGroups, loadRecentReads, retryBusy, toTagRead, type DeviceGroup, type FeedResult, type FetchedTag, type ReadOutcome } from './readerGroups'
 import { errorText } from './toast'
 import { useKeepAwake } from './stallMode'
@@ -24,6 +26,10 @@ import { useKeepAwake } from './stallMode'
 // Aus dem Speicher des Geräts (readerGroups.ts): «Neuste lesen» (`fetchNewest`) und, in Masken für mehrere Tiere
 // (`multi`), «Gruppe lesen» (`loadGroups`/`fetchGroups`). Jede geholte Lesung geht denselben Weg wie eine Live-Lesung.
 // Das Gerät lässt nur eine Verbindung zu: ein laufender Live-Leser wird dafür ausgeschaltet und bleibt aus.
+//
+// Weg zum Gerät (directReader/choice.ts, je Handy/PC gewählt): über den Server (Vorgabe) oder direkt über Bluetooth bzw.
+// das Hilfsprogramm (directReader/connection.ts), dann auch offline. Direkt läuft der Live-Leser während eines Abrufs
+// weiter. Doppelte, Rückmeldung und Meldung an die Sperre sind für alle Wege dieselben.
 
 export interface TagRead {
   /** Rohform vom Gerät, z.B. CH000900000103 */
@@ -62,6 +68,10 @@ export type ReaderPhase = 'off' | 'connecting' | 'ready' | 'error'
 
 export interface TagReader {
   available: boolean
+  /** Weg zum Lesegerät auf diesem Handy/PC */
+  way: ReaderWay
+  /** hier lässt sich der Weg wählen (Knopf «Verbindung») */
+  canChooseWay: boolean
   on: boolean
   setOn: (on: boolean) => void
   phase: ReaderPhase
@@ -111,16 +121,8 @@ function readerAvailable(moduleKey: string): Promise<boolean> {
   return p
 }
 
-/** Lange Ohrmarke vom Gerät («CH» + 12 Ziffern, auch aus gespeicherten Datenpools) → Ohrmarke wie in der
- * App: bei Schafen «CH» + 8 Ziffern (Gerät liefert 4 Nullen davor bzw. die Langform «CH113…» mit Prüfziffer),
- * alles andere unverändert. Gegenstück zu agrident.py:reader_tag_candidates (Live-Lesungen). */
-export function readerTagToEarTag(long: string): string {
-  const padded = /^CH0000(\d{8})$/.exec(long)
-  if (padded) return `CH${padded[1]}`
-  const sheep = /^CH113(\d{8})\d$/.exec(long)
-  if (sheep) return `CH${sheep[1]}`
-  return long
-}
+// steht bei den übrigen Ohrmarken-Formen, Aufrufer holen es wie bisher von hier
+export { readerTagToEarTag } from './earTag'
 
 /** Ohrmarke wie in der App → 15-stellige ISO-Nummer fürs Lesegerät (Ländercode 756 + 12 Ziffern), wie AgriLink sie in
  * Link-Listen liest. Schafe: «CH» + 8 Ziffern → vier Nullen davor; Rinder: «CH» + 12 Ziffern. Sonst null. */
@@ -157,8 +159,13 @@ function vibrate(pattern: number | number[]) {
 
 export function useTagReader(opts: TagReaderOptions): TagReader {
   const { moduleKey, context, rememberSeen = false } = opts
-  const [available, setAvailable] = useState(false)
-  const [on, setOn] = useState(false)
+  const way = useReaderWay()
+  const direct = way !== 'server'
+  const [serverAvailable, setServerAvailable] = useState(false)
+  // «ein» gilt für den Weg, auf dem eingeschaltet wurde: wer den Weg wechselt, hat den Leser aus
+  const [onWay, setOnWay] = useState<ReaderWay | null>(null)
+  const on = onWay === way
+  const setOn = useCallback((v: boolean) => setOnWay(v ? way : null), [way])
   const [phase, setPhase] = useState<ReaderPhase>('off')
   const [message, setMessage] = useState<ReaderFeedback | null>(null)
   const [reads, setReads] = useState(0)
@@ -189,11 +196,28 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
   useEffect(() => {
     let alive = true
     if (!moduleKey) return // Leser an dieser Stelle nicht vorgesehen
-    void readerAvailable(moduleKey).then((ok) => alive && setAvailable(ok))
+    if (direct) {
+      // ohne Server: nur vorab nachsehen, welche Geräte der Browser schon kennt
+      directReader.prepare()
+      return
+    }
+    void readerAvailable(moduleKey).then((ok) => alive && setServerAvailable(ok))
     return () => {
       alive = false
     }
-  }, [moduleKey])
+  }, [moduleKey, direct])
+
+  // Weg gewechselt: von vorn anfangen
+  const lastWay = useRef(way)
+  useEffect(() => {
+    if (lastWay.current === way) return
+    lastWay.current = way
+    stopped.current = false
+    setOnWay(null)
+    setPhase('off')
+    setMessage(null)
+    setIgnored(null)
+  }, [way])
 
   useEffect(() => {
     seen.current = new Set()
@@ -243,6 +267,7 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
       setPhase((p) => (p === 'error' ? p : 'off'))
       return
     }
+    if (direct) return
     const controller = new AbortController()
     setPhase('connecting')
     setMessage({ text: 'Verbinde mit dem Lesegerät …', tone: 'ok' })
@@ -289,7 +314,41 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
       }
     })()
     return () => controller.abort()
-  }, [on, moduleKey, handle])
+  }, [on, direct, moduleKey, handle, setOn])
+
+  // Direkter Weg: verbunden wird im Antippen (setOnPublic), hier nur zuhören. Beim Verlassen der Maske endet das
+  // Zuhören; die Verbindung selbst bleibt noch eine Weile stehen (connection.ts).
+  useEffect(() => {
+    if (!on || !direct) return
+    const show = () => {
+      const s = directReader.getState()
+      if (s.phase === 'off') {
+        // im Dialog «Verbindung» getrennt
+        setPhase('off')
+        setMessage({ text: 'Verbindung zum Lesegerät getrennt', tone: 'warn' })
+        setOn(false)
+        return
+      }
+      setPhase(s.phase)
+      setMessage(s.message ? { text: s.message, tone: s.phase === 'error' ? 'error' : 'ok' } : null)
+      if (s.phase === 'error' && !s.retrying) setOn(false)
+    }
+    const stopReads = directReader.onRead(
+      // flushSync wie in `feed`: nach einer Funkpause kommen mehrere Lesungen auf einmal
+      (t) => flushSync(() => handle(toTagRead(t))),
+      () => {
+        setPhase('off')
+        setMessage({ text: 'Leser aus: er läuft jetzt an einer anderen Stelle', tone: 'warn' })
+        setOn(false)
+      },
+    )
+    show()
+    const stopState = directReader.subscribe(show)
+    return () => {
+      stopState()
+      stopReads()
+    }
+  }, [on, direct, handle, setOn])
 
   const takeIgnored = useCallback(() => {
     if (ignored) deliver(ignored.read, true)
@@ -300,24 +359,29 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
     setOn(v)
     setIgnored(null)
     if (v) {
+      // noch im Antippen verbinden, sonst zeigt der Browser die Geräteauswahl nicht; Fehler meldet der Zustand
+      if (direct) void directReader.connect().catch(() => undefined)
       setReads(0)
     } else {
       setPhase('off')
       setMessage(null)
     }
-  }, [])
+  }, [direct, setOn])
 
   // ---- Abrufe aus dem Speicher des Geräts ----
 
-  /** Gerät für einen Abruf benutzen: Live-Leser aus, dann `job` (kurz wiederholt, bis der Server das Gerät freigegeben hat). */
+  /** Gerät für einen Abruf benutzen: Live-Leser aus, dann `job` (kurz wiederholt, bis der Server das Gerät freigegeben
+   * hat). Auf dem direkten Weg bleibt der Live-Leser an. */
   const withDevice = useCallback(async <T,>(job: () => Promise<T>): Promise<T> => {
     if (busy.current) throw new Error('Das Lesegerät wird gerade abgefragt')
     busy.current = true
-    const wasOn = onRef.current
+    const wasOn = onRef.current && !direct
     if (wasOn) stopped.current = true
     setFetching(true)
-    setOn(false)
-    setPhase('off')
+    if (!direct) {
+      setOn(false)
+      setPhase('off')
+    }
     setIgnored(null)
     setMessage({ text: 'Gerät wird abgefragt …', tone: 'ok' })
     try {
@@ -326,13 +390,18 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
       busy.current = false
       setFetching(false)
     }
-  }, [])
+  }, [direct, setOn])
 
   /** Meldung nach einem Abruf; lief vorher der Live-Leser, steht dabei, dass er jetzt aus ist. */
   const report = useCallback((fb: ReaderFeedback | null) => {
+    // direkter Weg, Live-Leser läuft weiter: ohne eigene Meldung wieder den Stand der Verbindung zeigen
+    if (direct && onRef.current && !fb) {
+      const s = directReader.getState()
+      return setMessage({ text: s.message ?? READY_TEXT, tone: s.phase === 'error' ? 'error' : 'ok' })
+    }
     if (!stopped.current) return setMessage(fb)
     setMessage(fb ? { ...fb, text: `${fb.text}. ${STOPPED_TEXT}.` } : { text: `${STOPPED_TEXT}.`, tone: 'warn' })
-  }, [])
+  }, [direct])
 
   /** Mehrere Lesungen nacheinander abgeben. flushSync: die Formulare rechnen in onRead/duplicate mit ihrem gezeichneten
    * Stand («[...gewählt, neu]»), jede Lesung muss darum die vorherige schon sehen. */
@@ -344,7 +413,7 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
 
   const fetchNewest = useCallback(async () => {
     try {
-      const { group, tags } = await withDevice(() => loadRecentReads(moduleKey))
+      const { group, tags } = await withDevice(() => (direct ? directReader.readRecent() : loadRecentReads(moduleKey)))
       if (!mounted.current) return
       const last = tags[tags.length - 1]
       if (!group || !last) return report({ text: 'Auf dem Gerät ist keine Gruppe mit Lesungen', tone: 'warn' })
@@ -358,21 +427,21 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
     } catch (e) {
       if (mounted.current) report({ text: errorText(e), tone: 'error' })
     }
-  }, [moduleKey, withDevice, report, feed, accept])
+  }, [direct, moduleKey, withDevice, report, feed, accept])
 
   const loadGroups = useCallback((): Promise<DeviceGroup[]> => {
     // läuft die Abfrage schon (Dialog zweimal aufgebaut), dieselbe Antwort geben
-    listing.current ??= withDevice(() => loadReaderGroups(moduleKey)).finally(() => {
+    listing.current ??= withDevice(() => (direct ? directReader.readGroups() : loadReaderGroups(moduleKey))).finally(() => {
       listing.current = null
       report(null) // Fehler zeigt der Dialog
     })
     return listing.current
-  }, [moduleKey, withDevice, report])
+  }, [direct, moduleKey, withDevice, report])
 
   const fetchGroups = useCallback(async (groupIds: string[]): Promise<GroupsResult> => {
     let r
     try {
-      r = await withDevice(() => loadGroupReads(moduleKey, groupIds))
+      r = await withDevice(() => (direct ? directReader.readGroupTags(groupIds) : loadGroupReads(moduleKey, groupIds)))
     } catch (e) {
       report(null)
       throw e
@@ -382,12 +451,14 @@ export function useTagReader(opts: TagReaderOptions): TagReader {
     const summary = feedSummary(fed, r.missing.length)
     report(summary)
     return { ...fed, summary }
-  }, [moduleKey, withDevice, report, feed])
+  }, [direct, moduleKey, withDevice, report, feed])
 
   // Bildschirm bleibt an, solange der Leser ein ist; die Sperre (StallLock.tsx) zeigt die letzte Lesung
   useKeepAwake(on)
   useEffect(() => {
     if (on && message) window.dispatchEvent(new CustomEvent(READER_FEEDBACK_EVENT, { detail: { ...message, reads } }))
   }, [on, message, reads])
-  return { available, on, setOn: setOnPublic, phase, message, reads, ignored, takeIgnored, allowDuplicates, setAllowDuplicates, multi: !!opts.multi, fetching, fetchNewest, loadGroups, fetchGroups }
+  const available = direct ? !!moduleKey : serverAvailable
+  const canChooseWay = !!moduleKey && (direct || bluetoothSupported())
+  return { available, way, canChooseWay, on, setOn: setOnPublic, phase, message, reads, ignored, takeIgnored, allowDuplicates, setAllowDuplicates, multi: !!opts.multi, fetching, fetchNewest, loadGroups, fetchGroups }
 }

@@ -51,7 +51,7 @@ export default function GroupScanDialog({ data, date, onClose, onSaved }: { data
     <Modal title="Gruppe scannen" onClose={onClose} dirty={false}>
       <div className="space-y-3 text-sm">
         <p className="text-gray-600">Lesegerät einschalten und die Tiere nacheinander lesen, oder schon Gelesenes vom Gerät holen (⬇ neuste Lesungen, ☰ ganze Gruppen). Sie erscheinen sofort hier; gespeichert wird erst am Schluss.</p>
-        {!reader.available && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">Kein Lesegerät aktiviert (Verwaltung → Module). Gescannte Gruppen im Gerät erscheinen unter «Vom Lesegerät».</p>}
+        {reader.way === 'server' && !reader.available && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">Kein Lesegerät aktiviert (Verwaltung → Module). Gescannte Gruppen im Gerät erscheinen unter «Vom Lesegerät».</p>}
         <TagReaderButton reader={reader} hint="jede Lesung kommt auf die Liste" />
 
         <div className="flex items-center justify-between gap-2" aria-live="polite">

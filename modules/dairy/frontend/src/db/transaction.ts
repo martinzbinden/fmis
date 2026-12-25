@@ -16,8 +16,10 @@ type TxClient = PGlite & { [ROOT]: PGlite; [UNDO_BUFFER]: UndoChange[] }
  *
  * Für «Rückgängig» sammelt die Transaktion die Änderungen und meldet sie erst
  * nach dem Commit (onTransactionCommit) — ein Abbruch hinterlässt keinen Schritt.
+ * `undo: false`: kein Rückgängig-Schritt, für Schreibvorgänge, die niemand gerade ausgelöst hat (Lesung vom Gerät);
+ * gilt nur für die äusserste Transaktion.
  */
-export async function inTransaction<T>(pg: PGlite, fn: (tx: PGlite) => Promise<T>): Promise<T> {
+export async function inTransaction<T>(pg: PGlite, fn: (tx: PGlite) => Promise<T>, options?: { undo?: boolean }): Promise<T> {
   let buffer: UndoChange[] = []
   const result = await pg.transaction((tx) => {
     const client = asPglite(tx, rootOf(pg))
@@ -28,14 +30,14 @@ export async function inTransaction<T>(pg: PGlite, fn: (tx: PGlite) => Promise<T
     // verschachtelt: an die äussere Transaktion weiterreichen
     const outer = undoBufferOf(pg)
     if (outer) outer.push(...buffer)
-    else commitHandler?.(rootOf(pg), buffer)
+    else commitHandler?.(rootOf(pg), buffer, options?.undo !== false)
   }
   return result
 }
 
-let commitHandler: ((root: PGlite, changes: UndoChange[]) => void) | undefined
+let commitHandler: ((root: PGlite, changes: UndoChange[], undo: boolean) => void) | undefined
 /** write.ts meldet hier, wohin Änderungen nach dem Commit gehen (core/undo.ts). */
-export function onTransactionCommit(handler: (root: PGlite, changes: UndoChange[]) => void): void {
+export function onTransactionCommit(handler: (root: PGlite, changes: UndoChange[], undo: boolean) => void): void {
   commitHandler = handler
 }
 

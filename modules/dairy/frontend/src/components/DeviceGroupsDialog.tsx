@@ -38,6 +38,7 @@ export default function DeviceGroupsDialog({
   sessionDate,
   targetDate,
   capacity,
+  source,
   onImported,
   onClose,
 }: {
@@ -47,6 +48,8 @@ export default function DeviceGroupsDialog({
   /** Tag, in dessen Wägung die Lesungen kommen (bei laufender Sitzung deren Tag) */
   targetDate: string
   capacity: number
+  /** direkter Weg zum Gerät (Bluetooth, WLAN direkt); ohne Angabe über den Server */
+  source?: { load: () => Promise<DeviceGroup[]>; fetch: (groupIds: string[]) => Promise<FetchGroupsResult> }
   onImported: (r: FetchGroupsResult) => Promise<void> | void
   onClose: () => void
 }) {
@@ -61,7 +64,7 @@ export default function DeviceGroupsDialog({
     let alive = true
     setPhase('loading')
     setError(null)
-    loadDeviceGroups(moduleKey)
+    ;(source ? source.load() : loadDeviceGroups(moduleKey))
       .then((g) => {
         if (!alive) return
         setGroups(g)
@@ -76,6 +79,8 @@ export default function DeviceGroupsDialog({
     return () => {
       alive = false
     }
+    // `source` ist bei jedem Rendern neu; der Weg wechselt nicht, solange der Dialog offen ist
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moduleKey, attempt])
 
   const count = selectedReadCount(groups, selected)
@@ -94,7 +99,8 @@ export default function DeviceGroupsDialog({
     setPhase('fetching')
     setError(null)
     try {
-      const r = await fetchDeviceGroups(moduleKey, { session_date: sessionDate, capacity, group_ids: selectedIds(groups, selected) })
+      const ids = selectedIds(groups, selected)
+      const r = await (source ? source.fetch(ids) : fetchDeviceGroups(moduleKey, { session_date: sessionDate, capacity, group_ids: ids }))
       setResult(r)
       setPhase('done')
       // geholt ist geholt: scheitert nur das Auffrischen der Seite, bleibt das Ergebnis stehen
@@ -109,7 +115,7 @@ export default function DeviceGroupsDialog({
     }
   }
 
-  // während des Holens nicht schliessen: der Server schreibt sonst weiter, ohne dass jemand das Ergebnis sieht
+  // während des Holens nicht schliessen: die Aufnahme läuft sonst weiter, ohne dass jemand das Ergebnis sieht
   const close = () => {
     if (phase !== 'fetching') onClose()
   }

@@ -1,5 +1,7 @@
 // Milchwägung: Zustand der Leser-Verbindung für die schmale Statuszeile (pages/Milchwaegung.tsx). Rein (testbar).
 
+import type { DirectState } from '@fmis/core/directReader/connection'
+
 export interface SessionState {
   active: boolean
   session_date: string | null
@@ -108,4 +110,39 @@ export function readerStatus(s: SessionState | null, now: number, fetchError: st
     reason: null,
     error: null,
   }
+}
+
+export interface DirectLive {
+  /** «Bluetooth» / «WLAN direkt» */
+  wayLabel: string
+  /** die Seite nimmt Lesungen auf */
+  listening: boolean
+  /** seit dem Verbinden aufgenommen */
+  reads: number
+  /** letzte Lesung, falls übersprungen */
+  skipped: string | null
+  /** Fehler, nach dem es nicht von selbst weitergeht (Verbindung, Abruf) */
+  error: string | null
+  /** die Sitzung über das Hofnetz läuft noch: so lange nimmt die Seite nicht selbst auf */
+  serverActive: boolean
+}
+
+/** Statuszeile auf dem direkten Weg (Bluetooth, WLAN direkt). */
+export function directStatus(state: Pick<DirectState, 'phase' | 'message' | 'retrying'>, live: DirectLive): ReaderStatus {
+  const row = (kind: ReaderKind, label: string, dot: string, text: string, detail: string | null, error: string | null = null): ReaderStatus => ({
+    kind, label, dot, text, detail: detail ?? '–', isLatency: false, reason: null, error,
+  })
+  if (live.serverActive) return row('fault', 'Das Hofnetz liest noch', 'bg-amber-400', 'text-amber-700', 'zuerst dort trennen')
+  if (live.listening) {
+    const last = live.skipped ? `übersprungen: ${live.skipped}` : null
+    const count = `${live.reads} gelesen`
+    if (state.phase === 'ready') return row('connected', `${live.wayLabel} verbunden · ${count}`, 'bg-green-500', 'text-green-800', last ?? 'bereit: Ohrmarke lesen')
+    if (state.phase === 'error') return row('fault', 'Verbindung unterbrochen, versuche es wieder …', 'bg-amber-400', 'text-amber-700', state.message, state.message)
+    return row('connecting', 'Verbinde …', 'bg-amber-400', 'text-amber-700', live.reads > 0 ? count : null)
+  }
+  if (live.error) return row('fault', 'Leser: Störung', 'bg-red-500', 'text-red-700', live.error, live.error)
+  if (state.phase === 'connecting') return row('connecting', 'Verbinde …', 'bg-amber-400', 'text-amber-700', null)
+  if (state.phase === 'ready') return row('off', `${live.wayLabel} bereit, Aufnahme aus`, 'bg-gray-300', 'text-gray-600', 'zum Aufnehmen «Verbinden» antippen')
+  if (state.phase === 'error' && state.message) return row('fault', 'Leser: Störung', 'bg-red-500', 'text-red-700', state.message, state.message)
+  return row('off', 'Leser getrennt', 'bg-gray-300', 'text-gray-600', live.reads > 0 ? `${live.reads} gelesen` : `Weg: ${live.wayLabel}`)
 }

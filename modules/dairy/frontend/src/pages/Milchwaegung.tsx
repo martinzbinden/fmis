@@ -26,7 +26,12 @@ import { MILK_UNTIL_SQL } from '../lib/treatments'
 import NumberInput from '@fmis/core/NumberInput'
 import { activeLists, alertSummary, earTagParts, GONE_COLOR, highlightColors, highlightLegend, highlightMap, lastMilk, loadMilkHistory, newAlerts, type HighlightColor, type MilkDay } from '../lib/milkHighlight'
 import { loadWatchlists, removeEntry, type Watchlist, type WatchlistEntry } from '../lib/watchlists'
-import { isBusy, isUnreachable, quality, readerStatus, type SessionState } from '../lib/milkReader'
+import { directStatus, isBusy, isUnreachable, quality, readerStatus, type SessionState } from '../lib/milkReader'
+import { useDirectMilking } from '../hooks/useDirectMilking'
+import { bluetoothSupported, useReaderWay, WAY_LABEL } from '@fmis/core/directReader/choice'
+import { directReader, useDirectState } from '@fmis/core/directReader/connection'
+import { TagReaderWayButton } from '@fmis/core/TagReaderButton'
+import DirectReaderRow from '../components/DirectReaderRow'
 import DeviceGroupsDialog, { ListDownIcon } from '../components/DeviceGroupsDialog'
 import { daySummary, daySummaryText, deleteMilkDay } from '../lib/milkDayDelete'
 import MilkTip from '../components/MilkTip'
@@ -171,7 +176,8 @@ async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> 
  * offene Bank (Melkstand-Durchgang, z.B. 12 Plätze). Diese Seite zeigt die
  * Bänke des Tages aus pglite, lauscht per SSE auf Änderungen und stösst
  * dann sofort einen Sync-Pull an. Gewogen-Häkchen, Notizen und Umsortieren
- * schreibt der Client per Sync.
+ * schreibt der Client per Sync. Auf dem direkten Weg zum Gerät (Bluetooth, WLAN
+ * direkt) nimmt die Seite selbst auf, ohne Server: hooks/useDirectMilking.ts.
  */
 export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const terms = speciesTerms(moduleKey)
@@ -192,6 +198,15 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const species = speciesOf(moduleKey)
   const milking = useMilkingSettings(moduleKey, species)
   const capacity = milking.capacity
+  // Weg zum Lesegerät (je Handy): über den Server («Hofnetz») oder direkt. Direkt nimmt diese Seite selbst auf, auch ohne Netz.
+  const way = useReaderWay()
+  const direct = way !== 'server' && canWrite
+  // Server nicht erreichbar, «Ohne Hofnetz weiter» gewählt: die zuletzt gemeldete Sitzung zählt nicht mehr
+  const [stopFailed, setStopFailed] = useState(false)
+  const [ignoreSession, setIgnoreSession] = useState(false)
+  const serverActive = !!session?.active && !(direct && ignoreSession)
+  const directState = useDirectState()
+  const live = useDirectMilking(pg, direct && !serverActive, { date, capacity })
   // Einstellungen im Profil-Menü (Eintrag «Einstellungen») (Schrittweite, Sprung beim Gedrückthalten, Plätze je Bank)
   // Merklisten nur lesen (Hervorheben der Mütter, z.B. nach dem Absetzen)
   const { data: watch } = useQuery(loadWatchlists, [])
@@ -409,6 +424,12 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const locked = !!shownBank?.bank.closed_at && unlockedBankId !== shownBank.bank.id
   // ganzer Tag abgeschlossen: es gibt Bänke, aber keine offene mehr
   const dayClosed = banks.length > 0 && !openBank
+  // Auf dem direkten Weg nicht auf den Abgleich warten: ohne erreichbaren Server blieben die Knöpfe so lange gesperrt.
+  // Gespeichert ist lokal, gesendet wird von selbst, sobald es geht.
+  const syncNow = async () => {
+    const done = syncClient.syncNow()
+    if (!direct) await done
+  }
   const [confirmClose, setConfirmClose] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const dayWeighed = daySlots.filter((x) => x.slot.milk_kg != null && Number(x.slot.milk_kg) > 0)
@@ -422,7 +443,8 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       .then((r) => setReaderEnabled(r.enabled))
       .catch(() => setReaderEnabled(false))
     api<SessionState>(`/${moduleKey}/reader/session`).then(setSession).catch(() => null)
-  }, [moduleKey])
+    // nach einem Wechsel des Wegs neu fragen: vorher war der Server vielleicht nicht erreichbar
+  }, [moduleKey, direct])
 
   // SSE: jede Änderung der Server-Sitzung → sofortiger Sync-Pull.
   useEffect(() => {
@@ -449,6 +471,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
             if (!line) continue
             const state = JSON.parse(line.slice(6)) as SessionState & { events?: ReaderEvent[] }
             setSession(state)
+            setIgnoreSession(false)
             const events = state.events ?? []
             if (events.length > 0) {
               // Lesungen sofort lokal eintragen (Bänke vor Slots — FK), dann Anzeige auffrischen
@@ -484,15 +507,29 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       setFetchError(null)
       await syncClient.syncNow()
     })
+  const stopSession = async () => {
+    setStopFailed(false)
+    try {
+      setSession(await api<SessionState>(`/${moduleKey}/reader/session/stop`, 'POST'))
+    } catch (err) {
+      setStopFailed(true)
+      throw err
+    }
+  }
   const stop = () =>
     run(async () => {
-      setSession(await api<SessionState>(`/${moduleKey}/reader/session/stop`, 'POST'))
-      await syncClient.syncNow()
+      await stopSession()
+      await syncNow()
     })
   /** Neue, leere Bank öffnen (die bisherige wird abgeschlossen); mit Leser macht das der Server. */
   const nextBank = () =>
     run(async () => {
-      if (session?.active) {
+      if (direct) {
+        // über dieselbe Warteschlange wie die Live-Lesungen, sonst könnten zwei Bänke entstehen
+        await live.nextBank()
+        refresh()
+        await syncNow()
+      } else if (session?.active) {
         setSession(await api<SessionState>(`/${moduleKey}/reader/session/next-bank`, 'POST'))
         await syncClient.syncNow()
       } else {
@@ -518,12 +555,15 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   /** Wägung des Tages abschliessen: offene Bank schliessen, Leser trennen. Danach ist alles gesperrt. */
   const closeDay = () =>
     run(async () => {
-      if (session?.active) setSession(await api<SessionState>(`/${moduleKey}/reader/session/stop`, 'POST'))
-      if (openBank) await upsertRow(pg, 'milking_banks', { ...openBank.bank, closed_at: new Date().toISOString() })
+      if (serverActive) await stopSession()
+      if (direct) {
+        await live.finish()
+        await live.closeDay()
+      } else if (openBank) await upsertRow(pg, 'milking_banks', { ...openBank.bank, closed_at: new Date().toISOString() })
       setConfirmClose(false)
       setPickedBankId(null)
       refresh()
-      await syncClient.syncNow()
+      await syncNow()
     })
   /** Abgeschlossene Wägung wieder öffnen: die letzte Bank wird wieder offen. */
   const reopenDay = () =>
@@ -531,24 +571,26 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       if (latestBank) await upsertRow(pg, 'milking_banks', { ...latestBank.bank, closed_at: null })
       setPickedBankId(null)
       refresh()
-      await syncClient.syncNow()
+      await syncNow()
     })
 
   /** Ganze Wägung des Tages löschen (weich, ein «Rückgängig»-Schritt). Eine laufende Leser-Sitzung dieses Tages wird vorher getrennt. */
   const deleteDay = () =>
     run(async () => {
-      if (session?.active) setSession(await api<SessionState>(`/${moduleKey}/reader/session/stop`, 'POST'))
-      await deleteMilkDay(pg, `Milchwägung vom ${fmtDate(date)} gelöscht`, banks)
+      if (serverActive) await stopSession()
+      if (direct) await live.finish()
+      // eine eben noch gelesene Ohrmarke steht vielleicht noch nicht in der Anzeige
+      await deleteMilkDay(pg, `Milchwägung vom ${fmtDate(date)} gelöscht`, direct ? await loadBanks(pg, date) : banks)
       setConfirmDelete(false)
       setConfirmClose(false)
       setPickedBankId(null)
       refresh()
-      await syncClient.syncNow()
+      await syncNow()
     })
 
   /** Nach einem Abruf vom Gerät: geholte Plätze anzeigen (Sync, Liste neu laden, der neuesten Bank folgen). */
   async function showFetched(added: number) {
-    await syncClient.syncNow()
+    await syncNow()
     refresh()
     if (added > 0) setPickedBankId(null)
   }
@@ -556,6 +598,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
   const fetchRecent = () =>
     run(async () => {
       setFetchNote(null)
+      if (direct) return fetchRecentDirect()
       let r: { added: number; already_there: number; group: string | null; found: number }
       try {
         r = await api(`/${moduleKey}/reader/session/fetch-recent`, 'POST', { session_date: date, capacity })
@@ -574,14 +617,32 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       )
     })
 
+  async function fetchRecentDirect() {
+    let r
+    try {
+      r = await live.fetchRecent()
+    } catch (err) {
+      // nimmt die Seite live auf, zeigt die Zeile weiter den Stand der Verbindung
+      if (live.listening) setFetchNote(`Abruf vom Gerät fehlgeschlagen: ${errorText(err)}`)
+      return
+    }
+    await showFetched(r.added)
+    setFetchNote(
+      r.found === 0
+        ? 'Im Gerät ist keine Gruppe mit Lesungen.'
+        : `${r.added} neu aufgenommen, ${r.already_there} schon vorhanden oder entfernt${r.waiting > 0 ? `, ${r.waiting} warten auf die nächste Bank (unten «+»)` : ''} (aus Gruppe «${r.group?.name ?? r.group?.group_id ?? '?'}», letzte ${r.found} Lesungen).${r.by_hand.length > 0 ? ` Schon in der Bank: ${r.by_hand.join(', ')}.` : ''}`,
+    )
+  }
+
   // Fortlaufend neue Lesungen vom Gerät holen, solange die offene Bank freie Plätze hat (ohne Live-Verbindung, nur heute,
   // nur bei sichtbarer Seite). Leise: kein Sperren der Seite, Meldung nur bei neuen Tieren oder einem Fehler.
   const todayLocal = (() => {
     const d = new Date()
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   })()
+  // Auf dem direkten Weg nicht: dort kommen die Lesungen live.
   // ruht, solange der Dialog «Lesungen auf dem Gerät» offen ist: das Gerät bedient nur eine Verbindung aufs Mal
-  const autoFetch = !!readerEnabled && canWrite && !session?.active && !showGroups && date === todayLocal && !!openBank && openBank.slots.length < openBank.bank.capacity
+  const autoFetch = !direct && !!readerEnabled && canWrite && !session?.active && !showGroups && date === todayLocal && !!openBank && openBank.slots.length < openBank.bank.capacity
   const fetching = useRef(false)
   const [autoNote, setAutoNote] = useState<string | null>(null)
   useEffect(() => {
@@ -730,18 +791,23 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       delete document.body.dataset.autohideHeader
     }
   }, [])
+  // Der direkte Weg braucht keine Antwort des Servers
+  const ready = readerEnabled !== null || way !== 'server'
   // Sanftes Einrasten: nur wenn das Scrollen nahe am Block «12 Plätze + Bänke» endet, rückt er an den oberen Rand.
   // Wer weiter hinunter (Statistik, Abschluss) oder hinauf (Leser, Meldungen) scrollt, bleibt dort.
-  useSoftSnap(bankRef, { hideHeader: true, enabled: readerEnabled !== null })
+  useSoftSnap(bankRef, { hideHeader: true, enabled: ready })
   // Beim Öffnen gleich zur Bank: Datum, Leser und Anleitung stehen darüber (hinaufscrollen)
   useEffect(() => {
-    if (scrolledToBank.current || !data || readerEnabled === null) return
+    if (scrolledToBank.current || !data || !ready) return
     scrolledToBank.current = true
     requestAnimationFrame(() => bankRef.current?.scrollIntoView({ block: 'start' }))
-  }, [data, readerEnabled])
+  }, [data, ready])
 
-  const rs = readerStatus(session, now, fetchError)
+  const rs = direct
+    ? directStatus(directState, { wayLabel: WAY_LABEL[way], listening: live.listening, reads: live.reads, skipped: live.skipped, error: live.error, serverActive })
+    : readerStatus(session, now, fetchError)
   const detailError = rs.error ?? session?.last_error ?? fetchError
+  const readerRunning = serverActive || (direct && live.listening)
 
   // Volle Bank: die manuelle Aufnahme braucht es nur noch bei Überbelegung, sie steht dann weiter unten (hinunterscrollen)
   const bankFull = !!shownBank && shownBank.slots.length >= shownBank.bank.capacity
@@ -852,7 +918,39 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
       </form>
     )
 
-  if (readerEnabled === null) return <div className="p-4 text-center text-gray-500">Lädt…</div>
+  // Leser-Zeile: ⬇ letzte Lesungen, ☰↓ ganze Gruppen vom Gerät
+  const fetchButtons = (
+    <>
+      {canWrite && (
+        <button
+          type="button"
+          onClick={fetchRecent}
+          disabled={busy}
+          aria-label="Letzte Lesungen holen"
+          title={`Letzte Lesungen holen: holt die letzten (höchstens 12) Lesungen der letzten Gruppe aus dem Gerät, die hier noch fehlen.${direct ? '' : ' Eine laufende Verbindung wird dafür kurz unterbrochen.'}`}
+          className="grid min-h-11 w-11 shrink-0 place-items-center rounded-lg border-2 border-brand-700 text-brand-700 disabled:opacity-50"
+        >
+          <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14" />
+          </svg>
+        </button>
+      )}
+      {canWrite && (
+        <button
+          type="button"
+          onClick={() => setShowGroups(true)}
+          disabled={busy}
+          aria-label="Lesungen auf dem Gerät auswählen"
+          title="Lesungen auf dem Gerät auswählen"
+          className="grid min-h-11 w-11 shrink-0 place-items-center rounded-lg border-2 border-brand-700 text-brand-700 disabled:opacity-50"
+        >
+          <ListDownIcon />
+        </button>
+      )}
+    </>
+  )
+
+  if (!ready) return <div className="p-4 text-center text-gray-500">Lädt…</div>
 
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-3 pb-6">
@@ -903,16 +1001,51 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
           </ul>
         </details>
       )}
-      <button type="button" onClick={() => openPanel('einstellungen')} className="-mt-1 flex min-h-11 items-center gap-1 px-1 text-sm font-medium text-brand-700 underline underline-offset-2">
-        <span aria-hidden className="text-amber-500">★</span>
-        Hervorheben
-        <span className="font-normal text-gray-600 no-underline">{activeHl.length > 0 ? `(${activeHl.length} Liste${activeHl.length === 1 ? '' : 'n'} gewählt)` : '(aus)'}</span>
-      </button>
-      {showGuide && <MilkingGuide plural={terms.plural} rules={species === 'sheep' ? (dayRules ?? 'gruppen') : null} onClose={() => setShowGuide(false)} />}
+      <div className="-mt-1 flex items-center justify-between gap-2">
+        <button type="button" onClick={() => openPanel('einstellungen')} className="flex min-h-11 items-center gap-1 px-1 text-sm font-medium text-brand-700 underline underline-offset-2">
+          <span aria-hidden className="text-amber-500">★</span>
+          Hervorheben
+          <span className="font-normal text-gray-600 no-underline">{activeHl.length > 0 ? `(${activeHl.length} Liste${activeHl.length === 1 ? '' : 'n'} gewählt)` : '(aus)'}</span>
+        </button>
+        {/* Weg zum Lesegerät; in der Leser-Zeile darunter hat er am Handy keinen Platz */}
+        {canWrite && <TagReaderWayButton reader={{ way, canChooseWay: direct || bluetoothSupported(), available: direct || !!readerEnabled }} />}
+      </div>
+      {showGuide && <MilkingGuide plural={terms.plural} rules={species === 'sheep' ? (dayRules ?? 'gruppen') : null} direct={direct} onClose={() => setShowGuide(false)} />}
 
       {/* Leser: eine schmale Zeile (Ampel + Status, Umlaufzeit als Link auf die Details, Verbinden/Trennen, Ohrmarken holen) */}
       <div className="rounded-lg bg-white px-2 py-1 shadow-sm">
-        {readerEnabled ? (
+        {direct ? (
+          <>
+            <DirectReaderRow
+              status={rs}
+              listening={live.listening}
+              serverActive={serverActive}
+              stopFailed={stopFailed}
+              busy={busy}
+              showDetails={showDetails}
+              onToggleDetails={() => setShowDetails((v) => !v)}
+              onConnect={live.start}
+              onDisconnect={live.stop}
+              onStopServer={() => void stop()}
+              onIgnoreServer={() => {
+                setIgnoreSession(true)
+                setError(null)
+              }}
+              fetchButtons={fetchButtons}
+              details={
+                <>
+                  {rs.error && <p className="text-sm text-red-700">{rs.error}</p>}
+                  {live.skipped && <p className="text-amber-700">Letzte Lesung übersprungen: {live.skipped}</p>}
+                  {serverActive && <p className="text-gray-700">Solange der Server über das Hofnetz liest, nimmt dieses Handy nicht zusätzlich auf.</p>}
+                  <p className="text-gray-700">
+                    Die Lesungen kommen direkt auf dieses Gerät, auch ohne Netz; abgeglichen wird, sobald der Server wieder erreichbar ist. Diese Seite offen lassen: nach dem Verlassen wird nichts mehr aufgenommen. Ist eine Bank voll, beginnt automatisch die nächste.
+                  </p>
+                </>
+              }
+            />
+            {fetchNote && <p className="pb-1 text-xs text-gray-700">{fetchNote}</p>}
+          </>
+        ) : readerEnabled ? (
           <>
             <div className="flex items-center gap-1.5">
               <span aria-hidden className={`h-3 w-3 shrink-0 rounded-full ${rs.dot}`} />
@@ -954,32 +1087,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
                     <span aria-hidden>📡</span>Verbinden
                   </button>
                 ))}
-              {canWrite && (
-                <button
-                  type="button"
-                  onClick={fetchRecent}
-                  disabled={busy}
-                  aria-label="Letzte Lesungen holen"
-                  title="Letzte Lesungen holen: holt die letzten (höchstens 12) Lesungen der letzten Gruppe aus dem Gerät, die hier noch fehlen. Eine laufende Verbindung wird dafür kurz unterbrochen."
-                  className="grid min-h-11 w-11 shrink-0 place-items-center rounded-lg border-2 border-brand-700 text-brand-700 disabled:opacity-50"
-                >
-                  <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14" />
-                  </svg>
-                </button>
-              )}
-              {canWrite && (
-                <button
-                  type="button"
-                  onClick={() => setShowGroups(true)}
-                  disabled={busy}
-                  aria-label="Lesungen auf dem Gerät auswählen"
-                  title="Lesungen auf dem Gerät auswählen"
-                  className="grid min-h-11 w-11 shrink-0 place-items-center rounded-lg border-2 border-brand-700 text-brand-700 disabled:opacity-50"
-                >
-                  <ListDownIcon />
-                </button>
-              )}
+              {fetchButtons}
             </div>
             {(fetchNote ?? autoNote) && <p className="pb-1 text-xs text-gray-700">{fetchNote ?? autoNote}</p>}
             {showDetails && (
@@ -1052,11 +1160,24 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         )}
       </div>
       {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+      {live.failed.length > 0 && (
+        <div className="flex items-start gap-2 rounded bg-red-50 p-2 text-sm text-red-700" role="alert">
+          <ul className="min-w-0 flex-1 space-y-1">
+            {live.failed.map((text, i) => (
+              <li key={i}>{text}</li>
+            ))}
+          </ul>
+          <button type="button" onClick={live.clearFailed} aria-label="Meldung schliessen" className="grid h-11 w-11 shrink-0 place-items-center text-lg">
+            ✕
+          </button>
+        </div>
+      )}
       {showGroups && (
         <DeviceGroupsDialog
+          source={direct ? { load: () => directReader.readGroups(), fetch: live.fetchGroups } : undefined}
           moduleKey={moduleKey}
           sessionDate={date}
-          targetDate={session?.active && session.session_date ? session.session_date : date}
+          targetDate={!direct && session?.active && session.session_date ? session.session_date : date}
           capacity={capacity}
           onImported={(r) => {
             setFetchError(null)
@@ -1121,7 +1242,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
           </button>
         )}
       </div>
-      {shownBank && shownBank.slots.length === 0 && !shownBank.bank.closed_at && canWrite && readerEnabled && (
+      {shownBank && shownBank.slots.length === 0 && !shownBank.bank.closed_at && canWrite && (direct ? !serverActive : readerEnabled) && (
         <button type="button" onClick={fetchRecent} disabled={busy} className="flex min-h-24 w-full shrink-0 items-center justify-center gap-3 rounded-2xl border-4 border-dashed border-brand-700 bg-brand-50 px-4 text-xl font-bold text-brand-800 active:bg-brand-100 disabled:opacity-50">
           <span aria-hidden className="text-4xl">📡</span>
           {busy ? 'hole Ohrmarken …' : 'Neu gelesene Ohrmarken holen'}
@@ -1131,7 +1252,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         <BankTable key={shownBank.bank.id} moduleKey={moduleKey} bank={shownBank} terms={terms} canWrite={canWrite && !locked} onChanged={onChanged} milking={milking} highlight={hlMap} colors={hlColors} gone={goneOf} history={milkHistory ?? undefined} bars={bars} litters={litters ?? undefined} lights={lights} onMark={canMark ? setMarkFor : undefined} />
       ) : (
         <p className="text-center text-sm text-gray-500">
-          {session?.active ? 'Warte auf die erste Lesung…' : 'Leser verbinden, Ohrmarken holen oder unten manuell aufnehmen.'}
+          {readerRunning ? 'Warte auf die erste Lesung…' : 'Leser verbinden, Ohrmarken holen oder unten manuell aufnehmen.'}
         </p>
       )}
       {/* Seitenwähler direkt an der Tabelle: immer zusammen mit den Plätzen sichtbar */}
@@ -1188,7 +1309,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
                 <p className="font-semibold text-gray-900">Wägung vom {fmtDate(date)} abschliessen?</p>
                 <p className="text-sm text-gray-700">
                   {dayWeighed.length} von {daySlots.length - daySkipped.length} Tieren gewogen, zusammen {dayTotal.toLocaleString('de-CH')} kg.
-                  {session?.active ? ' Der Leser wird getrennt.' : ''} Danach sind alle Bänke gesperrt.
+                  {readerRunning ? ' Der Leser wird getrennt.' : ''} Danach sind alle Bänke gesperrt.
                 </p>
                 <GroupCheck moduleKey={moduleKey} date={date} animalIds={dayAnimalIds} labels={dayLabels} onMoved={() => void reloadHerd()} />
                 {dayMissing.length > 0 && (
@@ -1220,7 +1341,7 @@ export default function Milchwaegung({ moduleKey }: { moduleKey: string }) {
         </Modal>
       )}
       {confirmDelete && canWrite && (
-        <DeleteDayDialog date={date} summary={daySummary(banks)} readerActive={!!session?.active} busy={busy} onConfirm={() => void deleteDay()} onClose={() => setConfirmDelete(false)} />
+        <DeleteDayDialog date={date} summary={daySummary(banks)} readerActive={readerRunning} busy={busy} onConfirm={() => void deleteDay()} onClose={() => setConfirmDelete(false)} />
       )}
     </div>
   )
@@ -1435,9 +1556,10 @@ function GroupRulesSection({ herd, onSaved }: { herd: HerdData | null | undefine
 
 /** Anleitung Schritt für Schritt (Knopf ⓘ). `rules`: Wägeregeln, wenn für alle Tiere des Tages dieselben gelten;
  * 'gruppen' = verschieden je Tiergruppe; null = keine Regeln nach Laktationstag (Kühe). */
-function MilkingGuide({ plural, rules, onClose }: { plural: string; rules: LightRules | 'gruppen' | null; onClose: () => void }) {
+function MilkingGuide({ plural, rules, direct, onClose }: { plural: string; rules: LightRules | 'gruppen' | null; direct: boolean; onClose: () => void }) {
   const steps: [string, string, string][] = [
     ['📡', 'Leser verbinden', 'In der schmalen Zeile oben «Verbinden» (der Pfeil nach unten holt die letzten Lesungen, der Knopf mit der Liste daneben lässt Lesungen auf dem Gerät auswählen; die ms-Angabe klappt die Verbindungsdetails auf). Jede gelesene Ohrmarke kommt der Reihe nach in die offene Bank.'],
+    ...(direct ? ([['📶', 'Direkt zum Lesegerät', 'Mit «Verbindung» gewählt: Dieses Handy liest selbst, auch ohne Netz und Server. Die Seite dabei offen lassen, nach dem Verlassen wird nichts mehr aufgenommen. Zurück zum Hofnetz mit demselben Knopf.']] as [string, string, string][]) : []),
     ['⬇', 'Oder: Ohrmarken holen', `Wurde ohne Verbindung gelesen, holt «Neu gelesene Ohrmarken holen» die letzten (höchstens 12) ${plural} aus dem Gerät.`],
     ['⚖️', 'Milch eintragen', 'Zeile antippen. Darunter erscheinen grosse Knöpfe. Mit + und − die Milch einstellen (antippen: kleiner Schritt, gedrückt halten: grosser Sprung) oder die Zahl antippen und tippen. Mit ✓ speichern, mit ✕ abbrechen. Hat die Zeile schon Milch, fragt sie zuerst «ändern?». Grün = gewogen.'],
     ['🚦', 'Ampel (Platznummer)', rules === 'gruppen'

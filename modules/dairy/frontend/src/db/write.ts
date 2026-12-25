@@ -208,8 +208,8 @@ function restoreFor(root: PGlite): UndoRestore {
   }
 }
 
-onTransactionCommit((root, changes) => {
-  recordUndo(schemaOf(root) ?? 'dairy', restoreFor(root), changes, Date.now(), (cs) => snapshotRows(root, cs))
+onTransactionCommit((root, changes, undo) => {
+  if (undo) recordUndo(schemaOf(root) ?? 'dairy', restoreFor(root), changes, Date.now(), (cs) => snapshotRows(root, cs))
   // bald senden, auch wenn das Modul in dieser Sitzung nicht angezeigt wird
   scheduleSync(schemaOf(root))
 })
