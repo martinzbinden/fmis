@@ -15,6 +15,8 @@ Darauf verlässt sie sich, test_duty_feed.py hält es fest:
 - Begleitung (duty_companions): UID beginnt mit der id des begleiteten Dienstes, falls es ihn gibt
 - Arbeiten ausserhalb der Dienste (duty_tasks): mit Uhrzeit wie ein Dienst, ohne Uhrzeit ganztägig
   (DTSTART;VALUE=DATE — die Zeit-App überspringt solche Termine)
+- Schul- und Kurstage aus dem Stundenplan (duty_absences, kind `schule`): nur im persönlichen Link, ganztägig,
+  UID beginnt mit `schule-`, dazu CATEGORIES:SCHULE. Die Zeit-App schlägt daraus Schultage zum Bestätigen vor.
 """
 
 import json
@@ -145,6 +147,11 @@ def effective_blocks(start_time: str, duration_min: int, times: str | None, summ
     return [(start_time, duration_min)]
 
 
+def school_title(notes: str | None) -> str:
+    """«Schule 08:00–16:05 (Stundenplan NHB…)» → «Schule 08:00–16:05»; ohne Notiz «Schule»."""
+    return (notes or "").split(" (Stundenplan", 1)[0].strip() or "Schule"
+
+
 def _esc(text: str) -> str:
     return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n")
 
@@ -164,7 +171,8 @@ def _fold(line: str) -> str:
 
 def build_ics(name: str, shifts: list[dict[str, Any]], stamp: datetime, scope: str = "person") -> str:
     """Kalenderdatei aus Diensten (date, start_time 'HH:MM', duration_min,
-    type_name, description, notes, person_name, id, tentative); all_day = ganzer Tag ohne Uhrzeit."""
+    type_name, description, notes, person_name, id, tentative); all_day = ganzer Tag ohne Uhrzeit;
+    category = Kennzeichen für die Zeit-App (SCHULE)."""
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
@@ -196,6 +204,8 @@ def build_ics(name: str, shifts: list[dict[str, Any]], stamp: datetime, scope: s
             *when,
             f"SUMMARY:{_esc(summary)}",
         ]
+        if s.get("category"):
+            lines.append(f"CATEGORIES:{s['category']}")
         if s.get("tentative"):
             lines.append("STATUS:TENTATIVE")
         if desc:
@@ -261,7 +271,27 @@ async def feed(token: str) -> Response:
                 (today - timedelta(days=30), today + timedelta(days=180), person_id, person_id),
             )
         ).fetchall()
+        # Schul- und Kurstage nur im persönlichen Link; im Stundenplan nicht mehr gefundene Tage (missing_since) fehlen
+        school = (
+            await (
+                await conn.execute(
+                    """select id, from_date, notes from duty_absences
+                       where deleted_at is null and missing_since is null and kind = 'schule'
+                         and from_date = to_date and person_id = %s and from_date between %s and %s""",
+                    (person_id, today - timedelta(days=30), today + timedelta(days=180)),
+                )
+            ).fetchall()
+            if person_id
+            else []
+        )
     shifts = []
+    for a in school:
+        shifts.append(
+            {
+                "id": f"schule-{a[0]}", "date": a[1], "start_time": None, "duration_min": 0, "all_day": True, "category": "SCHULE",
+                "type_name": school_title(a[2]), "description": None, "notes": None, "person_name": None, "with_person": False,
+            }
+        )
     for r in comp:
         if not r[14] or not _in_range(r[1], r[12], r[13]):
             continue

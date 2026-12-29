@@ -5,7 +5,7 @@ python -m unittest modules.betrieb.backend.app.test_duty_feed
 import unittest
 from datetime import date, datetime
 
-from modules.betrieb.backend.app.duty_feed import build_ics
+from modules.betrieb.backend.app.duty_feed import build_ics, school_title
 
 SHIFT_ID = "11111111-2222-4333-8444-555555555555"
 
@@ -43,6 +43,14 @@ class FeedContract(unittest.TestCase):
         text = ics(shift(start_time=None, all_day=True, type_name="Zaun flicken"))
         self.assertIn("\r\nDTSTART;VALUE=DATE:20261107\r\nDTEND;VALUE=DATE:20261108\r\n", text)
         self.assertNotIn("TZID=Europe/Zurich:2026", text)
+
+    def test_schultag_ist_ganztaegig_und_gekennzeichnet(self):
+        text = ics(shift(id="schule-77", start_time=None, all_day=True, category="SCHULE", type_name=school_title("ÜK1 08:00–17:00 (Stundenplan XY1)")))
+        self.assertIn("\r\nUID:schule-77@fmis.riedackerhof.ch\r\n", text)
+        self.assertIn("\r\nDTSTART;VALUE=DATE:20261107\r\n", text)
+        self.assertIn("\r\nSUMMARY:ÜK1 08:00–17:00\r\nCATEGORIES:SCHULE\r\n", text)
+        self.assertNotIn("CATEGORIES", ics(shift()))
+        self.assertEqual(school_title(None), "Schule")
 
     def test_lange_zeilen_sind_umbrochen(self):
         self.assertIn("\r\n ", ics(shift(type_name="Stall " * 30)))
