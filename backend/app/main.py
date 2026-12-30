@@ -47,6 +47,7 @@ from modules.tiere.backend.app import reader_pools as tiere_reader_pools
 from modules.tiere.backend.app import sync as tiere_sync
 from modules.bau.backend.app import sync as bau_sync
 from modules.wiesenjournal.backend.app import fertilization as wiesenjournal_fertilization
+from modules.wiesenjournal.backend.app import inventar_export as wiesenjournal_inventar
 from modules.wiesenjournal.backend.app import parcels_import as wiesenjournal_parcels_import
 from modules.wiesenjournal.backend.app import reports as wiesenjournal_reports
 from modules.wiesenjournal.backend.app import sync as wiesenjournal_sync
@@ -208,6 +209,8 @@ app.include_router(
     prefix="/wiesenjournal",
     dependencies=[Depends(require_module_enabled("wiesenjournal"))],
 )
+# Futterlager-Bestand für die Buchhaltung: ohne Anmeldung, prüft Netz, Token und Modul selbst (docs/inventar-export.md)
+app.include_router(wiesenjournal_inventar.router, prefix="/wiesenjournal")
 app.include_router(
     wiesenjournal_parcels_import.router,
     prefix="/wiesenjournal",

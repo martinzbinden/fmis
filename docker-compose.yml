@@ -77,6 +77,10 @@ services:
       KI_MCP: ${KI_MCP:-true}
       KI_NETZE: ${KI_NETZE:-192.168.0.0/24,127.0.0.0/8,::1/128}
       KI_HOSTS: ${KI_HOSTS:-${DOMAIN:-fmis.riedackerhof.ch},${DOMAIN_ALIAS:-${DOMAIN:-fmis.riedackerhof.ch}}}
+      # Futterlager-Bestand für die Buchhaltung (GET /wiesenjournal/reports/inventar, docs/inventar-export.md): leer = aus
+      # (404). FMIS_FIBU_NETZE: Adressen, aus denen er erreichbar ist (kommagetrennte CIDR).
+      FMIS_FIBU_TOKEN: ${FMIS_FIBU_TOKEN:-}
+      FMIS_FIBU_NETZE: ${FMIS_FIBU_NETZE:-192.168.0.0/24,127.0.0.0/8,::1/128}
     volumes:
       # Fotos als Dateien (core/backend/fmis_core/photo_files.py)
       - photos_data:/data/photos

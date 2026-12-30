@@ -1,0 +1,44 @@
+{
+  "_hinweis": "Erfundene Daten. Gerechnet von test_lager_bestand.py (Python) und agff/fmis/lagerInventar.test.ts (lagerUebersicht). soll_ohne_stichtag ist von Hand hergeleitet.",
+  "lagerorte": [
+    {"id": "o1", "name": "Heustock", "leer_seit": "2026-04-01", "aktiv": true, "sort_order": 1, "deleted_at": null},
+    {"id": "o2", "name": "Ballenlager", "leer_seit": null, "aktiv": true, "sort_order": 2, "deleted_at": null},
+    {"id": "o3", "name": "Fahrsilo", "leer_seit": null, "aktiv": true, "sort_order": 3, "deleted_at": null},
+    {"id": "o4", "name": "Geloescht", "leer_seit": null, "aktiv": true, "sort_order": 4, "deleted_at": "2026-12-01T00:00:00Z"},
+    {"id": "o5", "name": "Box", "leer_seit": null, "aktiv": false, "sort_order": 5, "deleted_at": null},
+    {"id": "o6", "name": "Remise", "leer_seit": "2027-01-02", "aktiv": true, "sort_order": 6, "deleted_at": null}
+  ],
+  "futtermittel": [
+    {"id": "f1", "name": "Heu Test", "ts_pct": 86, "deleted_at": "2026-12-01T00:00:00Z"}
+  ],
+  "usage_entries": [
+    {"id": "h1", "parcel_id": "p1", "entry_date": "2026-03-10", "usage_type": "duerrfutter_bel", "yield_amount": 5, "yield_unit": "fu", "ernte": {"kg_je_einheit": 800, "ts_pct": 60, "lager": [{"ort": "o1", "menge": null}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h2", "parcel_id": "p1", "entry_date": "2026-06-01", "usage_type": "duerrfutter_bel", "yield_amount": 10, "yield_unit": "fu", "ernte": "{\"kg_je_einheit\": 800, \"ts_pct\": 60, \"lager\": [{\"ort\": \"o1\", \"menge\": null}]}", "is_planned": false, "deleted_at": null},
+    {"id": "h3", "parcel_id": "p1", "entry_date": "2026-06-20", "usage_type": "duerrfutter_unbel", "yield_amount": 20, "yield_unit": "rb", "ernte": {"kg_je_einheit": 300, "ts_pct": 80, "lager": [{"ort": "o1", "menge": 5}, {"ort": "o2", "menge": 15}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h4", "parcel_id": "p1", "entry_date": "2026-05-15", "usage_type": "silage", "yield_amount": 30, "yield_unit": "rb", "ernte": {"kg_je_einheit": 700, "ts_pct": 40, "lager": [{"ort": "o2", "menge": 10}, {"ort": "o3", "menge": 20}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h5", "parcel_id": "p1", "entry_date": "2026-08-01", "usage_type": "silage", "yield_amount": 25, "yield_unit": "dt_ts", "ernte": {"kg_je_einheit": null, "ts_pct": null, "lager": [{"ort": "o3", "menge": null}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h6", "parcel_id": "p1", "entry_date": "2026-08-10", "usage_type": "silage", "yield_amount": 10, "yield_unit": "rb", "ernte": {"kg_je_einheit": null, "ts_pct": 40, "lager": [{"ort": "o3", "menge": null}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h7", "parcel_id": "p1", "entry_date": "2026-08-11", "usage_type": "silage", "yield_amount": 10, "yield_unit": "rb", "ernte": {"kg_je_einheit": 700, "ts_pct": 40, "lager": [{"ort": "o3", "menge": null}]}, "is_planned": true, "deleted_at": null},
+    {"id": "h8", "parcel_id": "p1", "entry_date": "2026-08-12", "usage_type": "silage", "yield_amount": 10, "yield_unit": "rb", "ernte": {"kg_je_einheit": 700, "ts_pct": 40, "lager": [{"ort": "o3", "menge": null}]}, "is_planned": false, "deleted_at": "2026-12-01T00:00:00Z"},
+    {"id": "h9", "parcel_id": "p1", "entry_date": "2026-09-01", "usage_type": "duerrfutter_unbel", "yield_amount": 1000, "yield_unit": "kg", "ernte": {"kg_je_einheit": null, "ts_pct": 85}, "is_planned": false, "deleted_at": null},
+    {"id": "h10", "parcel_id": "p1", "entry_date": "2026-07-01", "usage_type": "duerrfutter_unbel", "yield_amount": 2000, "yield_unit": "kg", "ernte": {"kg_je_einheit": null, "ts_pct": 88, "lager": [{"ort": "o2", "menge": 500}, {"ort": "o2", "menge": 700}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h11", "parcel_id": "p1", "entry_date": "2026-07-05", "usage_type": "eingrasen", "yield_amount": 1000, "yield_unit": "kg", "ernte": {"kg_je_einheit": null, "ts_pct": 20, "lager": [{"ort": "o2", "menge": null}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h12", "parcel_id": "p1", "entry_date": "2026-07-10", "usage_type": "duerrfutter_bel", "yield_amount": 1000, "yield_unit": "kg", "ernte": {"kg_je_einheit": null, "ts_pct": 88, "lager": [{"ort": "o1", "menge": 1200}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h13", "parcel_id": "p1", "entry_date": "2027-01-05", "usage_type": "silage", "yield_amount": 500, "yield_unit": "kg", "ernte": {"kg_je_einheit": null, "ts_pct": 40, "lager": [{"ort": "o3", "menge": null}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h14", "parcel_id": "p1", "entry_date": "2026-07-20", "usage_type": "silage", "yield_amount": 1000, "yield_unit": "kg", "ernte": {"kg_je_einheit": null, "ts_pct": 40, "lager": [{"ort": "o4", "menge": null}]}, "is_planned": false, "deleted_at": null},
+    {"id": "h15", "parcel_id": "p1", "entry_date": "2026-06-15", "usage_type": "duerrfutter_bel", "yield_amount": 1000, "yield_unit": "kg", "ernte": {"kg_je_einheit": null, "ts_pct": 88, "lager": [{"ort": "o6", "menge": null}]}, "is_planned": false, "deleted_at": null}
+  ],
+  "stock_entnahmen": [
+    {"id": "e1", "bis": "2026-10-07", "tage": 7, "futtermittel_id": null, "kg": 1000, "bezug": "fs", "ts_pct": 88, "lagerort_id": "o1", "art": null, "chargen": null, "ziel_lagerort_id": null, "deleted_at": null},
+    {"id": "e2", "bis": "2026-11-07", "tage": 7, "futtermittel_id": "f1", "kg": 500, "bezug": "fs", "ts_pct": null, "lagerort_id": "o1", "art": null, "chargen": null, "ziel_lagerort_id": null, "deleted_at": null},
+    {"id": "e3", "bis": "2026-11-14", "tage": 7, "futtermittel_id": null, "kg": 600, "bezug": "ts", "ts_pct": null, "lagerort_id": "o3", "art": null, "chargen": null, "ziel_lagerort_id": null, "deleted_at": null},
+    {"id": "e4", "bis": "2026-11-20", "tage": 7, "futtermittel_id": null, "kg": 100, "bezug": "fs", "ts_pct": null, "lagerort_id": "o2", "art": null, "chargen": null, "ziel_lagerort_id": null, "deleted_at": null},
+    {"id": "e5", "bis": "2026-12-01", "tage": 7, "futtermittel_id": null, "kg": 100, "bezug": "fs", "ts_pct": 90, "lagerort_id": null, "art": null, "chargen": null, "ziel_lagerort_id": null, "deleted_at": null},
+    {"id": "e6", "bis": "2026-03-20", "tage": 7, "futtermittel_id": null, "kg": 300, "bezug": "ts", "ts_pct": null, "lagerort_id": "o1", "art": null, "chargen": null, "ziel_lagerort_id": null, "deleted_at": null},
+    {"id": "e7", "bis": "2027-01-03", "tage": 7, "futtermittel_id": null, "kg": 700, "bezug": "ts", "ts_pct": null, "lagerort_id": "o1", "art": null, "chargen": null, "ziel_lagerort_id": null, "deleted_at": null},
+    {"id": "e8", "bis": "2026-12-15", "tage": 7, "futtermittel_id": null, "kg": 500, "bezug": "ts", "ts_pct": null, "lagerort_id": "o5", "art": null, "chargen": null, "ziel_lagerort_id": null, "deleted_at": null},
+    {"id": "u1", "bis": "2026-10-20", "tage": 7, "futtermittel_id": null, "kg": 1000, "bezug": "fs", "ts_pct": null, "lagerort_id": "o1", "art": "umgelagert", "chargen": "[\"h2\"]", "ziel_lagerort_id": "o2", "deleted_at": null},
+    {"id": "u2", "bis": "2026-12-10", "tage": 7, "futtermittel_id": null, "kg": 400, "bezug": "ts", "ts_pct": null, "lagerort_id": "o3", "art": "umgelagert", "chargen": null, "ziel_lagerort_id": "o5", "deleted_at": null}
+  ],
+  "soll_ohne_stichtag": {"o1": 4446, "o2": 8256, "o3": 7300, "o5": -100, "o6": 0}
+}
