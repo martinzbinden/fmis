@@ -1933,6 +1933,23 @@ deleted_at = "behalten"
 synced_at = "behalten"
 first_synced_at = "behalten"
 
+[tabelle."wiesenjournal.lager_inventuren".spalten]
+id = "behalten"
+lagerort_id = "behalten"
+datum = "behalten"
+art = "behalten"
+kg_ts = "behalten"
+eingabe = "behalten"
+menge = "behalten"
+kg_je_ballen = "behalten"
+raumgewicht = "behalten"
+ts_pct = "behalten"
+notes = "bereinigen"
+updated_at = "behalten"
+deleted_at = "behalten"
+synced_at = "behalten"
+first_synced_at = "behalten"
+
 [tabelle."wiesenjournal.lagerorte".spalten]
 id = "behalten"
 name = "bereinigen"               # Heustock, Silo … (Bezeichnung)

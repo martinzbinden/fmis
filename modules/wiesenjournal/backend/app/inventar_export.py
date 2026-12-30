@@ -88,6 +88,9 @@ async def daten_laden() -> dict[str, list[dict[str, Any]]]:
                 "select id, bis, tage, futtermittel_id, kg, bezug, ts_pct, lagerort_id, art, chargen, ziel_lagerort_id, deleted_at "
                 "from stock_entnahmen where deleted_at is null order by bis, id"
             ),
+            "lager_inventuren": await alle(
+                "select id, lagerort_id, datum, art, kg_ts, ts_pct, updated_at, deleted_at from lager_inventuren where deleted_at is null"
+            ),
             "futtermittel": await alle("select id, ts_pct from futtermittel"),
         }
 

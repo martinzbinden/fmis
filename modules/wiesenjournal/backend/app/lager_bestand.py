@@ -6,6 +6,11 @@ gerechnet (test_lager_bestand.py und frontend/src/agff/fmis/lagerInventar.test.t
 
   Bestand (kg TS) = eingelagert + umgelagert ein − verfüttert − umgelagert aus, nur Bewegungen NACH `leer_seit`.
 
+Inventur (lager_inventuren, nur FMIS; im Browser agff/fmis/inventur.ts):
+  Bestand = letzte Inventur ≤ Stichtag + Bewegungen NACH ihrem Datum. Sie ersetzt alles bis und mit diesem Tag, auch ein
+  `leer_seit` am selben Tag oder früher; ein späteres `leer_seit` setzt sie ausser Kraft. Mehrere Zeilen am selben Tag gelten
+  zusammen, je Futterart die zuletzt geänderte.
+
 Zusätzlich zum TypeScript (nur hier):
   Stichtag:   Schnitte mit entry_date, Entnahmen mit bis ≤ Stichtag. Ein `leer_seit` nach dem Stichtag gilt nicht.
   Futterart:  Bestand eines Orts im Verhältnis seiner Zugänge auf die drei Arten verteilt. Umgelagertes trägt die Art seiner
@@ -36,6 +41,8 @@ ERNTE_TYPEN = {"eingrasen", *ARTEN}
 TS_VORGABE = {"duerrfutter_bel": 88.0, "duerrfutter_unbel": 88.0, "silage": 40.0}
 # TS-Gehalt, mit dem die Menge gerechnet wird; Silage fehlt: dort gilt der TS-Gehalt der Schnitte
 TS_LAGER = {"duerrfutter_bel": 88.0, "duerrfutter_unbel": 88.0}
+# Art der Inventur (= Art im Export) → usage_type
+INVENTUR_ARTEN = {art: typ for typ, (art, _) in ARTEN.items()}
 # darunter ist ein Bestand nur Rechenrest
 REST_KG = 0.5
 
@@ -64,6 +71,11 @@ def _json(v: Any) -> Any:
 
 def _tag(v: Any) -> str:
     return str(v)[:10]
+
+
+def _zeit(v: Any) -> str:
+    """updated_at vergleichbar machen: datetime (Datenbank) oder ISO-Text."""
+    return v.isoformat() if hasattr(v, "isoformat") else str(v or "")
 
 
 def _ernte(u: Zeile) -> Zeile:
@@ -97,6 +109,8 @@ class OrtBestand:
     id: str
     name: str
     eingelagert: float = 0.0
+    inventur_arten: list[Zugang] = field(default_factory=list)
+    inventur_datum: str | None = None
     entnommen: float = 0.0
     umgelagert_aus: float = 0.0
     umgelagert_ein: float = 0.0
@@ -108,8 +122,12 @@ class OrtBestand:
     zugaenge: list[Zugang] = field(default_factory=list)
 
     @property
+    def inventur(self) -> float:
+        return sum(z.kg_ts for z in self.inventur_arten)
+
+    @property
     def bestand(self) -> float:
-        return self.eingelagert + self.umgelagert_ein - self.entnommen - self.umgelagert_aus
+        return self.inventur + self.eingelagert + self.umgelagert_ein - self.entnommen - self.umgelagert_aus
 
 
 @dataclass
@@ -136,8 +154,8 @@ class Rechnung:
 
 
 def rechnen(daten: dict[str, Iterable[Zeile]], stichtag: date | None = None) -> Rechnung:
-    """Bestand je (nicht gelöschtem) Lagerort. `daten`: Zeilen von lagerorte, usage_entries, stock_entnahmen, futtermittel wie
-    in der Datenbank. Ohne Stichtag genau `lagerUebersicht`."""
+    """Bestand je (nicht gelöschtem) Lagerort. `daten`: Zeilen von lagerorte, usage_entries, stock_entnahmen, futtermittel und
+    (freiwillig) lager_inventuren wie in der Datenbank. Ohne Stichtag und Inventur genau `lagerUebersicht`."""
     ende = stichtag.isoformat() if stichtag else None
 
     def bis_stichtag(d: str) -> bool:
@@ -147,7 +165,24 @@ def rechnen(daten: dict[str, Iterable[Zeile]], stichtag: date | None = None) -> 
         (o for o in daten["lagerorte"] if not o.get("deleted_at")),
         key=lambda o: (not o.get("aktiv", True), o.get("sort_order") or 0, o["name"].lower()),
     )
+    inventuren: dict[str, list[Zeile]] = defaultdict(list)
+    for i in daten.get("lager_inventuren", ()):
+        if not i.get("deleted_at") and i.get("art") in INVENTUR_ARTEN and _zahl(i.get("kg_ts")) is not None:
+            inventuren[str(i["lagerort_id"])].append(i)
+
+    def beginn(ort: str, bis: str | None) -> tuple[str | None, list[Zugang]]:
+        """Ab wann am Ort gezählt wird (Bewegungen nach diesem Tag) und der Anfangsbestand einer Inventur, Stand am Tag `bis`."""
+        ab = leer.get(ort)
+        ab = ab if ab and (bis is None or ab <= bis) else None
+        tag = max((_tag(i["datum"]) for i in inventuren.get(ort, ()) if bis is None or _tag(i["datum"]) <= bis), default=None)
+        if tag is None or (ab and ab > tag):
+            return ab, []
+        je_art = {i["art"]: i for i in sorted(
+            (i for i in inventuren[ort] if _tag(i["datum"]) == tag), key=lambda i: (_zeit(i.get("updated_at")), str(i["id"])))}
+        return tag, [Zugang(typ, _zahl(je_art[art]["kg_ts"]), _pos(je_art[art].get("ts_pct"))) for art, typ in INVENTUR_ARTEN.items() if art in je_art]
+
     leer: dict[str, str | None] = {}
+    start: dict[str, str | None] = {}
     ergebnis: dict[str, OrtBestand] = {}
     for o in orte:
         oid = str(o["id"])
@@ -156,10 +191,18 @@ def rechnen(daten: dict[str, Iterable[Zeile]], stichtag: date | None = None) -> 
         if ab and not bis_stichtag(ab):
             b.leer_ignoriert, ab = ab, None
         leer[oid] = ab
+        start[oid], anfang = beginn(oid, ende)
+        if anfang:
+            b.inventur_datum, b.inventur_arten = start[oid], anfang
+            b.zugaenge += anfang
 
     def zaehlt(ort: str, d: str) -> bool:
-        ab = leer[ort]
+        ab = start[ort]
         return ab is None or d > ab
+
+    # Haben alle Orte eine Inventur, sagt eine ältere Bewegung ohne Ort nichts mehr über den Bestand: nicht melden
+    gemessen = [b.inventur_datum for b in ergebnis.values()]
+    alle_ab = min(gemessen) if gemessen and all(gemessen) else ""
 
     r = Rechnung(orte=list(ergebnis.values()))
     jahr = ende[:4] if ende else None
@@ -175,7 +218,7 @@ def rechnen(daten: dict[str, Iterable[Zeile]], stichtag: date | None = None) -> 
         kg = ernte_kg_ts(u)
         lager = e.get("lager") or []
         if not lager:
-            if u["usage_type"] in ARTEN and jahr and datum[:4] == jahr:
+            if u["usage_type"] in ARTEN and jahr and datum[:4] == jahr and datum > alle_ab:
                 r.schnitte_ohne_ort += 1
                 r.schnitte_ohne_ort_kg += kg or 0
             continue
@@ -197,7 +240,7 @@ def rechnen(daten: dict[str, Iterable[Zeile]], stichtag: date | None = None) -> 
             if ort in ergebnis:
                 je_ort[ort].append(_Schnitt(uid, datum, u["usage_type"], teil, _pos(e.get("ts_pct")), zu_viel))
             else:
-                r.unbekannter_ort += 1
+                r.unbekannter_ort += datum > alle_ab
 
     for ort, liste in je_ort.items():
         b = ergebnis[ort]
@@ -236,10 +279,10 @@ def rechnen(daten: dict[str, Iterable[Zeile]], stichtag: date | None = None) -> 
         if chargen:
             return [Zugang(c["usage_type"], kg / len(chargen), eigen or _pos(_ernte(c).get("ts_pct"))) for c in chargen]
         quelle = str(e.get("lagerort_id"))
-        ab = leer.get(quelle)
-        # wurde der Quellort seither geleert, zählt für die Mischung, was vor dem Umlagern darin lag
-        ab = ab if ab and ab < datum else None
-        da = [s for s in je_ort.get(quelle, []) if s.kg_ts and s.datum <= datum and (ab is None or s.datum > ab)]
+        # wurde der Quellort seither geleert oder gemessen, zählt für die Mischung, was vor dem Umlagern darin lag
+        ab, anfang = beginn(quelle, (date.fromisoformat(datum) - timedelta(days=1)).isoformat())
+        da = [z for z in anfang if z.kg_ts > 0]
+        da += [s for s in je_ort.get(quelle, []) if s.kg_ts and s.datum <= datum and (ab is None or s.datum > ab)]
         summe = sum(s.kg_ts for s in da)
         if not summe:
             return [Zugang(None, kg, eigen)]
@@ -250,17 +293,18 @@ def rechnen(daten: dict[str, Iterable[Zeile]], stichtag: date | None = None) -> 
             continue
         datum = _tag(e["bis"])
         if not bis_stichtag(datum):
-            beginn = date.fromisoformat(datum) - timedelta(days=max(1, int(e.get("tage") or 7)) - 1)
-            r.entnahmen_ueber_stichtag += beginn.isoformat() <= ende
+            erster_tag = date.fromisoformat(datum) - timedelta(days=max(1, int(e.get("tage") or 7)) - 1)
+            r.entnahmen_ueber_stichtag += erster_tag.isoformat() <= ende
             continue
         von = str(e["lagerort_id"]) if e.get("lagerort_id") else None
         if e.get("art") != "umgelagert":
             kg = kg_ts_entnahme(e)
             if von is None:
-                r.entnahmen_ohne_ort += 1
-                r.entnahmen_ohne_ort_kg += kg or 0
+                if datum > alle_ab:
+                    r.entnahmen_ohne_ort += 1
+                    r.entnahmen_ohne_ort_kg += kg or 0
             elif von not in ergebnis:
-                r.unbekannter_ort += 1
+                r.unbekannter_ort += datum > alle_ab
             elif zaehlt(von, datum):
                 if kg is None:
                     ergebnis[von].ohne_gewicht_entnahmen += 1
@@ -269,8 +313,9 @@ def rechnen(daten: dict[str, Iterable[Zeile]], stichtag: date | None = None) -> 
             continue
         kg, chargen = umgelagert(e)
         nach = str(e["ziel_lagerort_id"]) if e.get("ziel_lagerort_id") else None
-        r.umlagerungen_ohne_quelle += von is None and nach is not None
-        r.unbekannter_ort += (von is not None and von not in ergebnis) + (nach is not None and nach not in ergebnis)
+        r.umlagerungen_ohne_quelle += von is None and nach is not None and datum > alle_ab
+        if datum > alle_ab:
+            r.unbekannter_ort += (von is not None and von not in ergebnis) + (nach is not None and nach not in ergebnis)
         if von in ergebnis and zaehlt(von, datum):
             if kg is None:
                 ergebnis[von].ohne_gewicht_umlagerungen += 1
@@ -298,7 +343,12 @@ def inventar(daten: dict[str, Iterable[Zeile]], stichtag: date) -> tuple[list[Ze
     hinweise: dict[str, list[str]] = {t: [] for t in ARTEN}
 
     for o in r.orte:
-        if o.leer_ignoriert:
+        if o.leer_ignoriert and o.inventur_datum:
+            warnungen.append(
+                f"{o.name}: «Lager ist leer» ist auf {o.leer_ignoriert} gesetzt, also nach dem Stichtag. Es gilt hier nicht; gezählt "
+                f"ist ab der Inventur vom {o.inventur_datum}."
+            )
+        elif o.leer_ignoriert:
             warnungen.append(
                 f"{o.name}: «Lager ist leer» ist auf {o.leer_ignoriert} gesetzt, also nach dem Stichtag. Es gilt hier nicht; gezählt "
                 "sind alle früheren Bewegungen, auch solche vor einer älteren Leerung, die damit überschrieben wurde."
@@ -328,6 +378,10 @@ def inventar(daten: dict[str, Iterable[Zeile]], stichtag: date) -> tuple[list[Ze
             ein = sum(z.kg_ts for z in zugaenge)
             if ein <= 0:
                 continue
+            if o.inventur_datum:
+                gemessen = sum(z.kg_ts for z in o.inventur_arten if z.typ == typ)
+                if gemessen:
+                    hinweise[typ].append(f"{o.name}: gerechnet ab Inventur vom {o.inventur_datum} ({_kg(gemessen)}).")
             ein_fs = sum(z.kg_ts / ((z.ts_pct or TS_VORGABE[typ]) / 100) for z in zugaenge)
             kg_ts = o.bestand * ein / bekannt
             details[typ].append({"lagerort": o.name, "kg_ts": round(kg_ts, 1), "kg_fs_ernte": round(kg_ts * ein_fs / ein, 1)})

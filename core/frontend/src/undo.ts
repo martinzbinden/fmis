@@ -242,7 +242,7 @@ export const TABLE_LABELS: Record<string, string> = {
   // Wiesenjournal
   parcels: 'Parzelle', paddocks: 'Weide', usage_entries: 'Nutzung', fertilizer_types: 'Dünger', fertilization_entries: 'Düngung',
   daily_farm_log: 'Tagesmeldung', weed_observations: 'Unkraut', sowing_details: 'Saat', auslauf_ausnahmen: 'Auslauf-Ausnahme', journal_einstellungen: 'Journal-Einstellung',
-  lagerorte: 'Lagerort', stock_entnahmen: 'Lagerbewegung',
+  lagerorte: 'Lagerort', stock_entnahmen: 'Lagerbewegung', lager_inventuren: 'Inventur',
   futtermittel: 'Futtermittel', stallrationen: 'Stallration', weide_wochen: 'Weidewoche', ballenarten: 'Ballenart', weide_parzellen: 'Weide je Parzelle',
   milchkontrollen: 'Milchkontrolle', tierverkaeufe: 'Tierverkauf', herden_weide: 'Weidewerte der Herde',
   // Mast

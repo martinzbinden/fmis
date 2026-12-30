@@ -82,6 +82,11 @@ export const SYNC_TABLES = {
     'lagerort_id', 'art', 'quelle_element', 'chargen', 'ziel_lagerort_id', 'ballen',
     'notes', 'updated_at', 'deleted_at',
   ],
+  // Inventur je Lagerort, nur FMIS (schema/0033_lager_inventuren.sql); nach lagerorte
+  lager_inventuren: [
+    'id', 'lagerort_id', 'datum', 'art', 'kg_ts', 'eingabe', 'menge', 'kg_je_ballen', 'raumgewicht',
+    'ts_pct', 'notes', 'updated_at', 'deleted_at',
+  ],
   // Weideleistung des AGFF-Journals (schema/0032_agff_weideleistung.sql); futtermittel vor stallrationen
   futtermittel: [
     'id', 'name', 'gruppe', 'ts_pct', 'nel_mj', 'rp_g', 'apde_g', 'quelle', 'quelle_ref', 'aktiv', 'sort_order',
@@ -139,6 +144,7 @@ export const DATE_ONLY_COLUMNS: Record<SyncTable, Set<string>> = {
   journal_einstellungen: new Set(),
   lagerorte: new Set(['leer_seit']),
   stock_entnahmen: new Set(['bis']),
+  lager_inventuren: new Set(['datum']),
   futtermittel: new Set(),
   stallrationen: new Set(['gilt_ab']),
   weide_wochen: new Set(['bis']),

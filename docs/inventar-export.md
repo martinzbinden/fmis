@@ -29,6 +29,15 @@ brauchen aber ebenfalls das Token.
 leer». Beide Seiten rechnen in den Tests dieselbe Datei `backend/app/testdaten/lager_inventar.json`. **Nach einem Rückimport
 aus dem AGFF-Journal** zeigt `agff/fmis/lagerInventar.test.ts`, ob sich die Rechnung geändert hat.
 
+**Inventur** (`lager_inventuren`, schema/0033, nur FMIS): gemessener Bestand eines Lagerorts an einem Tag.
+
+- Bestand am Tag D = letzte Inventur ≤ D + Zugänge und Umlagerungen − Entnahmen, je nach dem Tag der Inventur. Alles bis und mit
+  diesem Tag ist ersetzt, auch ein «Lager ist leer» am selben Tag oder früher. Ein späteres «Lager ist leer» setzt sie ausser Kraft.
+- Mehrere Zeilen am selben Tag gelten zusammen (je Futterart eine, bei Doppeln die zuletzt geänderte). Die Art steht in der Zeile
+  und zählt für die Verteilung wie ein Zugang; im Hinweis der Position steht «gerechnet ab Inventur vom …».
+- Haben alle Lagerorte eine Inventur, entfallen Warnungen zu Bewegungen ohne Lagerort bis zur ältesten dieser Inventuren.
+- Im Browser rechnet `agff/fmis/inventur.ts` dasselbe; gemeinsame Sollwerte im Abschnitt `inventur` der Testdatei.
+
 Zusätzlich auf dem Server:
 
 - **Stichtag:** Schnitte und Entnahmen (letzter Tag des Zeitraums) bis und mit Stichtag. Reicht eine Entnahme darüber hinaus,
@@ -51,4 +60,4 @@ Gerät noch nicht synchronisiert sind, fehlen.
 ## Tests
 
     python -m unittest modules.wiesenjournal.backend.app.test_lager_bestand      # im Backend-Image auch der Zugang
-    npx vitest run --config vitest.config.ts lagerInventar                       # in frontend/
+    npx vitest run --config vitest.config.ts lagerInventar inventur              # in frontend/

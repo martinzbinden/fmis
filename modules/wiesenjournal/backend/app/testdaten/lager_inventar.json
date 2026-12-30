@@ -40,5 +40,21 @@
     {"id": "u1", "bis": "2026-10-20", "tage": 7, "futtermittel_id": null, "kg": 1000, "bezug": "fs", "ts_pct": null, "lagerort_id": "o1", "art": "umgelagert", "chargen": "[\"h2\"]", "ziel_lagerort_id": "o2", "deleted_at": null},
     {"id": "u2", "bis": "2026-12-10", "tage": 7, "futtermittel_id": null, "kg": 400, "bezug": "ts", "ts_pct": null, "lagerort_id": "o3", "art": "umgelagert", "chargen": null, "ziel_lagerort_id": "o5", "deleted_at": null}
   ],
-  "soll_ohne_stichtag": {"o1": 4446, "o2": 8256, "o3": 7300, "o5": -100, "o6": 0}
+  "soll_ohne_stichtag": {"o1": 4446, "o2": 8256, "o3": 7300, "o5": -100, "o6": 0},
+  "_hinweis_inventur": "Dieselben Bewegungen mit Inventuren (nur FMIS): test_lager_bestand.py und agff/fmis/inventur.test.ts. Von Hand hergeleitet.",
+  "inventur": {
+    "lager_inventuren": [
+      {"id": "i1", "lagerort_id": "o1", "datum": "2026-07-10", "art": "duerrfutter_belueftet", "kg_ts": 3000, "ts_pct": null, "updated_at": "2026-12-31T10:00:00Z", "deleted_at": null},
+      {"id": "i2", "lagerort_id": "o1", "datum": "2026-10-20", "art": "duerrfutter_belueftet", "kg_ts": 4000, "ts_pct": null, "updated_at": "2026-12-31T10:00:00Z", "deleted_at": null},
+      {"id": "i3", "lagerort_id": "o1", "datum": "2026-10-20", "art": "duerrfutter_unbelueftet", "kg_ts": 1000, "ts_pct": 85, "updated_at": "2026-12-31T10:00:00Z", "deleted_at": null},
+      {"id": "i4", "lagerort_id": "o1", "datum": "2026-10-20", "art": "duerrfutter_unbelueftet", "kg_ts": 999, "ts_pct": 85, "updated_at": "2026-12-30T10:00:00Z", "deleted_at": null},
+      {"id": "i5", "lagerort_id": "o1", "datum": "2026-11-01", "art": "silage", "kg_ts": 7777, "ts_pct": null, "updated_at": "2026-12-31T10:00:00Z", "deleted_at": "2026-12-31T11:00:00Z"},
+      {"id": "i6", "lagerort_id": "o2", "datum": "2026-07-01", "art": "silage", "kg_ts": 2000, "ts_pct": 35, "updated_at": "2026-12-31T10:00:00Z", "deleted_at": null},
+      {"id": "i7", "lagerort_id": "o3", "datum": "2027-01-05", "art": "silage", "kg_ts": 5000, "ts_pct": null, "updated_at": "2026-12-31T10:00:00Z", "deleted_at": null},
+      {"id": "i8", "lagerort_id": "o6", "datum": "2027-01-01", "art": "duerrfutter_belueftet", "kg_ts": 300, "ts_pct": null, "updated_at": "2026-12-31T10:00:00Z", "deleted_at": null},
+      {"id": "i9", "lagerort_id": "o4", "datum": "2026-12-31", "art": "silage", "kg_ts": 400, "ts_pct": null, "updated_at": "2026-12-31T10:00:00Z", "deleted_at": null}
+    ],
+    "soll_ohne_stichtag": {"o1": 3870, "o2": 2800, "o3": 5000, "o5": -100, "o6": 0},
+    "soll_stichtag": {"o1": 4570, "o2": 2800, "o3": 7100, "o5": -100, "o6": 880}
+  }
 }

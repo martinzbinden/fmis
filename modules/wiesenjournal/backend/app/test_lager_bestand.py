@@ -98,6 +98,79 @@ class BestandTest(unittest.TestCase):
         self.assertEqual((len(pos), warn), (3, ["Keine Lagerorte erfasst."]))
 
 
+class InventurTest(unittest.TestCase):
+    ORT = {"id": "x", "name": "Heustock", "leer_seit": None, "aktiv": True, "sort_order": 0}
+
+    @staticmethod
+    def inv(datum, kg, art="duerrfutter_belueftet", **k):
+        return {"id": f"{datum}{art}", "lagerort_id": "x", "datum": datum, "art": art, "kg_ts": kg, "ts_pct": None, **k}
+
+    @staticmethod
+    def entnahme(bis, kg, **k):
+        return {"id": bis, "bis": bis, "tage": 1, "kg": kg, "bezug": "ts", "lagerort_id": "x", **k}
+
+    def bestand(self, stichtag, ort=None, **k):
+        r = rechnen(leer(lagerorte=[{**self.ORT, **(ort or {})}], **k), date.fromisoformat(stichtag) if stichtag else None)
+        return r.orte[0].bestand
+
+    def test_gemeinsame_testdaten(self):
+        d = {**DATEN, "lager_inventuren": DATEN["inventur"]["lager_inventuren"]}
+        for stichtag, soll in ((None, "soll_ohne_stichtag"), (STICHTAG, "soll_stichtag")):
+            ist = {o.id: o.bestand for o in rechnen(d, stichtag).orte}
+            self.assertEqual(ist.keys(), DATEN["inventur"][soll].keys())
+            for k, v in DATEN["inventur"][soll].items():
+                self.assertAlmostEqual(ist[k], v, places=6, msg=f"{soll} {k}")
+
+    def test_vor_und_nach_stichtag_und_mehrere(self):
+        k = {"lager_inventuren": [self.inv("2027-12-31", 900), self.inv("2026-12-31", 5000)], "stock_entnahmen": [
+            self.entnahme("2026-12-31", 50), self.entnahme("2027-01-15", 200), self.entnahme("2028-01-02", 30)]}
+        for stichtag, soll in (("2026-12-30", 0), ("2026-12-31", 5000), ("2027-01-15", 4800), ("2027-12-30", 4800), ("2027-12-31", 900), (None, 870)):
+            self.assertEqual(self.bestand(stichtag, **k), soll, stichtag)
+
+    def test_leer_seit(self):
+        k = {"lager_inventuren": [self.inv("2026-12-31", 5000)]}
+        self.assertEqual(self.bestand("2026-12-31", {"leer_seit": "2026-12-31"}, **k), 5000)
+        self.assertEqual(self.bestand("2027-02-01", {"leer_seit": "2027-01-20"}, **k), 0)
+        self.assertEqual(self.bestand("2027-01-10", {"leer_seit": "2027-01-20"}, **k), 5000)
+
+    def test_werte_wie_aus_der_datenbank(self):
+        import uuid
+        from datetime import datetime, timezone
+        from decimal import Decimal
+
+        ort = uuid.uuid4()
+        zeilen = [
+            {"id": uuid.uuid4(), "lagerort_id": ort, "datum": date(2026, 12, 31), "art": "silage", "kg_ts": Decimal(kg), "ts_pct": Decimal("35"),
+             "updated_at": datetime(2026, 12, 31, std, tzinfo=timezone.utc), "deleted_at": None}
+            for kg, std in (("700", 12), ("650", 9))
+        ]
+        pos, warn = inventar(leer(lagerorte=[{**self.ORT, "id": ort}], lager_inventuren=zeilen), STICHTAG)
+        self.assertEqual((pos[2]["kg_ts"], pos[2]["menge"], warn), (700, 20, []))
+
+    def test_export_arten_und_hinweis(self):
+        d = leer(
+            lagerorte=[self.ORT],
+            lager_inventuren=[self.inv("2026-12-31", 8800), self.inv("2026-12-31", 1760, "duerrfutter_unbelueftet"), self.inv("2026-12-31", 0, "silage")],
+            # vor der Inventur, ohne Ort: über den gemessenen Bestand sagt das nichts mehr
+            usage_entries=[u for u in DATEN["usage_entries"] if u["id"] == "h9"],
+            stock_entnahmen=[self.entnahme("2026-11-01", 10, lagerort_id=None)],
+        )
+        (bel, unbel, silage), warn = inventar(d, STICHTAG)
+        self.assertEqual((bel["menge"], unbel["menge"], silage["menge"]), (100, 20, 0))
+        self.assertIn("Heustock: gerechnet ab Inventur vom 2026-12-31 (8'800 kg TS).", bel["hinweise"])
+        self.assertEqual(warn, [])
+
+    def test_umlagern_traegt_art_der_inventur(self):
+        d = leer(
+            lagerorte=[self.ORT, {**self.ORT, "id": "y", "name": "Ballenlager"}],
+            lager_inventuren=[self.inv("2026-10-01", 1000, "silage", ts_pct=35)],
+            stock_entnahmen=[self.entnahme("2026-11-01", 400, art="umgelagert", chargen=None, ziel_lagerort_id="y")],
+        )
+        silage = inventar(d, STICHTAG)[0][2]
+        self.assertEqual([(x["lagerort"], x["kg_ts"]) for x in silage["details"]], [("Ballenlager", 400), ("Heustock", 600)])
+        self.assertAlmostEqual(silage["menge"], 1000 / 0.35 / 100, delta=0.02)
+
+
 try:
     from . import inventar_export as export
 except ImportError as exc:  # nur ohne die Pakete des Backends

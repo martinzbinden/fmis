@@ -30,6 +30,8 @@ modules/wiesenjournal/frontend/src/agff/
     auslaufAussen.ts   Laufhof aus den Tiergruppen für den Erweiterungspunkt Store.auslaufVonAussen (+ Tests)
     globals.d.ts       Bau-Konstante __OFFLINE__ (in vite.config.ts/vitest.config.ts auf true gesetzt)
     AgffSeite.tsx      öffnet den Store vor der ersten Seite
+    inventur.ts        Bestand ab Inventur je Lagerort (+ Tests)
+    LagerMitInventur.tsx, InventurDialog.tsx   Lager-Seite mit «Bestand mit Inventur» darüber, Eingabe
     JahrWahl.tsx       Leiste «Saison ‹ 2026 ›» über Jahr, Raster plus, Drucken, Fragen (setzt hooks/useYear)
 ```
 
@@ -145,6 +147,14 @@ Tabellen) mit `lagerorte` (Grundriss `plan` als JSON-Text, Foto als Daten-URL, S
 `stock_entnahmen` (Umlagern/Pressen; `chargen` und `ballen` als JSON-Text). Beide im Sync mit dem Bereich
 `wiesenjournal:nutzung` (wie die Schnitte), in der Anonymisierung Foto geleert. Verfüttern aus dem Lager erfasst die
 Weideleistung (seit 21.12.2026, siehe unten).
+
+### Inventur je Lagerort (nur FMIS)
+
+`schema/0033_lager_inventuren.sql`, Sync mit dem Bereich `wiesenjournal:nutzung`, Rechnung in `docs/inventar-export.md`. Der
+AGFF-Store kennt die Tabelle nicht. `fmis/LagerMitInventur.tsx` zeigt über der unveränderten `LagerPage` den Bestand mit
+Inventur und den Knopf «Inventur»; dafür rechnet `lagerUebersicht` auf einer Sicht des Stores, in der das Datum der Inventur
+als `leer_seit` steht. **Die Karten der Lager-Seite selbst, ihre Einzelheiten und der Grundriss rechnen ohne Inventur.** Damit
+sie sie einrechnen, braucht der AGFF-Store einen Erweiterungspunkt (wie `auslaufVonAussen`), z. B. «Anfangsbestand von aussen».
 
 Weideleistung (21.12.2026, gleicher AGFF-Stand d84867c): `pages/WeideleistungPage.tsx` und `pages/JahresvergleichPage.tsx`
 als Einstiege, `schema/0032_agff_weideleistung.sql` (nur neue Tabellen) mit `futtermittel`, `stallrationen`, `weide_wochen`,

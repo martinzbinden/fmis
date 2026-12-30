@@ -21,7 +21,7 @@ const SteckbriefPage = lazy(() => import('./agff/pages/SteckbriefPage'))
 const DruckPage = lazy(() => import('./agff/pages/DruckPage'))
 const FragenPage = lazy(() => import('./agff/pages/FragenPage'))
 const MorePage = lazy(() => import('./agff/pages/MorePage'))
-const LagerPage = lazy(() => import('./agff/pages/LagerPage'))
+const LagerPage = lazy(() => import('./agff/fmis/LagerMitInventur'))
 const WeideleistungPage = lazy(() => import('./agff/pages/WeideleistungPage'))
 const JahresvergleichPage = lazy(() => import('./agff/pages/JahresvergleichPage'))
 

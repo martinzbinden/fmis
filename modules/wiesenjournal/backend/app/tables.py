@@ -82,6 +82,11 @@ SYNC_TABLES: dict[str, list[str]] = {
         "lagerort_id", "art", "quelle_element", "chargen", "ziel_lagerort_id", "ballen",
         "notes", "updated_at", "deleted_at",
     ],
+    # Inventur je Lagerort, nur FMIS (schema/0033_lager_inventuren.sql); nach lagerorte
+    "lager_inventuren": [
+        "id", "lagerort_id", "datum", "art", "kg_ts", "eingabe", "menge", "kg_je_ballen", "raumgewicht",
+        "ts_pct", "notes", "updated_at", "deleted_at",
+    ],
     # Weideleistung des AGFF-Journals (schema/0032_agff_weideleistung.sql); futtermittel vor stallrationen
     "futtermittel": [
         "id", "name", "gruppe", "ts_pct", "nel_mj", "rp_g", "apde_g", "quelle", "quelle_ref", "aktiv", "sort_order",
@@ -141,6 +146,7 @@ TABLE_AREA: dict[str, str] = {
     # Lager gehört zur Ernte (Schnitte werden eingelagert): gleicher Bereich wie die Nutzungen
     "lagerorte": "wiesenjournal:nutzung",
     "stock_entnahmen": "wiesenjournal:nutzung",
+    "lager_inventuren": "wiesenjournal:nutzung",
     # Weideleistung: gleicher Bereich wie die Koppeln (paddocks)
     "futtermittel": "wiesenjournal:weide",
     "stallrationen": "wiesenjournal:weide",
