@@ -10,7 +10,8 @@ Zusätzlich zum TypeScript (nur hier):
   Stichtag:   Schnitte mit entry_date, Entnahmen mit bis ≤ Stichtag. Ein `leer_seit` nach dem Stichtag gilt nicht.
   Futterart:  Bestand eines Orts im Verhältnis seiner Zugänge auf die drei Arten verteilt. Umgelagertes trägt die Art seiner
               Ursprungsschnitte, ohne diese die Mischung des Quellorts.
-  kg FS:      kg TS ÷ TS-Gehalt der Zugänge (nach Menge gewichtet), ohne Angabe TS_VORGABE.
+  Menge (dt): Dürrfutter lagertrocken, kg TS ÷ 88 % (TS_LAGER), denn der erfasste TS-Gehalt ist der bei der Ernte. Silage wie
+              geerntet, kg TS ÷ TS-Gehalt der Zugänge (nach Menge gewichtet), ohne Angabe TS_VORGABE.
 """
 
 from __future__ import annotations
@@ -33,8 +34,8 @@ ARTEN: dict[str, tuple[str, str]] = {
 # wie ERNTE_TYPEN in ernte.ts; «eingrasen» kann eingelagert sein, hat in der Buchhaltung aber keine Art
 ERNTE_TYPEN = {"eingrasen", *ARTEN}
 TS_VORGABE = {"duerrfutter_bel": 88.0, "duerrfutter_unbel": 88.0, "silage": 40.0}
-# Dürrfutter mit weniger TS wurde feucht eingeführt und trocknet im Lager nach
-TROCKEN_AB = 80.0
+# TS-Gehalt, mit dem die Menge gerechnet wird; Silage fehlt: dort gilt der TS-Gehalt der Schnitte
+TS_LAGER = {"duerrfutter_bel": 88.0, "duerrfutter_unbel": 88.0}
 # darunter ist ein Bestand nur Rechenrest
 REST_KG = 0.5
 
@@ -329,9 +330,9 @@ def inventar(daten: dict[str, Iterable[Zeile]], stichtag: date) -> tuple[list[Ze
                 continue
             ein_fs = sum(z.kg_ts / ((z.ts_pct or TS_VORGABE[typ]) / 100) for z in zugaenge)
             kg_ts = o.bestand * ein / bekannt
-            details[typ].append({"lagerort": o.name, "kg_ts": round(kg_ts, 1), "kg_fs": round(kg_ts * ein_fs / ein, 1)})
+            details[typ].append({"lagerort": o.name, "kg_ts": round(kg_ts, 1), "kg_fs_ernte": round(kg_ts * ein_fs / ein, 1)})
             ohne_ts = sum(1 for z in zugaenge if z.ts_pct is None)
-            if ohne_ts:
+            if ohne_ts and typ not in TS_LAGER:
                 hinweise[typ].append(f"{o.name}: {ohne_ts} Zugang/Zugänge ohne TS-Gehalt, Frischsubstanz mit {TS_VORGABE[typ]:.0f} % TS gerechnet.")
         if sum(1 for l in je_art.values() if l) > 1:
             for typ, l in je_art.items():
@@ -354,16 +355,13 @@ def inventar(daten: dict[str, Iterable[Zeile]], stichtag: date) -> tuple[list[Ze
     positionen = []
     for typ, (art, bezeichnung) in ARTEN.items():
         kg_ts = sum(d["kg_ts"] for d in details[typ])
-        kg_fs = sum(d["kg_fs"] for d in details[typ])
-        if typ != "silage" and kg_fs > 0 and kg_ts / kg_fs * 100 < TROCKEN_AB:
-            hinweise[typ].insert(0, (
-                f"Frischsubstanz mit dem TS-Gehalt bei der Ernte gerechnet (im Mittel {kg_ts / kg_fs * 100:.0f} %). Lagertrocken "
-                f"mit {TS_VORGABE[typ]:.0f} % TS wären es {kg_ts / TS_VORGABE[typ]:.1f} dt."
-            ))
+        kg_fs = sum(d["kg_fs_ernte"] for d in details[typ])
+        ts_lager = TS_LAGER.get(typ)
+        kg_menge = kg_ts / (ts_lager / 100) if ts_lager else kg_fs
         positionen.append({
             "schluessel": art, "bezeichnung": bezeichnung, "art": art,
-            "menge": round(kg_fs / 100, 2), "einheit": "dt", "preis": None,
-            "kg_ts": round(kg_ts, 1), "kg_fs": round(kg_fs, 1),
+            "menge": round(kg_menge / 100, 2), "einheit": "dt", "preis": None,
+            "ts_pct_menge": ts_lager, "kg_ts": round(kg_ts, 1), "kg_fs_ernte": round(kg_fs, 1),
             "details": details[typ], "hinweise": hinweise[typ],
         })
     return positionen, warnungen

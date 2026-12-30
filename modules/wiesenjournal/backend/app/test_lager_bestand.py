@@ -45,13 +45,16 @@ class BestandTest(unittest.TestCase):
         self.assertAlmostEqual(unbel["kg_ts"], 5146 * 1200 / 7056 + 8256 * 4656 / 8056, delta=0.2)
         self.assertAlmostEqual(silage["kg_ts"], 8256 * 2800 / 8056 + 7100 - 100, delta=0.2)
         # Silage überall 40 % (h5 ohne TS: Vorgabe 40)
-        self.assertAlmostEqual(silage["kg_fs"], silage["kg_ts"] / 0.4, delta=0.5)
-        self.assertAlmostEqual(silage["menge"], silage["kg_fs"] / 100, delta=0.01)
-        self.assertEqual(bel["details"][-1], {"lagerort": "Remise", "kg_ts": 880.0, "kg_fs": 1000.0})
+        self.assertAlmostEqual(silage["kg_fs_ernte"], silage["kg_ts"] / 0.4, delta=0.5)
+        self.assertAlmostEqual(silage["menge"], silage["kg_fs_ernte"] / 100, delta=0.01)
+        self.assertIsNone(silage["ts_pct_menge"])
+        self.assertEqual(bel["details"][-1], {"lagerort": "Remise", "kg_ts": 880.0, "kg_fs_ernte": 1000.0})
         self.assertTrue(any("40 % TS" in h for h in silage["hinweise"]))
-        # belüftetes Heu mit 60 % TS eingeführt: Menge lagertrocken als Hinweis
-        self.assertIn(f"wären es {bel['kg_ts'] / 88:.1f} dt", bel["hinweise"][0])
-        self.assertFalse(any("Lagertrocken" in h for h in unbel["hinweise"]))
+        # Dürrfutter lagertrocken mit 88 %, auch wenn es mit 60 % eingeführt wurde
+        for p in (bel, unbel):
+            self.assertEqual(p["ts_pct_menge"], 88)
+            self.assertAlmostEqual(p["menge"], p["kg_ts"] / 0.88 / 100, delta=0.01)
+        self.assertGreater(bel["kg_fs_ernte"] / 100, bel["menge"] * 1.2)
         for p in pos:
             self.assertEqual((p["einheit"], p["preis"]), ("dt", None))
             self.assertIsInstance(p["menge"], float)

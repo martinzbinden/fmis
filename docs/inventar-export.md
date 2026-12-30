@@ -37,9 +37,11 @@ Zusätzlich auf dem Server:
   geleert, zählen die Bewegungen davor wieder mit. Darum den Bestand abholen, bevor ein Lager neu als leer gemeldet wird.
 - **Futterart:** Der Bestand je Ort wird im Verhältnis der Zugänge auf belüftet, unbelüftet und Silage verteilt. Umgelagertes
   trägt die Art der Ursprungsschnitte, ohne diese die Mischung des Quellorts.
-- **Frischsubstanz:** kg TS ÷ TS-Gehalt der Zugänge; ohne Angabe 88 % (Dürrfutter) und 40 % (Silage), mit Hinweis. Der
-  erfasste TS-Gehalt ist der bei der Ernte: Feucht eingeführtes, belüftetes Heu (z. B. 60 %) ergibt darum mehr dt, als
-  nach dem Trocknen im Stock liegen. Unter 80 % nennt ein Hinweis die Menge bei 88 % TS.
+- **Menge (dt):** Dürrfutter lagertrocken mit 88 % TS (`menge` = `kg_ts` ÷ 0.88 ÷ 100, `ts_pct_menge` = 88). Der erfasste
+  TS-Gehalt ist der bei der Ernte; feucht eingeführtes, belüftetes Heu (z. B. 60 %) ergäbe damit zu viele dt. Silage: kg TS ÷
+  TS-Gehalt der Schnitte (`ts_pct_menge` = null), ohne Angabe 40 % mit Hinweis.
+- **`kg_fs_ernte`:** Frischmasse, wie sie geerntet wurde (TS-Gehalt der Schnitte, ohne Angabe 88 % bzw. 40 %); beim Dürrfutter
+  nur zur Anzeige.
 - **Negative Bestände** sind so eingerechnet und stehen in den Warnungen.
 - Alle drei Arten kommen immer, auch mit Menge 0.
 
